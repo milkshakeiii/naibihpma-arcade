@@ -7,6 +7,9 @@
 **/misenspace_save.txt
 **/roguelikes_save.txt
 **/playtest_log.txt
+**/nomindwing_playtest.log
+**/proving_ground.log
+**/proving_ground_designs.txt
 
 # Exclude all song & audio files
 **/assets/music/
@@ -19,6 +22,11 @@
 *.aac
 *.opus
 *.wma
+**/proving_ground_designs_round1.txt
+**/proving_ground_designs_before_reset.txt
+**/proving_ground_designs_before_match_deck.txt
+**/design_library.txt
+**/design_library.tmp
 
 
 # Naibihpma Hold: built WebAssembly, and the feedback Henry leaves while playing
