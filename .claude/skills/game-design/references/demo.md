@@ -15,15 +15,16 @@ A demo has:
 
 ## Reuse the stack
 
-The Many Worlds Line build already solved the platform. While it's on the `manyworlds-line` branch, copy from that branch:
+Naibihpma Hold (`hold/`) has already solved the platform. Copy from it:
 
 | File | What it gives you |
 |---|---|
-| `manyworlds/src/game/fb.rs` | The indexed framebuffer: rectangles, Bresenham lines, outlined shapes, a 5×7 font, and `present()`, which expands to exact N×N blocks with scanlines on the bottom row. |
-| `manyworlds/src/game/art.rs` | The palette at `& 0xFC` precision, and sprites authored as text grids. |
-| `manyworlds/web/src/lib.rs` | WebAssembly exports with no glue library. |
-| `manyworlds/web/www/main.js` | Integer scaling on black, the hardware cursor, latched input, the song's playback position as the 15 FPS clock, pausing when the tab is hidden, and WebAudio effects. |
-| `manyworlds/web/build.sh` | Builds the wasm, and extracts one track from the album zip to AAC with ffmpeg. |
+| `hold/src/fb.rs` | The indexed framebuffer: rectangles, Bresenham lines, outlined shapes, a 5×7 font, and `present()`, which expands to exact N×N blocks with scanlines on the bottom row. |
+| `hold/src/art.rs` | The palette at `& 0xFC` precision, sky remapping for night and weather, and sprites authored as text grids or painted in code. |
+| `hold/web/src/lib.rs` | WebAssembly exports with no glue library. |
+| `hold/web/www/main.js` | Integer scaling on black, the hardware cursor, latched input with held keys, a steady 15 FPS clock, the album as the soundtrack in order, pausing when the tab is hidden, WebAudio effects, and posting feedback. |
+| `hold/web/build.sh` | Builds the wasm, and extracts the album's tracks from the zip to AAC with ffmpeg. |
+| `hold/src/bin/play.rs` | Replays a script of clicks, keys and waits and writes the screen, for fresh-player tests when no browser can show the page. |
 
 Put each demo in its own top-level folder with the same layout. The existing `.gitignore` already keeps `**/assets/music/` and audio files out of git. Add the demo's `web/www/*.wasm` to it as well. Never commit music.
 
