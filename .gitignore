@@ -36,3 +36,7 @@ hold/feedback.jsonl
 # The kept demo's built WebAssembly
 hold/demo-v0/www/*.wasm
 __pycache__/
+
+# Marshworks: built WebAssembly, and the feedback Henry leaves while playing
+marshworks/web/www/*.wasm
+marshworks/feedback.jsonl
