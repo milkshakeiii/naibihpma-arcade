@@ -1,6 +1,6 @@
 # Concept checks
 
-Run all six on every concept page before you pitch it. Write one line per check: pass or fail, and why. A concept that fails gets fixed or dropped, not pitched with a caveat.
+Run all seven on every concept page before you pitch it. Write one line per check: pass or fail, and why. A concept that fails gets fixed or dropped, not pitched with a caveat.
 
 These checks aim at the ways a design goes wrong when the designer can't play it. Each one asks a question that is easy to skip on paper and obvious in the first minute of play.
 
@@ -82,3 +82,23 @@ Then check it against his limits:
 Find the smallest slice that still shows the core in the first minute: one screen, one track, three rules. If even that is too big, the concept is too big for a first demo. Find its kernel, or drop it.
 
 **Fails when:** the core only appears after systems that take days to build.
+
+## 7. Stakes and signals
+
+**Question:** what does the player decide that can make them lose, and how do they see that it did?
+
+Henry's rule (2026-11-29): players want to see the difference their decisions make, leading them to victory. That needs failure to be possible and the results of actions to be clear. "You can just build whatever, and stuff happens, and you win" is a failure.
+
+Name, on the concept page:
+- **two or three decisions** that change the outcome, and what each one changes
+- **a plausible wrong plan** that loses, not only doing nothing
+- **where on screen** the player sees each consequence happen: the cause and the result in one place, not in a list read afterwards
+
+Once there's a build, test it with scripted players, not only a good one:
+- one that does nothing, which must lose
+- one that chooses at random, which must lose most games
+- the good one with one lever taken away at a time; if it doesn't do worse, that lever decides nothing, and it gets made to matter or cut
+
+Naibihpma Hold's `bin/probe --ten` (with `--idle`, `--random`, `--without=...`) is a worked example, and its README's "Stakes and signals" table shows what such a test finds.
+
+**Fails when:** nothing the player chooses can lose the game, or a loss can't be explained from what was on screen.

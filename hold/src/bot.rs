@@ -15,7 +15,43 @@ pub enum Style {
     NoRewards,
     /// Does nothing at all.
     Idle,
+    /// Document 07's decisions test: builds and rewards at random.
+    Random,
+    /// Rewards as the steady Elder does, but builds nothing past the start.
+    HeroesOnly,
+    /// Builds outward as fast as it can, and rewards as the steady Elder does.
+    Sprawl,
 }
+
+/// A lever taken away from the steady Elder, to see whether it decides anything (document 07).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lever {
+    /// No Guard rewards.
+    Guard,
+    /// Never calls the heroes home.
+    Call,
+    /// Builds no watch stumps.
+    Stumps,
+    /// Keeps no gear in stock, so nobody gets any.
+    Gear,
+    /// Builds in another order: the pools before the workshops.
+    Order,
+}
+
+/// The other build order, for `Lever::Order`.
+pub const ORDER_ALT: [BKind; 11] = [
+    BKind::StarPond,
+    BKind::NewtHouse,
+    BKind::SpawningPool,
+    BKind::OlmsCave,
+    BKind::FairyRing,
+    BKind::MorelCave,
+    BKind::IroncapCave,
+    BKind::EmberLog,
+    BKind::ShellForge,
+    BKind::Cauldron,
+    BKind::DaotsGrotto,
+];
 
 pub const ORDER: [BKind; 11] = [
     BKind::MorelCave,
@@ -33,13 +69,25 @@ pub const ORDER: [BKind; 11] = [
 
 pub struct Bot {
     pub style: Style,
+    /// A lever the steady Elder doesn't use (document 07's decisions test).
+    pub without: Option<Lever>,
     next: usize,
     last_raise: u32,
+    rng: crate::rng::Rng,
 }
 
 impl Bot {
     pub fn new(style: Style) -> Bot {
-        Bot { style, next: 0, last_raise: 0 }
+        Bot { style, without: None, next: 0, last_raise: 0, rng: crate::rng::Rng::new(7) }
+    }
+
+    /// The steady Elder, without one lever.
+    pub fn without(lever: Lever) -> Bot {
+        Bot { without: Some(lever), ..Bot::new(Style::Steady) }
+    }
+
+    fn uses(&self, lever: Lever) -> bool {
+        self.without != Some(lever)
     }
 
     /// Find a place for a building near the Hold.
@@ -81,12 +129,26 @@ impl Bot {
             None => return,
         };
         let hc = w.b(hall).centre();
+        if self.style == Style::Random {
+            self.random(w);
+            return;
+        }
+        if !self.uses(Lever::Gear) {
+            let blds: Vec<(u32, Item)> = w.bs.iter().filter(|b| b.team == Team::Hold && !b.dead).flat_map(|b| b.keeps.iter().filter(|k| item(k.0).slot.is_some() && k.1 > 0).map(|k| (b.id, k.0)).collect::<Vec<_>>()).collect();
+            for (b, it) in blds {
+                w.set_keep(b, it, 0);
+            }
+        }
+        if self.style == Style::Sprawl {
+            self.sprawl(w);
+        }
         // Build in order, one site at a time, and rebuild whatever's been destroyed.
         let pending = w.bs.iter().any(|b| b.team == Team::Hold && !b.dead && (b.site || b.hp < b.max_hp && b.grown == 0));
-        if !pending {
+        if !pending && !matches!(self.style, Style::HeroesOnly | Style::Sprawl) {
             let start = [BKind::Burrow, BKind::TwigLoft, BKind::ChorusLog, BKind::ToadHall];
+            let order = if self.uses(Lever::Order) { ORDER } else { ORDER_ALT };
             let mut want: Vec<BKind> = start.to_vec();
-            want.extend(ORDER.iter().take(self.next + 1));
+            want.extend(order.iter().take(self.next + 1));
             for k in want {
                 // Starfall: a building that costs a star waits until the Pond can spare it, and
                 // the Olm (five stars) never comes.
@@ -94,7 +156,7 @@ impl Bot {
                     continue;
                 }
                 if w.bs.iter().any(|b| b.kind == k && !b.dead) {
-                    if ORDER.get(self.next) == Some(&k) {
+                    if order.get(self.next) == Some(&k) {
                         self.next += 1;
                     }
                     continue;
@@ -105,13 +167,16 @@ impl Bot {
                 }
                 if let Some(p) = Bot::site_for(w, k, hc) {
                     if w.order_build(src, k, p).is_ok() {
-                        if ORDER.get(self.next) == Some(&k) {
+                        if order.get(self.next) == Some(&k) {
                             self.next += 1;
                         }
                         break;
                     }
                 }
             }
+        }
+        if matches!(self.style, Style::Steady | Style::HeroesOnly) {
+            self.defend(w);
         }
         if self.style == Style::NoRewards {
             return;
@@ -149,7 +214,7 @@ impl Bot {
                     }
                 }
             }
-            let p = ((east + 8).min(MW - 2), 21);
+            let p = ((east + 8).min(MW - 2), hc.1);
             let _ = w.post_reward(RKind::Explore, RTarget::Square(p), 30);
         }
         if w.starfall() {
@@ -205,6 +270,150 @@ impl Bot {
             }
         }
         let _ = (places::HALL, Task::Sleep);
+    }
+
+    /// Document 07's levers, as the steady Elder uses them: a Guard reward on an assault's target
+    /// just before it comes, CALL HOME when it arrives, a watch stump by each target, two fern
+    /// beds, and REGROW on when there's dew to spare. `without` takes one away.
+    fn defend(&mut self, w: &mut World) {
+        let t = w.t;
+        let free = w.free_dew();
+        let next = w.assaults.iter().find(|a| !a.done).cloned();
+        if let Some(a) = next {
+            let target_up = w.bi(a.target).is_some_and(|bi| !w.bs[bi].dead);
+            let soon = !a.herons.is_empty() || a.at <= t + 90 * 15;
+            if self.uses(Lever::Guard) && self.style != Style::NoRewards && soon && target_up {
+                let posted = w.flags.iter().any(|f| !f.done && f.kind == RKind::Guard && f.target == RTarget::Bldg(a.target));
+                if !posted && w.flags.iter().filter(|f| !f.done).count() < MAX_REWARDS {
+                    let _ = w.post_reward(RKind::Guard, RTarget::Bldg(a.target), 30);
+                }
+            }
+            // Call them home only if the target is short of defenders: calling costs the heroes
+            // whatever they were doing.
+            if self.uses(Lever::Call) && !a.herons.is_empty() && w.call_ready() && target_up {
+                let tc = w.b(a.target).centre();
+                let near = w.cs.iter().filter(|c| c.alive() && c.hero() && dist(c.pos, tc) <= crate::world::DEFEND_RANGE).count();
+                if near < 3 {
+                    let _ = w.call_home();
+                }
+            }
+            if self.uses(Lever::Stumps) && self.style == Style::Steady && target_up {
+                let tc = w.b(a.target).centre();
+                let near = w.bs.iter().any(|b| !b.dead && b.kind == BKind::WatchStump && b.dist_to(tc) <= 8);
+                if !near {
+                    if let (Some(hall), Some(p)) = (w.hall(), Bot::site_for(w, BKind::WatchStump, tc)) {
+                        let _ = w.order_build(hall, BKind::WatchStump, p);
+                    }
+                }
+            }
+        }
+        if self.style == Style::Steady {
+            // Two fern beds, on damp ground near the Hall, once there's dew to spare.
+            let beds = w.bs.iter().filter(|b| !b.dead && b.kind == BKind::FernBed).count();
+            let pending = w.bs.iter().any(|b| b.team == Team::Hold && !b.dead && b.site);
+            if beds < 2 && free >= 40 && !pending {
+                if let Some(hall) = w.hall() {
+                    let hc = w.b(hall).centre();
+                    let mut spots: Vec<(i32, (i32, i32))> = Vec::new();
+                    for y in (hc.1 - 14).max(0)..(hc.1 + 14).min(MH - 1) {
+                        for x in (hc.0 - 14).max(0)..(hc.0 + 14).min(MW - 2) {
+                            if w.map.can_place(x, y, 2, 1, Place::Anywhere) && w.map.damp(x, y) && w.map.damp(x + 1, y) && (y - 1..=y + 1).all(|yy| (x - 1..=x + 2).all(|xx| w.bld_at((xx, yy)).is_none())) {
+                                spots.push((dist((x, y), hc), (x, y)));
+                            }
+                        }
+                    }
+                    if let Some((_, p)) = spots.into_iter().min() {
+                        let _ = w.order_build(hall, BKind::FernBed, p);
+                    }
+                }
+            }
+            // Regrow the fallen when the Hall can spare it.
+            if let Some(sp) = w.find_bld(BKind::StarPond) {
+                let want = free >= 100;
+                if w.b(sp).regrow != want && (want || free < 40) {
+                    w.toggle_regrow(sp);
+                }
+            }
+        }
+    }
+
+    /// Document 07's random Elder: now and then builds something it can somewhere near the Hold,
+    /// posts a reward on something it can see, or raises one, all at random.
+    fn random(&mut self, w: &mut World) {
+        use crate::terrain::idx;
+        if self.rng.r(0, 100) < 30 {
+            let kinds: Vec<BKind> = HOLD_BUILDINGS
+                .iter()
+                .copied()
+                .filter(|k| *k != BKind::Hall)
+                .filter(|k| bld(*k).src.and_then(|s| w.find_bld(s)).is_some_and(|src| w.build_blocker(src, *k).is_none()))
+                .collect();
+            let holds: Vec<(i32, i32)> = w.hold_blds().map(|b| b.centre()).collect();
+            if !kinds.is_empty() && !holds.is_empty() {
+                let k = kinds[self.rng.r(0, kinds.len() as i32) as usize];
+                let near = holds[self.rng.r(0, holds.len() as i32) as usize];
+                let src = w.find_bld(bld(k).src.unwrap()).unwrap();
+                if let Some(p) = Bot::site_for(w, k, near) {
+                    let _ = w.order_build(src, k, p);
+                }
+            }
+        }
+        let open = w.flags.iter().filter(|f| !f.done).count();
+        if self.rng.r(0, 100) < 30 && open < MAX_REWARDS {
+            let dew = 20 + 10 * self.rng.r(0, 5);
+            let seen = |p: (i32, i32)| w.map.explored[idx(p.0, p.1)];
+            let target = match self.rng.r(0, 4) {
+                0 => {
+                    let cs: Vec<u32> = w.cs.iter().filter(|c| c.alive() && c.team != Team::Hold && c.inside.is_none() && seen(c.pos)).map(|c| c.id).collect();
+                    (!cs.is_empty()).then(|| (RKind::Attack, RTarget::Creature(cs[self.rng.r(0, cs.len() as i32) as usize])))
+                }
+                1 => {
+                    let bs: Vec<u32> = w.bs.iter().filter(|b| !b.dead && b.team != Team::Hold && seen(b.centre())).map(|b| b.id).collect();
+                    (!bs.is_empty()).then(|| (RKind::Attack, RTarget::Bldg(bs[self.rng.r(0, bs.len() as i32) as usize])))
+                }
+                2 => Some((RKind::Explore, RTarget::Square((self.rng.r(0, MW), self.rng.r(0, MH))))),
+                _ => {
+                    let bs: Vec<u32> = w.hold_blds().map(|b| b.id).collect();
+                    (!bs.is_empty()).then(|| (RKind::Guard, RTarget::Bldg(bs[self.rng.r(0, bs.len() as i32) as usize])))
+                }
+            };
+            if let Some((k, t)) = target {
+                let _ = w.post_reward(k, t, dew);
+            }
+        }
+        if self.rng.r(0, 100) < 15 {
+            let open: Vec<u32> = w.flags.iter().filter(|f| !f.done).map(|f| f.id).collect();
+            if !open.is_empty() {
+                let f = open[self.rng.r(0, open.len() as i32) as usize];
+                let _ = w.change_reward(f, REWARD_STEP);
+            }
+        }
+    }
+
+    /// Document 07's sprawling Elder: keeps up to three sites going at once, always as far east
+    /// as it can reach, of whatever it can build that it may build more than one of.
+    fn sprawl(&mut self, w: &mut World) {
+        let sites = w.bs.iter().filter(|b| b.team == Team::Hold && !b.dead && b.site).count();
+        if sites >= 3 {
+            return;
+        }
+        let kinds: Vec<BKind> = HOLD_BUILDINGS
+            .iter()
+            .copied()
+            .filter(|k| !matches!(k, BKind::Hall | BKind::StarPond | BKind::SpawningPool | BKind::OlmsCave | BKind::DaotsGrotto | BKind::ChorusLog))
+            .filter(|k| bld(*k).src.and_then(|s| w.find_bld(s)).is_some_and(|src| w.build_blocker(src, *k).is_none()))
+            .collect();
+        if kinds.is_empty() {
+            return;
+        }
+        let k = kinds[self.next % kinds.len()];
+        let Some(east) = w.hold_blds().max_by_key(|b| b.pos.0).map(|b| b.centre()) else { return };
+        let src = w.find_bld(bld(k).src.unwrap()).unwrap();
+        if let Some(p) = Bot::site_for(w, k, (east.0 + 12, east.1)) {
+            if w.order_build(src, k, p).is_ok() {
+                self.next += 1;
+            }
+        }
     }
 
     /// Starfall (document 06): rewards on the stars the heroes won't go for, on the roost and the
@@ -297,6 +506,26 @@ mod tests {
         assert!(alive >= 4, "only {alive} of 5 seeds kept the Hall for 30 minutes");
     }
 
+    /// Document 07's decisions gate, cut down: an Elder who does nothing loses, and the steady
+    /// Elder wins. (`bin/probe --ten` runs the whole test, with the bad plans and the levers.)
+    #[test]
+    fn doing_nothing_loses_and_the_steady_elder_wins() {
+        let run = |seed: u64, style: Style| -> Option<bool> {
+            let mut w = World::new(seed);
+            let mut bot = Bot::new(style);
+            while w.over.is_none() && w.played() < 75 * MINUTE {
+                bot.step(&mut w);
+                w.tick();
+                w.events.clear();
+            }
+            w.over
+        };
+        let idle_lost = [1, 2, 3].iter().filter(|s| run(**s, Style::Idle) == Some(false)).count();
+        assert_eq!(idle_lost, 3, "an Elder who does nothing survived");
+        let won = [1, 2, 3].iter().filter(|s| run(**s, Style::Steady) == Some(true)).count();
+        assert!(won >= 2, "the steady Elder won only {won} of 3");
+    }
+
     /// Starfall's gate: a steady Elder lights the Star Pond within 60 minutes on most seeds, and
     /// one who never posts a reward doesn't (document 06).
     #[test]
@@ -358,7 +587,7 @@ mod tests {
             let mut w = World::new(seed);
             let mut bot = Bot::new(Style::Steady);
             let mut seen: Vec<usize> = Vec::new();
-            while w.over.is_none() && w.t < 30 * MINUTE {
+            while w.over.is_none() && w.t < 40 * MINUTE {
                 bot.step(&mut w);
                 w.tick();
                 w.events.clear();
@@ -374,7 +603,8 @@ mod tests {
             }
             cleared += w.bs.iter().filter(|b| b.kind == BKind::LeechPool && b.dead).count();
         }
-        assert!(cleared >= 3, "only {cleared} leech pools cleared in three half-hour games");
+        // The 140 x 70 maps have less water by the Hold, so fewer pools (document 07).
+        assert!(cleared >= 2, "only {cleared} leech pools cleared in three 40-minute games");
     }
 
     /// With nobody posting rewards, nothing ever crashes over a long game.

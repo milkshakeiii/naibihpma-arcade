@@ -1,6 +1,6 @@
 # Naibihpma Hold, document 07: stakes and signals
 
-Draft 2, 2026-11-29, reviewed by Henry the same day: build it to its defaults, without the dawn report. Written from Henry's notes after playing v1 and Starfall. Every claim about how the game works now was checked against the code in `hold/src`, then checked again by a fresh reviewer, who corrected several and proposed the assaults below. The proposals are drafts; their numbers get tuned by the tests at the end.
+Draft 2, 2026-11-29, reviewed by Henry the same day: build it to its defaults, without the dawn report. **Built the same day;** `hold/README.md` ("Stakes and signals") lists where the build differs and what the decisions test found. Written from Henry's notes after playing v1 and Starfall. Every claim about how the game works now was checked against the code in `hold/src`, then checked again by a fresh reviewer, who corrected several and proposed the assaults below. The proposals are drafts; their numbers get tuned by the tests at the end.
 
 **What Henry said.** Two things are lacking, and they feed each other: challenge, and feedback. "Currently it seems to me like you can just build whatever, and stuff happens, and you win." Players want to see the difference their decisions make, leading them to victory, so failure has to be possible and the results of actions have to be clear. He also asked for:
 - speech bubbles with single icons in them

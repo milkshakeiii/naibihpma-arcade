@@ -24,7 +24,24 @@ impl World {
             let (name, lvl, kind) = (c.name.clone(), c.level, c.kind);
             let hero = c.role() == Role::Hero;
             if c.team == Team::Hold && (hero || kind == Kind::Newt && lvl == 5) {
-                self.say(format!("{name} IS LEVEL {lvl}, AND SHEDS ITS SKIN."));
+                self.note(format!("{name} IS LEVEL {lvl}, AND SHEDS ITS SKIN."));
+            }
+        }
+    }
+
+    /// A lump of experience, which may be several levels (a lair's worth, document 07).
+    pub(crate) fn lump_xp(&mut self, i: usize, xp: i32) {
+        if self.cs[i].team != Team::Hold || xp <= 0 {
+            return;
+        }
+        self.cs[i].xp += xp;
+        while self.cs[i].xp >= self.cs[i].level * self.cs[i].level {
+            let c = &mut self.cs[i];
+            c.xp -= c.level * c.level;
+            c.level += 1;
+            let (name, lvl, hero) = (c.name.clone(), c.level, c.role() == Role::Hero);
+            if hero {
+                self.note(format!("{name} IS LEVEL {lvl}, AND SHEDS ITS SKIN."));
             }
         }
     }
@@ -298,11 +315,34 @@ impl World {
         if c.team == Team::Hold {
             self.stats.deaths += 1;
             let killer = by.and_then(|b| self.cs.iter().find(|x| x.id == b)).map(|x| x.info().name);
-            let place = if self.map.wet(pos.0, pos.1) { " IN THE WATER" } else if !self.map.damp(pos.0, pos.1) { " ON DRY GROUND" } else { "" };
-            match killer {
-                Some(k) => self.say(format!("A {k} TOOK {}{place}.", c.name)),
-                None => self.say(format!("{} THE {} HAS FALLEN{place}.", c.name, c.info().name)),
+            // Where: by a lair if it was near one, so the Elder can see why (document 07).
+            let lair = self.bs.iter().filter(|b| !b.dead && b.team != Team::Hold && b.dist_to(pos) <= 12).min_by_key(|b| b.dist_to(pos)).map(|b| b.id);
+            let place = if let Some(l) = lair {
+                format!(" BY {}", self.lair_name(l))
+            } else if self.map.wet(pos.0, pos.1) {
+                " IN THE WATER".to_string()
+            } else if !self.map.damp(pos.0, pos.1) {
+                " ON DRY GROUND".to_string()
+            } else {
+                String::new()
+            };
+            let line = match killer {
+                Some(k) => format!("{} TOOK {}{place}.", with_a(k), c.name),
+                None => format!("{} THE {} HAS FALLEN{place}.", c.name, c.info().name),
+            };
+            if c.hero() {
+                self.news(line, pos);
+            } else {
+                self.say(line);
             }
+            // For the end account: what killed it, near what, on what reward (document 07).
+            let near = self.bs.iter().filter(|b| !b.dead && !b.site && b.dist_to(pos) <= 15).min_by_key(|b| (b.team == Team::Hold) as i32 * 100 + b.dist_to(pos)).map(|b| b.kind);
+            let dew = match c.task {
+                Task::Reward { f } => self.flags.iter().find(|x| x.id == f).map_or(0, |x| x.dew),
+                _ => 0,
+            };
+            let killer_kind = by.and_then(|b| self.cs.iter().find(|x| x.id == b)).map(|x| x.kind);
+            self.chronicle.push(Rec::Fell { t: self.t, name: c.name.clone(), hero: c.hero(), killer: killer_kind, near, dew });
             if c.carry.is_some() {
                 // Already dropped by release.
             }
@@ -475,7 +515,14 @@ impl World {
         let to = self.bs[bi].centre();
         self.events.push(Ev::Shot(self.cs[i].pos, to, if ranged { 1 } else if weapon.is_none() && ai.range > 1 { 2 } else { 0 }));
         let me = self.cs[i].id;
-        self.gain(i, Some(Skill::Demolition), diff);
+        // Each blow teaches demolition as before, but gives only a point of experience: the
+        // lair's worth comes when it falls (document 07; it was up to a level a blow).
+        {
+            let c = &mut self.cs[i];
+            let cur = c.skills[Skill::Demolition as usize];
+            c.skills[Skill::Demolition as usize] += ((diff - 8).max(1) as f32).ln().max(0.0) / (cur + 1.0);
+        }
+        self.gain(i, None, 10);
         self.damage_bld(bi, n, Some(me));
     }
 
@@ -515,9 +562,19 @@ impl World {
                     self.bs[si].reserve(*it, -n);
                 }
             }
-            self.say(format!("THE SITE FOR THE {} WAS DESTROYED.", bld(b.kind).name.trim_start_matches("THE ")));
+            self.news(format!("THE SITE FOR THE {} WAS DESTROYED.", bld(b.kind).name.trim_start_matches("THE ")), b.centre());
         } else if b.team == Team::Hold {
-            self.say(format!("{} HAS BEEN DESTROYED.", bld(b.kind).name));
+            let by_kind = by.and_then(|x| self.ci(x)).map(|k| self.cs[k].kind);
+            // Say by what, and where, so the Elder knows which and why (document 07).
+            let dir = self.direction(b.centre());
+            let place = if dir == "NEARBY" { "BY THE HALL".to_string() } else { format!("TO THE {dir}") };
+            let name = World::the(bld(b.kind).name);
+            let line = match by_kind {
+                Some(k) => format!("{} DESTROYED {name} {place}.", with_a(kind(k).name)),
+                None => format!("{name} {place} HAS BEEN DESTROYED."),
+            };
+            self.news(line, b.centre());
+            self.chronicle.push(Rec::Lost { t: self.t, k: b.kind, by: by_kind });
             // Its folk lose their home; they move in elsewhere if there's room (document 01).
             let ids: Vec<Id> = self.cs.iter().filter(|c| c.home == Some(b.id)).map(|c| c.id).collect();
             for c in ids {
@@ -530,7 +587,26 @@ impl World {
                 self.drop_item(p, it, n);
             }
         } else {
-            self.say(format!("{} IS DESTROYED.", bld(b.kind).name));
+            // Credit whoever did most of it.
+            let top = b.hits.iter().max_by_key(|h| h.1).and_then(|h| self.cs.iter().find(|c| c.id == h.0)).map(|c| c.name.clone());
+            let lair = self.lair_name(b.id);
+            match top {
+                Some(n) => self.news(format!("{n} DESTROYED {lair}."), b.centre()),
+                None => self.news(format!("{lair} IS DESTROYED."), b.centre()),
+            }
+            self.chronicle.push(Rec::Cleared { t: self.t, k: b.kind });
+            // The lair's worth, shared by how much each hit it (document 07).
+            let worth = (bld(b.kind).demolition - 9).max(0).pow(2) * LAIR_XP;
+            let total: i32 = b.hits.iter().map(|h| h.1).sum();
+            for (id, n) in b.hits.clone() {
+                if let Some(i) = self.ci(id) {
+                    self.lump_xp(i, worth * n / total.max(1));
+                }
+            }
+            // Gorf answers a cleared nest (document 07).
+            if matches!(b.kind, BKind::Nest | BKind::LoneNest) {
+                self.provoked += 1;
+            }
             for (it, n) in b.stock.clone() {
                 self.drop_item(p, it, n);
             }
@@ -692,12 +768,7 @@ impl World {
         // An orb carrier, or the next raid (document 01).
         let pos = self.cs[i].pos;
         let carriers: Vec<Id> = self.cs.iter().filter(|c| c.alive() && c.orb.is_some() && c.team == Team::Gorf).map(|c| c.id).collect();
-        let next_raid = self
-            .bs
-            .iter()
-            .filter(|b| !b.dead && b.team == Team::Gorf)
-            .flat_map(|b| b.waves.iter().filter(|w| w.0 > self.t).map(move |w| (w.0, b.id)))
-            .min();
+        let next_raid = self.next_assault().map(|a| (a.at, a.from));
         let pick_orb = !carriers.is_empty() && (next_raid.is_none() || self.rng.r(0, 2) == 0);
         let name = self.cs[i].name.clone();
         if pick_orb {
@@ -707,7 +778,7 @@ impl World {
             self.say(format!("{name} DREAMT OF {} WITH {}.", with_a(kind(k).name), with_a(item(o).name)));
         } else if let Some((when, nest)) = next_raid {
             self.cs[i].dreamt = Some(Vision::Raid(nest, when));
-            self.say(format!("{name} DREAMT OF A RAID FROM THE {} AT {}.", bld(self.b(nest).kind).name, clock(when)));
+            self.say(format!("{name} DREAMT OF GORF'S ASSAULT FROM {}, IN {}.", self.lair_name(nest), clock(when.saturating_sub(self.t))));
         }
         self.events.push(Ev::Hint(5));
     }

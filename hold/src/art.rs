@@ -837,10 +837,12 @@ pub enum BLook {
     LeechPool,
     CrowRoost,
     GorfHollow,
+    WatchStump,
+    FernBed,
 }
 
 impl BLook {
-    pub const ALL: [BLook; 22] = [
+    pub const ALL: [BLook; 24] = [
         BLook::Hall,
         BLook::Burrow,
         BLook::TwigLoft,
@@ -863,6 +865,8 @@ impl BLook {
         BLook::LeechPool,
         BLook::CrowRoost,
         BLook::GorfHollow,
+        BLook::WatchStump,
+        BLook::FernBed,
     ];
 }
 
@@ -1041,10 +1045,11 @@ pub enum UiLook {
     Starlight,
     LeyLight,
     DeepCalling,
+    Call,
 }
 
 impl UiLook {
-    pub const ALL: [UiLook; 14] = [
+    pub const ALL: [UiLook; 15] = [
         UiLook::Pause,
         UiLook::Play,
         UiLook::Fast,
@@ -1059,7 +1064,46 @@ impl UiLook {
         UiLook::Starlight,
         UiLook::LeyLight,
         UiLook::DeepCalling,
+        UiLook::Call,
     ];
+}
+
+/// What a creature's speech bubble says: one icon, shown briefly when something changes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum BubbleLook {
+    /// An exclamation mark: saw raiders.
+    Alarm,
+    /// A small skull: too dangerous, won't go.
+    Skull,
+    /// Two webbed footprints: fleeing.
+    Feet,
+    /// A heart: healing.
+    Heart,
+    /// A small sun: too dry, going to water.
+    Sun,
+}
+
+impl BubbleLook {
+    pub const ALL: [BubbleLook; 5] = [
+        BubbleLook::Alarm,
+        BubbleLook::Skull,
+        BubbleLook::Feet,
+        BubbleLook::Heart,
+        BubbleLook::Sun,
+    ];
+}
+
+/// A mark the map keeps where an assault was met.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum MarkLook {
+    /// A heron's dark feather stuck in the ground: an attack destroyed something here.
+    Ruin,
+    /// A little reed pennant on a stalk: the Hold held off an attack here.
+    Pennant,
+}
+
+impl MarkLook {
+    pub const ALL: [MarkLook; 2] = [MarkLook::Ruin, MarkLook::Pennant];
 }
 
 /// Footprint in map squares (16 px each), width x height.
@@ -1070,8 +1114,9 @@ pub fn footprint(b: BLook) -> (i32, i32) {
         ChorusLog | ToadHall | ShellForge | DaotsGrotto | OlmsCave => (3, 2),
         StarPond | SpawningPool => (3, 3),
         GorfStone => (1, 2),
+        FernBed => (2, 1),
         Burrow | TwigLoft | MorelCave | FairyRing | EmberLog | IroncapCave | Cauldron
-        | NewtHouse | Nest | LoneNest | LeechPool | CrowRoost => (2, 2),
+        | NewtHouse | Nest | LoneNest | LeechPool | CrowRoost | WatchStump => (2, 2),
     }
 }
 
@@ -1099,6 +1144,9 @@ pub struct Art {
     husk: Sprite,
     eggs: Vec<Sprite>,
     flag: Sprite,
+    bubble: Sprite,
+    bubble_icons: Vec<Sprite>,
+    marks: Vec<Sprite>,
 }
 
 /// The mouse pointer's hot spot, in sprite pixels.
@@ -1162,6 +1210,9 @@ impl Art {
             husk: husk(),
             eggs: (0..3).map(eggs).collect(),
             flag: flag().outlined(),
+            bubble: bubble(),
+            bubble_icons: BubbleLook::ALL.iter().map(|&b| bubble_icon(b)).collect(),
+            marks: MarkLook::ALL.iter().map(|&m| mark(m)).collect(),
         }
     }
 
@@ -1233,6 +1284,24 @@ impl Art {
     /// A posted reward's flag.
     pub fn flag(&self) -> &Sprite {
         &self.flag
+    }
+
+    /// An empty speech bubble, exactly 13 x 14: a rounded 13 x 12 bubble with an ink hull and a
+    /// light fill, and a 2 px tail at the bottom left (rows 12 and 13). Blit a 9 x 9 icon
+    /// (`bubble_icon`, or an item icon) inside it at (2, 1).
+    pub fn bubble(&self) -> &Sprite {
+        &self.bubble
+    }
+
+    /// A bubble icon, exactly 9 x 9: a 7 x 7 picture inside its hull, like the item icons.
+    pub fn bubble_icon(&self, b: BubbleLook) -> &Sprite {
+        &self.bubble_icons[b as usize]
+    }
+
+    /// A map mark, exactly 9 x 12, planted: its bottom row (the hull under its foot) is where it
+    /// touches the ground.
+    pub fn mark(&self, m: MarkLook) -> &Sprite {
+        &self.marks[m as usize]
     }
 }
 
@@ -3054,6 +3123,8 @@ fn building(b: BLook) -> Sprite {
         BLook::LeechPool => leech_pool(),
         BLook::CrowRoost => crow_roost(),
         BLook::GorfHollow => gorf_hollow(),
+        BLook::WatchStump => watch_stump(),
+        BLook::FernBed => fern_bed(),
     };
     let (fw, fh) = footprint(b);
     debug_assert_eq!(s.w, fw * TILE, "{b:?} is its footprint wide");
@@ -4316,6 +4387,165 @@ fn gorf_hollow() -> Sprite {
         glow.set(x + 1, y + 1, c);
     }
     finish(s, Some(glow))
+}
+
+/// A watch stump: a tall hollow stump kept by a newt, a plank lookout under a reed-thatch roof on
+/// top, a lit doorway at its foot.
+fn watch_stump() -> Sprite {
+    let mut s = canvas(BLook::WatchStump, 46);
+    // The trunk, flaring into roots at the foot.
+    for y in 13..46 {
+        let flare = if y >= 38 {
+            ((y - 37) * (y - 37) / 6).min(5)
+        } else {
+            0
+        };
+        let (x0, x1) = (6 - flare, 23 + flare);
+        for x in x0..=x1 {
+            let c = if x - x0 < 2 {
+                WOOD2
+            } else if x1 - x < 2 {
+                WOOD0
+            } else if x % 4 == 1 && hash(x, y / 3, 62) % 5 != 0 {
+                WOOD0
+            } else {
+                WOOD1
+            };
+            s.set(x, y, c);
+        }
+    }
+    s.dither_rect(17, 13, 5, 33, WOOD1, WOOD0);
+    s.dither_rect(8, 13, 2, 33, WOOD1, WOOD2);
+    // Gaps between the roots.
+    for (x, h) in [(3, 2), (8, 1), (21, 1), (26, 2)] {
+        s.rect(x, 46 - h, 1, h, 0);
+    }
+    // Moss on its shoulder and at its foot, a bracket of shelf fungus on its side.
+    s.ellipse(9, 14, 4, 2, LEAF0);
+    s.ellipse(8, 13, 3, 1, LEAF1);
+    for (x, l) in [(6, 4), (8, 3), (11, 2)] {
+        for i in 0..l {
+            s.set(x, 15 + i, if i == l - 1 { LEAF1 } else { LEAF0 });
+        }
+    }
+    s.rect(20, 28, 4, 1, CREAM);
+    s.rect(21, 27, 2, 1, CREAM);
+    s.rect(20, 29, 4, 1, HUSK0);
+    s.ellipse(5, 44, 3, 1, LEAF0);
+    s.ellipse(25, 44, 3, 1, LEAF0);
+    // A dark hollow knot, and a lit knothole to look out of.
+    s.ellipse(10, 29, 2, 2, WOOD0);
+    s.ellipse(10, 29, 1, 1, INK);
+    s.set(9, 27, WOOD2);
+    s.ellipse(16, 21, 2, 2, WOOD0);
+    s.set(16, 21, GLOW);
+    s.set(15, 21, GLOW);
+    s.set(16, 20, GLOW);
+    // The doorway at the foot: an arch in the bark, warm light inside.
+    s.ellipse(15, 39, 4, 4, WOOD0);
+    s.rect(11, 39, 9, 7, WOOD0);
+    s.ellipse(15, 40, 3, 3, GLOW);
+    s.rect(12, 40, 7, 6, GLOW);
+    s.rect(15, 38, 1, 8, COPPER1);
+    s.dither_rect(12, 38, 7, 3, GLOW, COPPER2);
+    s.set(12, 37, WOOD2);
+    s.set(11, 38, WOOD2);
+    // The lookout: a plank floor on brackets, a rail, the roof on four posts.
+    s.line(7, 18, 3, 13, WOOD0);
+    s.line(22, 18, 26, 13, WOOD0);
+    s.rect(1, 11, 28, 1, WOOD2);
+    s.rect(1, 12, 28, 1, WOOD0);
+    for x in (3..28).step_by(5) {
+        s.set(x, 12, WOOD1);
+    }
+    s.rect(3, 6, 24, 5, INK);
+    s.dither_rect(3, 9, 24, 2, INK, WOOD0);
+    for x in [2, 14, 27] {
+        s.rect(x, 5, 1, 6, TWIG1);
+    }
+    s.rect(2, 8, 26, 1, TWIG1);
+    s.rect(2, 9, 26, 1, TWIG0);
+    // The roof: reed thatch, peaked, overhanging the posts.
+    for (y, hw) in [1, 4, 7, 10, 12, 15].iter().enumerate() {
+        let y = y as i32;
+        for x in 15 - hw..=14 + hw {
+            let c = if (x + 2 * y) % 4 == 0 {
+                TWIG0
+            } else if y == 5 {
+                WOOD1
+            } else {
+                TWIG1
+            };
+            s.set(x, y, c);
+        }
+    }
+    s.dither_rect(0, 4, 30, 1, TWIG1, TWIG0);
+    s.dither_rect(0, 0, 13, 4, TWIG1, WOOD2);
+    // A lantern hanging under the lookout.
+    s.set(26, 14, POLE);
+    s.rect(25, 15, 3, 3, COPPER0);
+    s.set(26, 16, GLOW);
+    s.outlined()
+}
+
+/// A fern bed: a low bed of mossy earth edged with pebbles and twig stakes, a few young fronds in
+/// it (the ferns themselves grow as spots around it).
+fn fern_bed() -> Sprite {
+    let mut s = canvas(BLook::FernBed, 16);
+    // The raised earth: a rounded top, a flat foot, its front face in shade.
+    s.ellipse(15, 9, 14, 4, EARTH1);
+    s.rect(1, 9, 28, 5, EARTH1);
+    s.dither_rect(1, 10, 28, 4, EARTH1, EARTH0);
+    s.rect(1, 12, 28, 1, EARTH0);
+    // A blanket of moss over the top, lit from the upper left.
+    s.ellipse(15, 8, 13, 3, LEAF0);
+    s.ellipse(13, 7, 10, 2, LEAF1);
+    for k in 0..16 {
+        let h = hash(k, 5, 19);
+        let (x, y) = (3 + (h % 24) as i32, 5 + (h / 24 % 6) as i32);
+        match s.get(x, y) {
+            LEAF1 => s.set(x, y, LEAF2),
+            LEAF0 => s.set(x, y, LEAF1),
+            _ => {}
+        }
+    }
+    s.dither_rect(2, 10, 26, 1, LEAF0, EARTH1);
+    // Twig stakes along the back edge.
+    for x in [4, 9, 20, 25] {
+        let top = (0..16).find(|&y| s.get(x, y) != 0).unwrap_or(6);
+        s.rect(x, top - 2, 1, 3, TWIG1);
+        s.set(x, top - 2, WOOD2);
+    }
+    // A border of pebbles along the front, sitting on the ground.
+    for (x, w) in [
+        (0, 2),
+        (3, 3),
+        (7, 2),
+        (10, 3),
+        (14, 2),
+        (17, 3),
+        (21, 2),
+        (24, 3),
+        (28, 2),
+    ] {
+        let y = if x < 2 || x + w > 28 { 12 } else { 13 };
+        s.rect(x, y, w, 2, STONE1);
+        s.rect(x, y, w - 1, 1, STONE2);
+        s.set(x + w - 1, y + 1, STONE0);
+    }
+    // A few young fronds and a fiddlehead, one beaded with dew.
+    for (x, y, h) in [(7, 8, 5), (22, 8, 4)] {
+        s.rect(x, y - h, 1, h, LEAF1);
+        for i in (1..h).step_by(2) {
+            s.set(x - 1, y - i, LEAF2);
+            s.set(x + 1, y - i - 1, LEAF2);
+        }
+    }
+    s.set(7, 2, DEW);
+    s.rect(15, 4, 1, 3, LEAF1);
+    s.set(16, 3, LEAF2);
+    s.set(16, 4, LEAF1);
+    s.outlined()
 }
 
 // ---- building sites and ruins ------------------------------------------------------------------
@@ -5795,6 +6025,29 @@ fn ui(u: UiLook) -> Sprite {
             ],
             &[('p', OLM1), ('k', OLM2)],
         ),
+        // The Chorus Toad calling: its throat sac swollen, the call going out.
+        Call => (
+            [
+                "..ddd....",
+                ".dmekd.w.",
+                "dmmmmmd.w",
+                "mmmmkkk.w",
+                "mmmSss..w",
+                "mmSssss.w",
+                ".mSssss.w",
+                "..dSSS.w.",
+                ".........",
+            ],
+            &[
+                ('d', CTOAD1),
+                ('m', CTOAD2),
+                ('e', EYE),
+                ('k', INK),
+                ('S', SAC0),
+                ('s', SAC1),
+                ('w', TEXT),
+            ],
+        ),
     };
     icon(&rows, key)
 }
@@ -5832,6 +6085,106 @@ fn flag() -> Sprite {
         ],
         &[('p', POLE), ('F', FLAG), ('f', FLAG_DK)],
     )
+}
+
+/// An empty speech bubble, 13 x 14: rounded, an ink hull, a light fill a shade darker along its
+/// lower right, and a tail at the bottom left pointing down at the speaker.
+fn bubble() -> Sprite {
+    grid(
+        &[
+            "..kkkkkkkkk..",
+            ".kwwwwwwwwwk.",
+            "kwwwwwwwwwwsk",
+            "kwwwwwwwwwwsk",
+            "kwwwwwwwwwwsk",
+            "kwwwwwwwwwwsk",
+            "kwwwwwwwwwwsk",
+            "kwwwwwwwwwwsk",
+            "kwwwwwwwwwwsk",
+            "kwwwwwwwwwwsk",
+            ".kwssssssssk.",
+            ".kwwkkkkkkk..",
+            ".kwk.........",
+            ".kk..........",
+        ],
+        &[('k', INK), ('w', TEXT), ('s', EGG)],
+    )
+}
+
+/// A 7 x 7 bubble icon in its hull (9 x 9), drawn to read on the bubble's light fill.
+fn bubble_icon(b: BubbleLook) -> Sprite {
+    use BubbleLook::*;
+    match b {
+        Alarm => icon(
+            &[
+                "..rrR..", "..rrR..", "..rrR..", "...r...", ".......", "..rrR..", "..RRR..",
+            ],
+            &[('r', BAD), ('R', CAP1)],
+        ),
+        Skull => icon(
+            &[
+                ".bbbbb.", "bbbbbbB", "bkkbkkB", "bkkbkkB", ".bbkbB.", "..bbB..", "..b.b..",
+            ],
+            &[('b', HUSK1), ('B', HUSK0), ('k', INK)],
+        ),
+        // Two webbed prints in a stride, toes up: the left foot behind, the right one ahead.
+        Feet => icon(
+            &[
+                "....t.t", "....sss", "....ssS", "t.t..s.", "sss....", "ssS....", ".s.....",
+            ],
+            &[('t', NEWT2), ('s', NEWT1), ('S', NEWT0)],
+        ),
+        Heart => icon(
+            &[
+                ".hh.hh.", "hwhhhhh", "hhhhhhH", "hhhhhhH", ".hhhhH.", "..hhH..", "...H...",
+            ],
+            &[('h', HEART), ('H', GILL0), ('w', AXO2)],
+        ),
+        // A disc ringed by eight short rays, each ray its own hulled dot.
+        Sun => icon(
+            &[
+                "...r...", ".r...r.", "..yyy..", "r.yYy.r", "..yyy..", ".r...r.", "...r...",
+            ],
+            &[('r', EMBER2), ('y', KEY), ('Y', GLOW)],
+        ),
+    }
+}
+
+/// A 9 x 12 map mark, planted on its bottom row.
+fn mark(m: MarkLook) -> Sprite {
+    match m {
+        // A heron's dark feather stuck in the ground: a black tip, a pale quill, a split vane.
+        MarkLook::Ruin => grid(
+            &[
+                "....tt.", "...ttdt", "...mmqd", "..dmqd.", "...mqd.", ".dmqd..", ".mmqd..",
+                ".dq....", "..q....", ".eqe...",
+            ],
+            &[
+                ('t', CROW0),
+                ('d', HERON0),
+                ('m', HERON1),
+                ('q', HERON2),
+                ('e', EARTH1),
+            ],
+        )
+        .outlined(),
+        // A little woven reed pennant on a reed stalk topped by a cattail.
+        MarkLook::Pennant => grid(
+            &[
+                ".l.....", "cc.....", "cc.....", ".sPP...", ".sPPPP.", ".sPPPPp", ".spppp.",
+                ".sp....", ".s.....", "gsg....",
+            ],
+            &[
+                ('l', LEAF2),
+                ('c', WOOD1),
+                ('s', TWIG1),
+                ('P', LEAF2),
+                ('p', LEAF1),
+                ('g', LEAF1),
+            ],
+        )
+        .outlined(),
+    }
 }
 
 /// A fallen amphibian's empty skin: pale, crumpled, see-through (a dither of two pales).
@@ -6077,7 +6430,10 @@ mod tests {
             a.eggs(0),
             a.eggs(1),
             a.eggs(2),
+            a.bubble(),
         ]);
+        fg.extend(BubbleLook::ALL.iter().map(|&b| a.bubble_icon(b)));
+        fg.extend(MarkLook::ALL.iter().map(|&m| a.mark(m)));
         for c in colours(fg.into_iter()) {
             assert!(
                 c == 0 || layer(c) != Layer::Background,
@@ -6152,6 +6508,17 @@ mod tests {
             assert_eq!(s.w, fw * TILE, "{b:?} width");
             assert!(s.h >= fh * TILE, "{b:?} height");
         }
+        assert_eq!(footprint(BLook::WatchStump), (2, 2));
+        assert_eq!(footprint(BLook::FernBed), (2, 1));
+        assert_eq!((a.bubble().w, a.bubble().h), (13, 14), "bubble");
+        for b in BubbleLook::ALL {
+            let s = a.bubble_icon(b);
+            assert_eq!((s.w, s.h), (9, 9), "{b:?}");
+        }
+        for m in MarkLook::ALL {
+            let s = a.mark(m);
+            assert_eq!((s.w, s.h), (9, 12), "{m:?}");
+        }
         for w in 1..=4 {
             for h in 1..=4 {
                 assert_eq!(a.site(w, h).w, w * TILE);
@@ -6165,7 +6532,9 @@ mod tests {
     #[test]
     fn every_variant_has_a_sprite() {
         let a = Art::new();
-        let mut all: Vec<&Sprite> = vec![a.pointer(), a.husk(), a.flag()];
+        let mut all: Vec<&Sprite> = vec![a.pointer(), a.husk(), a.flag(), a.bubble()];
+        all.extend(BubbleLook::ALL.iter().map(|&b| a.bubble_icon(b)));
+        all.extend(MarkLook::ALL.iter().map(|&m| a.mark(m)));
         for look in Look::ALL {
             for age in Age::ALL {
                 for pose in Pose::ALL {
@@ -6190,6 +6559,65 @@ mod tests {
         }
         for s in all {
             assert!(s.w > 0 && s.h > 0 && !s.is_empty());
+        }
+    }
+
+    #[test]
+    fn bubbles_hold_their_icons_and_marks_are_planted() {
+        let a = Art::new();
+        let b = a.bubble();
+        // An ink hull all round the 13 x 12 body, light inside, the tail below at the left.
+        for (x, y) in [(6, 0), (0, 6), (12, 6), (6, 11), (1, 1), (11, 10)] {
+            assert_eq!(b.get(x, y), INK, "bubble hull at ({x}, {y})");
+        }
+        for (x, y) in [(0, 0), (12, 0), (12, 11), (0, 11)] {
+            assert_eq!(b.get(x, y), 0, "bubble corner ({x}, {y}) is rounded off");
+        }
+        assert!((0..4).any(|x| b.get(x, 12) != 0 && b.get(x, 13) != 0));
+        assert!((4..13).all(|x| b.get(x, 12) == 0 && b.get(x, 13) == 0));
+        // Any 9 x 9 icon blitted at (2, 1) lands on the bubble's light fill, never its hull.
+        let icons = BubbleLook::ALL
+            .iter()
+            .map(|&k| a.bubble_icon(k))
+            .chain(ItemLook::ALL.iter().map(|&i| a.item(i)));
+        for icon in icons {
+            for y in 0..icon.h {
+                for x in 0..icon.w {
+                    if icon.get(x, y) != 0 {
+                        let under = b.get(x + 2, y + 1);
+                        assert!(
+                            under != 0 && under != INK,
+                            "icon pixel ({x}, {y}) off the fill"
+                        );
+                    }
+                }
+            }
+        }
+        // Every icon and mark has an ink hull on its edge.
+        for s in BubbleLook::ALL
+            .iter()
+            .map(|&k| a.bubble_icon(k))
+            .chain(MarkLook::ALL.iter().map(|&m| a.mark(m)))
+        {
+            for y in 0..s.h {
+                for x in 0..s.w {
+                    if x == 0 || y == 0 || x == s.w - 1 || y == s.h - 1 {
+                        assert!(s.get(x, y) == 0 || s.get(x, y) == INK, "hull at ({x}, {y})");
+                    }
+                }
+            }
+        }
+        // A mark stands on its bottom row: the hull under its foot.
+        for m in MarkLook::ALL {
+            let s = a.mark(m);
+            assert!(
+                (0..s.w).any(|x| s.get(x, s.h - 1) == INK),
+                "{m:?} hull under it"
+            );
+            assert!(
+                (0..s.w).any(|x| s.get(x, s.h - 2) != 0 && s.get(x, s.h - 2) != INK),
+                "{m:?} touches the ground"
+            );
         }
     }
 

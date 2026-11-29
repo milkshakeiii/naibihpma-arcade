@@ -2,7 +2,7 @@
 //!     cargo run --release --bin snap -- <scene> out.ppm
 //! Scenes: title, start (the guided start), hold (ten minutes in, no lesson), night, stock, info,
 //! made (the next item a workshop finishes, its icon rising), dew (a refused reward and the
-//! Hall's set-aside dew).
+//! Hall's set-aside dew), declared and attack (an assault coming, and under way).
 //! Prefix any scene with `sf-` for Starfall (`sf-start`, `sf-night`, `sf-lit`), and add `x,y` to
 //! centre the view on a square.
 
@@ -57,6 +57,30 @@ fn main() {
                     bot.step(&mut g.world);
                     g.world.tick();
                     g.world.events.clear();
+                }
+            }
+            if scene == "declared" || scene == "attack" {
+                // The next assault: declared (its line and countdown), or under way (herons,
+                // bubbles, the stump). Steps frame by frame so the screen's own state follows.
+                let launched = |g: &Game| g.world.assaults.iter().any(|a| !a.done && !a.herons.is_empty());
+                let declared = |g: &Game| g.world.assaults.iter().any(|a| !a.done);
+                for _ in 0..40 * 900 {
+                    bot.step(&mut g.world);
+                    g.frame();
+                    if scene == "declared" && declared(&g) || scene == "attack" && launched(&g) {
+                        break;
+                    }
+                }
+                if scene == "attack" {
+                    for _ in 0..90 {
+                        bot.step(&mut g.world);
+                        g.frame();
+                    }
+                }
+                let target = g.world.assaults.iter().rev().find(|a| !a.done).map(|a| a.target);
+                if let Some(b) = target {
+                    let c = g.world.b(b).centre();
+                    g.look_at(if scene == "declared" { (c.0 + 8, c.1) } else { c });
                 }
             }
             if scene == "dew" {

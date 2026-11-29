@@ -49,6 +49,9 @@ Every button also has a key, its yellow letter.
 | Auto-hatch on or off | HATCH | H |
 | Transport route | ROUTE, then click the building to feed | O (N removes it) |
 | Puddle (5 dew) | PUDDLE on the Hall, then click dry ground | U |
+| Call the heroes home (document 07) | CALL, with nothing selected or the Hall or Chorus Log selected | C |
+| Regrow the fallen at the Star Pond | REGROW on the Star Pond | R |
+| Go to where the news happened | click the top line | J (again for the news before) |
 | The Ancient Magic | the wand icon | F4, then 1 to 5 |
 | Heroes, folk, rewards, log | the screens icon | F5, F6, F7, F8 |
 | Pause, fast | the icons | P or Space, F3 |
@@ -150,16 +153,78 @@ Making is now visible, in both scenarios. When a workshop finishes an item, the 
 With these fixes, the first scenario's ten seeds: six won (42 to 72 minutes), three unfinished at 75, one lost at 27.
 
 Starfall with the scripted Elder (`cargo run --release --bin probe -- --starfall`):
-- **Steady:** lit the Pond on all ten seeds, at 26 to 50 minutes, mostly 26 to 32 (after the leech changes; 20 to 44 before).
+- **Steady:** lit the Pond on all ten seeds, at 26 to 50 minutes, mostly 26 to 32 (after the leech changes; 20 to 44 before). Since document 07, see "Stakes and signals" below.
 - **No rewards:** never won in 75 minutes.
 - **Idle:** lost the Hall on two of five seeds.
+
+## Stakes and signals (document 07)
+
+Built on 2026-11-29 to document 07's defaults, without the dawn report, as Henry decided. In both scenarios:
+- **Gorf's assaults replace the raid timetable.** Gorf declares one a day ahead when the Hold clears a nest, reaches 8, 12 or 16 buildings, or a hero reaches the Hollow's ground. If two days pass with none of those, he grows bold and sends one at the Hall. A dotted line runs from the nest to the named target, with the number of herons and a countdown. Afterwards a pennant (held) or a heron's feather (fell) stays on the map.
+- **Defence:** CALL HOME (C) has the Chorus Toad call every hero within 40 squares back, once per half-day. Watch stumps (from the Hall: 6 fungiwood, 2 cap ingots) hold a newt who slings at anything hostile within 5 squares, harder and with poison if the stump keeps a venomiron catapult. Raiders go for a stump first. Folk run to the nearest refuge: home, the Hall or a stump.
+- **Signals:**
+  - **News stays on the top line:** deaths of heroes, buildings lost, lairs destroyed, assaults, finds. Click it, or press J, to go there; J again steps back through earlier news. The minimap pings where each happened.
+  - **Routine lines go only to the log:** rewards taken, level-ups, purchases, falling stars.
+  - **Speech bubbles with one icon:** alarm, skull (too dangerous), dew (wants more), flag, spear, running feet, heart, sun, and an item's own icon. They show for two seconds when something changes, at most eight on screen.
+  - **The reward panel** keeps its reasons after someone takes it.
+  - **The first scenario's goal line** shows nests cleared and the Hollow's health.
+  - **The end card** names what decided the game.
+- **Spots:** fern beds (from the Hall, 10 dew, 3 ferns, on damp ground), and nine wild patches per map under the fog. Exploring finds them, and folk work them within 12 squares of a Hold building.
+- **The map** is 140 x 70, with the Hold in a wide clearing and the first nest 30 squares away. The minimap is one pixel for two squares.
+- **The Star Pond regrows the fallen only when its REGROW switch is on** (off at the start), for every hero, not only axolotls.
+
+Where the build differs from document 07, found while tuning:
+- **A blow on a lair gives 1 experience,** and the lair's worth, (difficulty − 9)² x 8, is shared among its attackers when it falls. Before, each blow gave the whole (difficulty − 9)², up to a level a blow, and random play won.
+- **Assaults grow:** 1 heron, plus one for every two standing nests, plus two for each assault already sent. From the fifth assault on, Gorf aims at the Hall and each assault grows by one more. A bold assault brings two extra. Each assault's herons are a level stronger than the last's, from 2 up to 6.
+- **Heroes come unasked to fight raiders within 15 squares, not 25.** Further off, only CALL HOME brings them, which is what made calling matter.
+- **The bubble is 13 x 14 with a 9 x 9 icon,** so item icons go straight in.
+
+The decisions test (`bin/probe --ten`, with `--idle`, `--random`, `--heroes`, `--sprawl` or `--without=guard|call|stumps|gear`), ten seeds each, won / lost / unfinished at 75 minutes:
+
+| Elder | First scenario | Starfall |
+|---|---|---|
+| Steady | 9 / 0 / 1 (39 to 62 minutes) | 8 / 0 / 2 (32 to 62 minutes) |
+| Does nothing | 0 / 10 / 0 | 0 / 10 / 0 |
+| Random | 2 / 3 / 5 | 1 / 3 / 6 |
+| Heroes only | 0 / 10 / 0 | 2 / 6 / 2 |
+| Sprawl | 0 / 10 / 0 (39 buildings lost) | 5 / 4 / 1 |
+| Steady without Guard | 6 / 2 / 2 | 10 / 0 / 0 |
+| Steady without CALL HOME | 9 / 1 / 0 | 10 / 0 / 0 |
+| Steady without stumps | 9 / 0 / 1 | 7 / 0 / 3 |
+| Steady without gear | 4 / 1 / 5 | 4 / 4 / 2 |
+
+For comparison, before document 07 random play won 5 and 10 of 10, and doing nothing survived 75 minutes on 4 of 5 and 5 of 5.
+- **Gates passed:** doing nothing always loses, and the steady Elder wins about 9 of 10. In the first scenario, heroes-only and sprawling plans lose. Gear and Guard decide games.
+- **Not yet:** random play loses fewer than half its games and leaves about half unfinished. CALL HOME and stumps change little for the scripted Elder, and in Starfall Guard and CALL don't help it. Sprawling is a fair plan in Starfall, because folk carry stars near any Hold building.
+
+Fixed after a fresh-player test of this build:
+- **Nests are named by distance and side,** "THE NEAR NORTH NEST" to "THE FAR SOUTH NEST". Compass names gave four nests the same one, so a nest seemed to attack after it was destroyed.
+- **News that comes while other news is new waits its turn.** The first assault's warning had been overwritten in the same frame.
+- **Long top lines go on two lines.** The log wraps long lines instead of cutting them.
+- **A hero's death says what lair it was by:** "A HERON TOOK PIP BY THE NEAR NORTH NEST."
+- **The goal line says where the Hollow is until it's found:** "THE HOLLOW: FAR EAST, NOT YET SEEN".
+- **The view jumps quickly** across the bigger map (it crawled 12 pixels a frame).
+- **A one-off hint explains the bubbles** the first time a hero refuses a reward.
+- **The assault label stays on screen,** and the watch stump's and fern bed's descriptions fit the build menu.
+
+And after a second fresh-player test:
+- **Losses say by what and where:** "A HERON DESTROYED THE IRONCAP CAVE TO THE NORTH-EAST." A destroyed lair names the hero who did most of it: "PIP DESTROYED THE LONE NEST."
+- **The assault label stays below the goal line,** and "J: GO THERE" goes when its news does.
+- **A reward's panel counts the willing** ("8 WILLING, 4 WANT MORE"); raising one used to make the willing vanish into "NOBODY HAS SEEN IT YET".
+- **A building's residents read "4/5 HOME",** not like health.
+- **Fixed, older:** an aimed spell stayed in aiming mode after it was cast.
+
+What that test still found, not yet acted on:
+- **Dew piles up** past 1,000 with nothing worth buying, in both tests. The scripted Elder runs short because it spends on rewards, but a new player doesn't.
+- **The nests are a "too weak" wall early,** and herons by the nests take heroes, so a newcomer made little progress in 27 minutes (1 and 4 of 7 nests cleared).
+- **The Star Pond's deep pond and the caves' rock are hard to find** on the bigger map.
 
 ## Files
 
 | File | What it holds |
 |---|---|
 | `src/data.rs` | Every number: items, kinds, abilities, conditions, spots, buildings, spells |
-| `src/terrain.rs` | The two 100 x 45 maps (the Hollow's marsh, and Starfall's Mere and heath): tiles, damp and dry, the curse, pathfinding, fog |
+| `src/terrain.rs` | The two 140 x 70 maps (the Hollow's marsh, and Starfall's Mere and heath): tiles, damp and dry, the curse, the wild patches, pathfinding, fog |
 | `src/world/` | The rules: the world and its tick (`mod.rs`), the economy (`econ.rs`), combat and conditions (`fight.rs`), minds and tasks (`think.rs`), the marsh's dangers (`marsh.rs`), and the Elder's commands and rewards (`elder.rs`) |
 | `src/game.rs` | The screen: panel, windows, keys, the guided start, hints, feedback, title and end |
 | `src/art.rs` | The palette and every sprite and tile |

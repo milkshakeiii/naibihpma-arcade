@@ -150,6 +150,27 @@ impl World {
         self.cs.iter().enumerate().filter(|(_, c)| c.alive() && c.hero() && c.team == Team::Hold).map(|(k, c)| (c.id, self.asking(k, fl))).collect()
     }
 
+    /// Heroes who won't take a reward say why, in a bubble (document 07): it's too little, too
+    /// dangerous, they're too dry, or hurt.
+    fn answer_bubbles(&mut self, f: Id) {
+        let Some(dew) = self.flag(f).map(|x| x.dew) else { return };
+        for (id, a) in self.candidates(f) {
+            let b = match a {
+                Answer::Wants(n) if n > dew => Bubble::Dew,
+                Answer::TooWeak => Bubble::Skull,
+                Answer::TooDry => Bubble::Sun,
+                Answer::Hurt => Bubble::Heart,
+                _ => continue,
+            };
+            if let Some(i) = self.ci(id) {
+                self.bubble(i, b);
+                if matches!(b, Bubble::Dew | Bubble::Skull) {
+                    self.hint(super::marsh::hint::BUBBLES);
+                }
+            }
+        }
+    }
+
     /// A short summary for the panel: "3 TOO DRY, 2 WANT MORE".
     pub fn candidate_summary(&self, f: Id) -> String {
         let Some(fl) = self.flag(f) else { return String::new() };
@@ -157,7 +178,8 @@ impl World {
         for (_, a) in self.candidates(f) {
             let key = match a {
                 Answer::Wants(n) if n > fl.dew => "WANT MORE".to_string(),
-                Answer::Wants(_) => continue,
+                // Willing, and about to decide (raising a reward used to make these vanish).
+                Answer::Wants(_) => "WILLING".to_string(),
                 Answer::Taken => "TAKEN".to_string(),
                 other => other.text(),
             };
@@ -239,6 +261,7 @@ impl World {
         let until = if kind == RKind::Guard { self.t + (DAY - day_tick(self.t)) } else { u32::MAX };
         self.flags.push(Flag { id, kind, target, dew, takers: Vec::new(), posted: self.t, until, done: false });
         self.wake_heroes();
+        self.answer_bubbles(id);
         Ok(id)
     }
 
@@ -257,6 +280,7 @@ impl World {
         }
         if delta > 0 {
             self.wake_heroes();
+            self.answer_bubbles(f);
         }
         Ok(())
     }
@@ -503,6 +527,9 @@ impl World {
         if !near {
             return Err("TOO FAR FROM THE HOLD".into());
         }
+        if k == BKind::FernBed && !(0..info.fp.1).all(|dy| (0..info.fp.0).all(|dx| self.map.damp(pos.0 + dx, pos.1 + dy))) {
+            return Err("FERN BEDS NEED DAMP GROUND".into());
+        }
         let id = self.place_bld(k, pos, false);
         self.b_mut(id).src = Some(src);
         for (it, n) in info.cost {
@@ -538,6 +565,17 @@ impl World {
     pub fn toggle_auto_hatch(&mut self, b: Id) {
         let v = !self.b(b).auto_hatch;
         self.b_mut(b).auto_hatch = v;
+    }
+
+    /// The Star Pond's REGROW switch (document 07).
+    pub fn toggle_regrow(&mut self, b: Id) {
+        let v = !self.b(b).regrow;
+        self.b_mut(b).regrow = v;
+    }
+
+    /// The Star Pond, whichever scenario.
+    pub fn star_pond_bld(&self) -> Option<Id> {
+        self.find_bld(BKind::StarPond)
     }
 
     pub fn route(&mut self, a: Id, b: Id) {

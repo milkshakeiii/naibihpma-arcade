@@ -1077,9 +1077,13 @@ pub enum BKind {
     LeechPool,
     CrowRoost,
     GorfHollow,
+    /// A newt's watch post: slings at raiders, shelters folk, draws raiders (document 07).
+    WatchStump,
+    /// A bed of ferns you build where you want dew (document 07).
+    FernBed,
 }
 
-pub const HOLD_BUILDINGS: [BKind; 16] = [
+pub const HOLD_BUILDINGS: [BKind; 18] = [
     BKind::Hall,
     BKind::Burrow,
     BKind::TwigLoft,
@@ -1096,6 +1100,8 @@ pub const HOLD_BUILDINGS: [BKind; 16] = [
     BKind::SpawningPool,
     BKind::DaotsGrotto,
     BKind::OlmsCave,
+    BKind::WatchStump,
+    BKind::FernBed,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1392,6 +1398,24 @@ pub fn bld(b: BKind) -> &'static BInfo {
             team: Team::Wild,
             demolition: 10,
             difficulty: 10,
+            ..B0
+        },
+        WatchStump => &BInfo {
+            name: "WATCH STUMP",
+            hp: 300,
+            cost: &[(Fungiwood, 6), (CapIngot, 2)],
+            src: Some(Hall),
+            houses: &[(Kind::Newt, 1)],
+            limits: &[(Catapult, 1)],
+            ..B0
+        },
+        FernBed => &BInfo {
+            name: "FERN BED",
+            fp: (2, 1),
+            hp: 60,
+            cost: &[(Dew, 10)],
+            src: Some(Hall),
+            spots: &[(SpotKind::Fern, 3)],
             ..B0
         },
         GorfHollow => &BInfo {

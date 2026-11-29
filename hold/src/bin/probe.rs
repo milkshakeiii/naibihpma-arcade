@@ -1,31 +1,53 @@
-//! Play the first scenario headless with a scripted Elder and print how it goes.
+//! Play a scenario headless with a scripted Elder and print how it goes.
 //!     cargo run --release --bin probe            five seeds, the summary
 //!     cargo run --release --bin probe -- 3 -v    one seed, every five minutes and the log
+//! Options: --starfall; --ten (seeds 1 to 10); the Elder: --none, --idle, --random, --heroes,
+//! --sprawl, or the steady one without a lever: --without=guard|call|stumps|gear|order.
 
-use hold::bot::{Bot, Style};
+use hold::bot::{Bot, Lever, Style};
 use hold::data::*;
 use hold::world::{clock, Scen, World};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let verbose = args.iter().any(|a| a == "-v");
-    let style = if args.iter().any(|a| a == "--none") {
+    let has = |s: &str| args.iter().any(|a| a == s);
+    let style = if has("--none") {
         Style::NoRewards
-    } else if args.iter().any(|a| a == "--idle") {
+    } else if has("--idle") {
         Style::Idle
+    } else if has("--random") {
+        Style::Random
+    } else if has("--heroes") {
+        Style::HeroesOnly
+    } else if has("--sprawl") {
+        Style::Sprawl
     } else {
         Style::Steady
     };
+    let without = args.iter().find_map(|a| a.strip_prefix("--without=")).map(|l| match l {
+        "guard" => Lever::Guard,
+        "call" => Lever::Call,
+        "stumps" => Lever::Stumps,
+        "gear" => Lever::Gear,
+        "order" => Lever::Order,
+        other => panic!("no lever {other}"),
+    });
     let scen = if args.iter().any(|a| a == "--starfall") { Scen::Starfall } else { Scen::Hollow };
     let seeds: Vec<u64> = match args.get(1).and_then(|s| s.parse().ok()) {
         Some(s) => vec![s],
+        None if has("--ten") => (1..=10).collect(),
         None => (1..=5).collect(),
     };
     let mut rows = Vec::new();
+    let (mut won, mut lost, mut open) = (0, 0, 0);
     for seed in seeds {
         let mut w = World::new_in(seed, scen);
         w.keep_log = verbose;
-        let mut bot = Bot::new(style);
+        let mut bot = match without {
+            Some(l) => Bot::without(l),
+            None => Bot::new(style),
+        };
         let limit = 75 * MINUTE;
         while w.over.is_none() && w.played() < limit {
             bot.step(&mut w);
@@ -53,9 +75,19 @@ fn main() {
             Some(false) => format!("LOST at {}", clock(w.played())),
             None => "unfinished at 75:00".into(),
         };
-        println!("seed {seed}: {result}; deaths {}, kills {}", w.stats.deaths, w.stats.kills);
+        match w.over {
+            Some(true) => won += 1,
+            Some(false) => lost += 1,
+            None => open += 1,
+        }
+        let held = w.chronicle.iter().filter(|r| matches!(r, hold::world::Rec::Assault { held: true, .. })).count();
+        let fell = w.chronicle.iter().filter(|r| matches!(r, hold::world::Rec::Assault { held: false, .. })).count();
+        let lost = w.chronicle.iter().filter(|r| matches!(r, hold::world::Rec::Lost { .. })).count();
+        let heroes = w.chronicle.iter().filter(|r| matches!(r, hold::world::Rec::Fell { hero: true, .. })).count();
+        println!("seed {seed}: {result}; deaths {}, kills {}; assaults held {held} fell {fell}; buildings lost {lost}; heroes died {heroes}", w.stats.deaths, w.stats.kills);
         rows.push(w);
     }
+    println!("won {won}, lost {lost}, unfinished {open}");
     let keys = [
         "IRONCAP CAVE built",
         "first CAP INGOT picked",

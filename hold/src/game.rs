@@ -13,7 +13,7 @@ use crate::fb::{Fb, FB_W};
 use crate::terrain::{dist, idx, on_map, Tile, MH, MW, SQ};
 use crate::world::elder::Answer;
 use crate::world::marsh::hint;
-use crate::world::{clock, day_tick, is_night, is_orb, Ev, Id, RKind, RTarget, Scen, Task, World, STARS_TO_LIGHT};
+use crate::world::{clock, day_tick, is_night, is_orb, Bubble, Ev, Id, RKind, RTarget, Scen, Task, World, STARS_TO_LIGHT};
 
 pub const K_TAB: u8 = 1;
 pub const K_ENTER: u8 = 2;
@@ -59,6 +59,10 @@ pub mod sfx {
     pub const STAR: u32 = 65536;
     pub const MADE: u32 = 131072;
 }
+
+/// Map squares to a minimap pixel, and where the minimap sits.
+const MINI: i32 = 2;
+const MINI_AT: (i32, i32) = (314, 243);
 
 /// How long a finished item's icon rises from its workshop, and holds, in frames.
 const MADE_RISE: u32 = 12;
@@ -117,6 +121,10 @@ pub enum Mode {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Act {
+    /// CALL HOME (document 07).
+    Call,
+    /// The Star Pond's REGROW switch (document 07).
+    Regrow,
     Reward,
     More,
     Less,
@@ -227,6 +235,15 @@ pub struct Game {
     lesson_g: [Option<usize>; 2],
     /// Items just made: where the icon rises from (map pixels), what it is, and when.
     mades: Vec<((i32, i32), Item, u32)>,
+    /// Where the top line's news happened, if it's news (document 07: jump to it).
+    line_at: Option<(i32, i32)>,
+    /// The latest news: where, and the frame it came (the minimap pings them; J steps back
+    /// through them).
+    news: Vec<((i32, i32), u32)>,
+    news_pick: usize,
+    /// News waiting for the top line, and when the current news went up.
+    news_queue: Vec<(String, (i32, i32))>,
+    line_since: u32,
 }
 
 fn text_w(s: &str) -> i32 {
@@ -273,6 +290,11 @@ impl Game {
             streaks: Vec::new(),
             lesson_g: [None, None],
             mades: Vec::new(),
+            line_at: None,
+            news: Vec::new(),
+            news_pick: 0,
+            news_queue: Vec::new(),
+            line_since: 0,
         };
         g.centre_on_hall();
         g.draw();
@@ -285,6 +307,9 @@ impl Game {
         self.streaks.clear();
         self.shots.clear();
         self.mades.clear();
+        self.news.clear();
+        self.news_queue.clear();
+        self.line_at = None;
         self.lesson_g = [None, None];
         self.sel = Sel::None;
         self.mode = Mode::Normal;
@@ -368,6 +393,7 @@ impl Game {
 
     fn say(&mut self, s: impl Into<String>) {
         self.line = Some((s.into(), self.tick + 75));
+        self.line_at = None;
     }
 
     fn nope(&mut self, s: impl Into<String>) {
@@ -398,6 +424,13 @@ impl Game {
                 self.take_events();
             }
             self.lesson_step();
+            // Queued news goes up once the current news has had six seconds.
+            if !self.news_queue.is_empty() && (self.line_at.is_none() || self.tick >= self.line_since + 90) {
+                let (s, at) = self.news_queue.remove(0);
+                self.line = Some((s, self.tick + 300));
+                self.line_at = Some(at);
+                self.line_since = self.tick;
+            }
             if self.lesson == Lesson::Done && self.hints_on && !self.dew_hint {
                 if let Some(h) = self.world.hall() {
                     if self.world.b(h).has(Item::Dew) == 0 && self.world.played() > 2 * MINUTE {
@@ -422,9 +455,29 @@ impl Game {
         for e in evs {
             match e {
                 Ev::Say(s) => {
-                    if self.lesson == Lesson::Done || !s.starts_with("A SITE") {
+                    // Routine lines don't push news off the top line (document 07).
+                    let news_showing = self.line_at.is_some() && self.line.as_ref().is_some_and(|l| self.tick < l.1);
+                    if !news_showing && (self.lesson == Lesson::Done || !s.starts_with("A SITE")) {
                         self.line = Some((s, self.tick + 75));
+                        self.line_at = None;
                     }
+                }
+                Ev::News(s, at) => {
+                    // News stays twenty seconds, or until more news comes; news that comes while
+                    // other news is new waits its turn, so none is lost (document 07).
+                    let fresh = self.line_at.is_some() && self.tick < self.line_since + 90;
+                    if fresh {
+                        self.news_queue.push((s, at));
+                    } else {
+                        self.line = Some((s, self.tick + 300));
+                        self.line_at = Some(at);
+                        self.line_since = self.tick;
+                    }
+                    self.news.push((at, self.tick));
+                    if self.news.len() > 8 {
+                        self.news.remove(0);
+                    }
+                    self.news_pick = 0;
                 }
                 Ev::Hit => self.sfx |= sfx::HIT,
                 Ev::Bolt => self.sfx |= sfx::BOLT,
@@ -464,7 +517,7 @@ impl Game {
                         let s = match h {
                             hint::NOON => Some("NOON. DEW ON OPEN FERNS DRIES."),
                             hint::WATER => Some("TOO DRY. AMPHIBIANS NEED WATER."),
-                            hint::RAID => Some("HERONS WILL COME FROM THE EAST."),
+                            hint::RAID => Some("AN ASSAULT COMES IN A MINUTE. GUARD ITS TARGET, OR CALL HOME (C)."),
                             hint::SNAKE => Some("A SNAKE. NEWT POISON WILL NOT STOP IT."),
                             hint::SUN_ORB => Some("A SUN ORB. THE STAR POND CAN BE RAISED."),
                             hint::STONE => Some("GORF'S STONE. ITS CURSE WILL SPREAD."),
@@ -474,10 +527,12 @@ impl Game {
                             hint::STAR_SPENT => Some("EVERY STAR SPENT LEAVES THE POND. SEE ITS STOCK."),
                             hint::TWELVE => Some("TWELVE. THE POND WILL LIGHT AT DUSK. KEEP THEM ALL NIGHT."),
                             hint::DAWN => Some("DAWN. HERONS HUNT BY DAY: NIGHT IS SAFER FOR FETCHING."),
+                            hint::BUBBLES => Some("BUBBLES: SKULL TOO DANGEROUS, DEW WANTS MORE, SPEAR OFF TO FIGHT."),
                             _ => None,
                         };
                         if let Some(s) = s {
                             self.line = Some((s.into(), self.tick + 90));
+                            self.line_at = None;
                         }
                     }
                 }
@@ -505,8 +560,9 @@ impl Game {
 
     fn scroll(&mut self) {
         if let Some(goal) = self.cam_goal {
-            let dx = (goal.0 - self.cam.0).clamp(-12, 12);
-            let dy = (goal.1 - self.cam.1).clamp(-12, 12);
+            // Quick across the big map, slowing as it arrives (document 07: the jump was slow).
+            let step = |d: i32| if d.abs() > 60 { d / 5 } else { d.clamp(-12, 12) };
+            let (dx, dy) = (step(goal.0 - self.cam.0), step(goal.1 - self.cam.1));
             self.cam.0 += dx;
             self.cam.1 += dy;
             self.clamp_cam();
@@ -725,10 +781,21 @@ impl Game {
             if bt.enabled {
                 self.sfx |= sfx::CLICK;
                 self.act(bt.act);
+            } else if bt.act == Act::Call {
+                // Say why it can't call yet, and when it can.
+                self.act(bt.act);
             } else {
                 self.sfx |= sfx::NOPE;
             }
             return;
+        }
+        // The top line: news jumps the view to where it happened (document 07).
+        if y < 15 && self.lesson_line().is_none() {
+            if let (Some(at), true) = (self.line_at, self.line.as_ref().is_some_and(|l| self.tick < l.1)) {
+                self.sfx |= sfx::CLICK;
+                self.pan_to(at);
+                return;
+            }
         }
         // The stock window's lines.
         if let Mode::Stock(_) = self.mode {
@@ -774,9 +841,9 @@ impl Game {
             }
             return;
         }
-        // The minimap.
-        if (299..399).contains(&x) && (243..288).contains(&y) {
-            let sq = (x - 299, y - 243);
+        // The minimap, a pixel for every two squares.
+        if (314..314 + MW / 2).contains(&x) && (243..243 + MH / 2).contains(&y) {
+            let sq = ((x - 314) * 2 + 1, (y - 243) * 2 + 1);
             self.centre_on(sq);
             return;
         }
@@ -829,6 +896,8 @@ impl Game {
             Mode::Aim(s) => match self.world.cast(s, sq) {
                 Ok(()) => {
                     self.sfx |= sfx::BOLT;
+                    // Cast: back to normal (it used to stay aiming).
+                    self.mode = Mode::Normal;
                 }
                 Err(e) => {
                     self.nope(e);
@@ -1097,6 +1166,9 @@ impl Game {
             if bt.enabled {
                 self.sfx |= sfx::CLICK;
                 self.act(bt.act);
+            } else if bt.act == Act::Call {
+                // Say why it can't call yet, and when it can.
+                self.act(bt.act);
             } else {
                 self.sfx |= sfx::NOPE;
             }
@@ -1109,6 +1181,22 @@ impl Game {
         if c == 'P' {
             self.act(Act::Pause);
         }
+        if c == 'J' {
+            self.jump();
+        }
+    }
+
+    /// J: the view jumps to the latest news, then to the one before, and so on (document 07).
+    fn jump(&mut self) {
+        if self.news.is_empty() {
+            self.nope("NOTHING TO JUMP TO YET");
+            return;
+        }
+        let k = self.news.len() - 1 - self.news_pick % self.news.len();
+        let at = self.news[k].0;
+        self.news_pick += 1;
+        self.sfx |= sfx::CLICK;
+        self.pan_to(at);
     }
 
     /// Tab steps through what's on screen: buildings, then creatures, nearest the centre first.
@@ -1256,6 +1344,16 @@ impl Game {
             Act::Hatch => {
                 if let Sel::B(b) = self.sel {
                     self.world.toggle_auto_hatch(b);
+                }
+            }
+            Act::Regrow => {
+                if let Sel::B(b) = self.sel {
+                    self.world.toggle_regrow(b);
+                }
+            }
+            Act::Call => {
+                if let Err(e) = self.world.call_home() {
+                    self.nope(e);
                 }
             }
             Act::Stock => {
@@ -1552,6 +1650,8 @@ impl Game {
             LeechPool => BLook::LeechPool,
             CrowRoost => BLook::CrowRoost,
             GorfHollow => BLook::GorfHollow,
+            WatchStump => BLook::WatchStump,
+            FernBed => BLook::FernBed,
         }
     }
 
@@ -1680,7 +1780,7 @@ impl Game {
             draws.push(((b.pos.1 + b.fp.1) * SQ - 1, b.pos.0, 1, k as u32));
         }
         for (k, s) in w.spots.iter().enumerate() {
-            if self.seen(s.pos) && w.bi(s.owner).is_some_and(|bi| !w.bs[bi].dead && !w.bs[bi].site) {
+            if self.seen(s.pos) && (s.owner == crate::world::WILD || w.bi(s.owner).is_some_and(|bi| !w.bs[bi].dead && !w.bs[bi].site)) {
                 draws.push((s.pos.1 * SQ + 14, s.pos.0, 2, k as u32));
             }
         }
@@ -1825,6 +1925,11 @@ impl Game {
             let s = self.art.item(Self::item_look(it)).clone();
             self.fb.blit(&s, p.0 - s.w / 2 - cx, p.1 - s.h - 8 - rise - cy);
         }
+        // Marks left by assaults: a heron's feather where one fell, a pennant where it held.
+        for &(p, held) in self.world.marks.clone().iter() {
+            let m = self.art.mark(if held { MarkLook::Pennant } else { MarkLook::Ruin }).clone();
+            self.fb.blit(&m, p.0 * SQ + SQ / 2 - m.w / 2 - cx, p.1 * SQ + SQ - m.h - cy);
+        }
         // Fog: seen-but-not-now is dithered; never seen is black.
         for sy in y0..=(y0 + VIEW_H / SQ + 1) {
             for sx in x0..=(x0 + FB_W / SQ + 1) {
@@ -1840,6 +1945,10 @@ impl Game {
                 }
             }
         }
+        // Gorf's assaults, over the fog: where each comes from, where it's going, and when.
+        self.draw_assaults();
+        // Speech bubbles, over the fog.
+        self.draw_bubbles();
         // Reward flags on their targets, over the fog so their numbers stay readable.
         for f in self.world.flags.clone().iter().filter(|f| !f.done) {
             if let Some((fx, fy)) = self.flag_at(f.target) {
@@ -2070,11 +2179,140 @@ impl Game {
                 parts.push(format!("{name} {v}"));
             }
         }
-        let y = 18;
+        let y = self.top_line_bottom();
         self.fb.text_shadow(&top, 4, y, if n >= STARS_TO_LIGHT { GOOD } else { KEY }, 1);
         if !parts.is_empty() {
             self.fb.text_shadow(&parts.join("  "), 4, y + 9, TEXT, 1);
         }
+    }
+
+    /// The top line, split in two at a space if it's too wide for the screen.
+    fn split_line(s: &str) -> Vec<String> {
+        if Fb::text_width(s, 1) <= FB_W - 8 {
+            return vec![s.to_string()];
+        }
+        let mid = s.len() / 2;
+        let cut = s[..mid].rfind(' ').or_else(|| s[mid..].find(' ').map(|k| k + mid)).unwrap_or(mid);
+        vec![s[..cut].trim().to_string(), s[cut..].trim().to_string()]
+    }
+
+    /// How far down the top line reaches, so the goal line can sit below it.
+    fn top_line_bottom(&self) -> i32 {
+        let text = self.lesson_line().map(|s| s.to_string()).or_else(|| self.line.as_ref().filter(|l| self.tick < l.1).map(|l| l.0.clone()));
+        match text {
+            Some(t) if Self::split_line(&t).len() > 1 => 27,
+            _ => 18,
+        }
+    }
+
+    /// A dotted line between two points, a dot every `gap` pixels (integer only).
+    fn dotted(&mut self, a: (i32, i32), b: (i32, i32), gap: i32, col: u8) {
+        let n = (b.0 - a.0).abs().max((b.1 - a.1).abs()).max(1);
+        let mut k = 0;
+        while k <= n {
+            self.fb.pset(a.0 + (b.0 - a.0) * k / n, a.1 + (b.1 - a.1) * k / n, col);
+            k += gap;
+        }
+    }
+
+    /// Each assault Gorf has declared: a dotted line from its nest to its target, and at the
+    /// target how many herons and how long until they come (document 07).
+    fn draw_assaults(&mut self) {
+        let (cx, cy) = self.cam;
+        let w = &self.world;
+        let t = w.t;
+        let marks: Vec<((i32, i32), (i32, i32), i32, String)> = w
+            .assaults
+            .iter()
+            .filter(|a| !a.done)
+            .filter_map(|a| {
+                let from = w.bi(a.from).map(|bi| w.bs[bi].centre())?;
+                let tb = w.bi(a.target).filter(|bi| !w.bs[*bi].dead).map(|bi| &w.bs[bi])?;
+                let (to, top) = (tb.centre(), tb.pos.1);
+                let label = if a.herons.is_empty() {
+                    format!("{} IN {}", a.size, clock(a.at.saturating_sub(t)))
+                } else {
+                    let left = a.herons.iter().filter(|h| w.ci(**h).is_some_and(|i| w.cs[i].alive() && w.cs[i].wave)).count();
+                    format!("{left} ATTACKING")
+                };
+                Some((from, to, top, label))
+            })
+            .collect();
+        for (from, to, top, label) in marks {
+            let (a, b) = ((from.0 * SQ + 8 - cx, from.1 * SQ + 8 - cy), (to.0 * SQ + 8 - cx, to.1 * SQ + 8 - cy));
+            self.dotted(a, b, 4, WARN);
+            // Above the target, clear of its roof, and kept on screen.
+            let lx = (b.0 - text_w(&label) / 2).clamp(2, FB_W - text_w(&label) - 2);
+            // Below the goal line and the top line's notes, never over them.
+            let ly = (top * SQ - cy - 26).max(self.top_line_bottom() + 20);
+            self.fb.text_shadow(&label, lx, ly, WARN, 1);
+        }
+    }
+
+    /// Speech bubbles (document 07): for two seconds after something changes, one icon over the
+    /// creature's head, eight at most on screen, alarms, refusals and fights first.
+    fn draw_bubbles(&mut self) {
+        let (cx, cy) = self.cam;
+        let w = &self.world;
+        let t = w.t;
+        let rank = |b: Bubble| match b {
+            Bubble::Alarm | Bubble::Skull | Bubble::Dew => 0,
+            Bubble::Spear | Bubble::Feet => 1,
+            _ => 2,
+        };
+        let mut show: Vec<(i32, u32, usize, Bubble)> = w
+            .cs
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.alive() && w.visible(c.pos))
+            .filter_map(|(k, c)| c.bubble.filter(|(_, at)| t < at + 30).map(|(b, at)| (rank(b), u32::MAX - at, k, b)))
+            .filter(|(_, _, k, _)| {
+                let (px, py) = w.cs[*k].px();
+                px + 16 > cx && px < cx + FB_W && py + 16 > cy && py < cy + VIEW_H
+            })
+            .collect();
+        show.sort_by_key(|e| (e.0, e.1, e.2));
+        show.truncate(8);
+        for (_, _, k, b) in show {
+            let c = self.world.cs[k].clone();
+            let (px, py) = c.px();
+            let s = self.creature_sprite(&c);
+            let (x, top) = (px + 8 - s.w / 2 - cx, py + 16 - s.h - cy);
+            let frame = self.art.bubble().clone();
+            let icon = match b {
+                Bubble::Alarm => self.art.bubble_icon(BubbleLook::Alarm).clone(),
+                Bubble::Skull => self.art.bubble_icon(BubbleLook::Skull).clone(),
+                Bubble::Feet => self.art.bubble_icon(BubbleLook::Feet).clone(),
+                Bubble::Heart => self.art.bubble_icon(BubbleLook::Heart).clone(),
+                Bubble::Sun => self.art.bubble_icon(BubbleLook::Sun).clone(),
+                Bubble::Dew => self.art.item(ItemLook::Dew).clone(),
+                Bubble::Spear => self.art.item(ItemLook::IronSpear).clone(),
+                Bubble::Flag => self.art.flag().clone(),
+                Bubble::Item(it) => self.art.item(Self::item_look(it)).clone(),
+            };
+            let (bx, by) = (x + s.w / 2 - 2, top - frame.h);
+            self.fb.blit(&frame, bx, by);
+            self.fb.blit(&icon, bx + 2 + (9 - icon.w) / 2, by + 1 + (10 - icon.h).max(0) / 2);
+        }
+    }
+
+    /// The first scenario's progress toward winning (document 07): nests cleared, and the
+    /// Hollow's health once it's been seen.
+    fn draw_progress_line(&mut self) {
+        let w = &self.world;
+        let nests: Vec<&crate::world::Building> = w.bs.iter().filter(|b| matches!(b.kind, BKind::Nest | BKind::LoneNest)).collect();
+        let cleared = nests.iter().filter(|b| b.dead).count();
+        let mut s = format!("NESTS CLEARED {cleared}/{}", nests.len());
+        if let Some(h) = w.bs.iter().find(|b| b.kind == BKind::GorfHollow) {
+            if w.map.explored[idx(h.centre().0, h.centre().1)] {
+                s += &format!("   HOLLOW {}/{}", h.hp.max(0), h.max_hp);
+            } else {
+                // Say where to look, until it's found.
+                s += &format!("   THE HOLLOW: FAR {}, NOT YET SEEN", w.direction(h.centre()));
+            }
+        }
+        let y = self.top_line_bottom();
+        self.fb.text_shadow(&s, 4, y, KEY, 1);
     }
 
     fn draw_bld(&mut self, k: usize) {
@@ -2135,8 +2373,12 @@ impl Game {
 
     fn draw_overlays(&mut self) {
         let window_open = matches!(self.mode, Mode::Info(_) | Mode::BuildMenu(_) | Mode::Stock(_) | Mode::Menu | Mode::Feedback | Mode::Note);
-        if self.world.starfall() && !window_open {
-            self.draw_goal_line();
+        if !window_open {
+            if self.world.starfall() {
+                self.draw_goal_line();
+            } else {
+                self.draw_progress_line();
+            }
         }
         // The event line (or the lesson), above the panel.
         let lesson = self.lesson_line();
@@ -2145,10 +2387,22 @@ impl Game {
             if !matches!(self.mode, Mode::Info(_)) {
                 self.fb.rect(0, 0, FB_W, 14, SHADE);
                 self.fb.rect(0, 14, FB_W, 1, INK);
-                let col = if lesson.is_some() { KEY } else { TEXT };
-                self.fb.text_centered(&text, FB_W / 2, 4, col, 1);
+                let news = lesson.is_none() && self.line_at.is_some();
+                let col = if lesson.is_some() || news { KEY } else { TEXT };
+                // A line too long for the screen goes on two (it used to run off both edges).
+                let lines = Self::split_line(&text);
+                if lines.len() > 1 {
+                    self.fb.rect(0, 0, FB_W, 23, SHADE);
+                    self.fb.rect(0, 23, FB_W, 1, INK);
+                }
+                for (n, l) in lines.iter().enumerate() {
+                    self.fb.text_centered(l, FB_W / 2, 4 + n as i32 * 9, col, 1);
+                }
+                let below = if lines.len() > 1 { 27 } else { 18 };
                 if lesson.is_some() {
-                    self.fb.text_shadow("ENTER: NEXT", FB_W - 70, 18, TEXT_DIM, 1);
+                    self.fb.text_shadow("ENTER: NEXT", FB_W - 70, below, TEXT_DIM, 1);
+                } else if news {
+                    self.fb.text_shadow("J: GO THERE", FB_W - 70, below, TEXT_DIM, 1);
                 }
             }
         }
@@ -2356,10 +2610,21 @@ impl Game {
                 }
             }
             Info::Log => {
+                // Long lines wrap onto a second, indented line (they used to be cut off).
                 for (t, s) in w.log.iter().rev() {
-                    let mut l = format!("{:>6} {}", clock(t.saturating_sub(w.t0)), s);
-                    l.truncate(64);
-                    lines.push(l);
+                    let mut first = format!("{:>6} ", clock(t.saturating_sub(w.t0)));
+                    let mut cur = std::mem::take(&mut first);
+                    for word in s.split(' ') {
+                        if cur.len() + word.len() + 1 > 64 && cur.trim().len() > 6 {
+                            lines.push(cur);
+                            cur = "       ".to_string();
+                        }
+                        if !cur.ends_with(' ') {
+                            cur.push(' ');
+                        }
+                        cur.push_str(word);
+                    }
+                    lines.push(cur);
                 }
             }
         }
@@ -2392,14 +2657,12 @@ impl Game {
         let won = self.world.over == Some(true);
         let won_text = if self.world.scen == Scen::Starfall { "THE STAR POND IS LIT" } else { "THE MARSH IS FREE" };
         self.fb.text_centered(if won { won_text } else { "THE HALL HAS FALLEN" }, 200, 70, if won { GOOD } else { BAD }, 2);
-        let w = &self.world;
-        let lines = [
-            format!("TIME {}", clock(w.played())),
-            format!("FALLEN {}   ENEMIES DEFEATED {}", w.stats.deaths, w.stats.kills),
-            format!("BUILDINGS {}", w.hold_count()),
-        ];
-        for (n, l) in lines.iter().enumerate() {
-            self.fb.text_centered(l, 200, 110 + n as i32 * 12, TEXT, 1);
+        // The end account: what decided it (document 07).
+        let account = self.world.end_account();
+        let mut y = 100;
+        for l in account {
+            self.wrap(&l, 20, y, 60, 2, TEXT);
+            y += if Fb::text_width(&l, 1) > 60 * 6 { 22 } else { 13 };
         }
         self.buttons_for_screen();
         let bts = self.buttons.clone();
@@ -2537,6 +2800,13 @@ impl Game {
                         let l = if bb.auto_hatch { "HATCH:Y" } else { "HATCH:N" };
                         v.push((l.into(), 'H', Act::Hatch, true));
                     }
+                    if bb.kind == BKind::StarPond {
+                        let l = if bb.regrow { "REGROW:Y" } else { "REGROW:N" };
+                        v.push((l.into(), 'R', Act::Regrow, true));
+                    }
+                    if matches!(bb.kind, BKind::Hall | BKind::ChorusLog) {
+                        v.push(("CALL".into(), 'C', Act::Call, w.call_ready()));
+                    }
                     if bb.routes.is_empty() {
                         v.push(("ROUTE".into(), 'O', Act::Route, true));
                     } else {
@@ -2556,6 +2826,7 @@ impl Game {
             Sel::None => {
                 v.push(("EXPLORE".into(), 'X', Act::Explore, true));
                 v.push(("PUDDLE".into(), 'U', Act::Puddle, true));
+                v.push(("CALL".into(), 'C', Act::Call, w.call_ready()));
             }
         }
         v
@@ -2594,6 +2865,7 @@ impl Game {
         self.buttons = bts;
         // The minimap and the status line.
         self.draw_minimap();
+        self.draw_pings();
         let w = &self.world;
         // The dew the Elder can spend; the Hall's panel shows what's set aside.
         let dew = w.free_dew();
@@ -2608,29 +2880,66 @@ impl Game {
         self.fb.text(&format!("{dew}"), x + ic.w + 1, 290, TEXT, 1);
     }
 
-    fn draw_minimap(&mut self) {
-        let (mx, my) = (299, 243);
-        let w = &self.world;
-        for y in 0..MH {
-            for x in 0..MW {
-                let i = idx(x, y);
-                if !w.map.explored[i] {
-                    self.fb.pset(mx + x, my + y, INK);
-                    continue;
+    /// Where a map square is on the minimap.
+    fn mini_at(p: (i32, i32)) -> (i32, i32) {
+        (MINI_AT.0 + p.0 / MINI, MINI_AT.1 + p.1 / MINI)
+    }
+
+    /// The minimap marks where each piece of news happened, for five seconds, and the wild
+    /// patches found (document 07).
+    fn draw_pings(&mut self) {
+        let found: Vec<(i32, i32)> = self.world.map.wild.iter().enumerate().filter(|(k, _)| self.world.wild_found.get(*k).copied().unwrap_or(false)).map(|(_, p)| p.1[0]).collect();
+        for p in found {
+            let (x, y) = Self::mini_at(p);
+            self.fb.pset(x, y, GOOD);
+        }
+        let tick = self.tick;
+        for &(at, born) in self.news.clone().iter() {
+            if tick < born + 75 {
+                let (x, y) = Self::mini_at(at);
+                for (dx, dy) in [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)] {
+                    self.fb.pset(x + dx, y + dy, KEY);
                 }
-                let c = if w.map.curse[i] > 0 {
-                    CURSE1
-                } else {
-                    match w.map.t[i] {
-                        Tile::Water | Tile::Deep => WATER2,
-                        Tile::Rock => STONE1,
-                        Tile::Sand | Tile::Path => PATH1,
-                        Tile::Reeds => LEAF0,
-                        Tile::Mud => PATH0,
-                        _ => MOSS3,
+            }
+        }
+    }
+
+    /// The whole map at one pixel for every two squares (document 07), in the panel's corner.
+    /// Each pixel takes the colour most of its four squares have (the Hold has seen), so nothing
+    /// is blended.
+    fn draw_minimap(&mut self) {
+        let (mx, my) = (314, 243);
+        let w = &self.world;
+        for py in 0..MH / 2 {
+            for px in 0..MW / 2 {
+                let (mut cols, mut n) = ([(0u8, 0i32); 4], 0);
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let i = idx(px * 2 + dx, py * 2 + dy);
+                    let c = if !w.map.explored[i] {
+                        INK
+                    } else if w.map.curse[i] > 0 {
+                        CURSE1
+                    } else {
+                        match w.map.t[i] {
+                            Tile::Water | Tile::Deep => WATER2,
+                            Tile::Rock => STONE1,
+                            Tile::Sand | Tile::Path => PATH1,
+                            Tile::Reeds => LEAF0,
+                            Tile::Mud => PATH0,
+                            _ => MOSS3,
+                        }
+                    };
+                    match cols[..n].iter_mut().find(|e| e.0 == c) {
+                        Some(e) => e.1 += 1,
+                        None => {
+                            cols[n] = (c, 1);
+                            n += 1;
+                        }
                     }
-                };
-                self.fb.pset(mx + x, my + y, c);
+                }
+                // Most squares wins; on a tie, the first square's.
+                let c = cols[..n].iter().fold(cols[0], |best, e| if e.1 > best.1 { *e } else { best }).0;
+                self.fb.pset(mx + px, my + py, c);
             }
         }
         let blds: Vec<((i32, i32), (i32, i32), u8)> = w
@@ -2641,16 +2950,19 @@ impl Game {
             .collect();
         let foes: Vec<(i32, i32)> = w.cs.iter().filter(|c| c.alive() && c.team != Team::Hold && w.visible(c.pos)).map(|c| c.pos).collect();
         for (p, fp, col) in blds {
-            self.fb.rect(mx + p.0, my + p.1, fp.0.min(3), fp.1.min(2), col);
+            // The pixels its footprint touches, at most two by two.
+            let (x0, y0) = (p.0 / 2, p.1 / 2);
+            let (x1, y1) = ((p.0 + fp.0 - 1) / 2, (p.1 + fp.1 - 1) / 2);
+            self.fb.rect(mx + x0, my + y0, (x1 - x0 + 1).min(2), (y1 - y0 + 1).min(2), col);
         }
         for p in foes {
-            self.fb.pset(mx + p.0, my + p.1, WARN);
+            self.fb.pset(mx + p.0 / 2, my + p.1 / 2, WARN);
         }
         if w.starfall() {
             let glow = is_night(w.t) && !w.sky.cloudy;
             let stars: Vec<((i32, i32), Item)> = w.ground.iter().filter(|g| !g.gone && is_orb(g.item) && (glow || w.map.explored[idx(g.pos.0, g.pos.1)])).map(|g| (g.pos, g.item)).collect();
             for (p, it) in stars {
-                self.fb.pset(mx + p.0, my + p.1, Self::star_col(it));
+                self.fb.pset(mx + p.0 / 2, my + p.1 / 2, Self::star_col(it));
             }
             let banks: Vec<(i32, i32)> = w
                 .bs
@@ -2660,11 +2972,13 @@ impl Game {
                 .map(|b| b.centre())
                 .collect();
             for p in banks {
-                self.fb.pset(mx + p.0, my + p.1 - 2, STAR);
+                self.fb.pset(mx + p.0 / 2, my + p.1 / 2 - 1, STAR);
             }
         }
-        let (vx, vy) = (mx + self.cam.0 / SQ, my + self.cam.1 / SQ);
-        self.fb.frame(vx, vy, FB_W / SQ, VIEW_H / SQ, TEXT);
+        // The view: the pixels of the first and last squares it shows.
+        let (vx0, vy0) = (self.cam.0 / SQ / 2, self.cam.1 / SQ / 2);
+        let (vx1, vy1) = ((self.cam.0 + FB_W - 1) / SQ / 2, (self.cam.1 + VIEW_H - 1) / SQ / 2);
+        self.fb.frame(mx + vx0, my + vy0, vx1 - vx0 + 1, vy1 - vy0 + 1, TEXT);
     }
 
     fn draw_selection(&mut self) {
@@ -2731,7 +3045,7 @@ impl Game {
                 if !houses.is_empty() && bb.team == Team::Hold {
                     let n = w.cs.iter().filter(|c| c.home == Some(b) && c.alive()).count();
                     let cap: i32 = houses.iter().map(|h| h.1).sum();
-                    self.fb.text(&format!("{n}/{cap}"), x + 66, y + 8, TEXT_DIM, 1);
+                    self.fb.text(&format!("{n}/{cap} HOME"), x + 66, y + 8, TEXT_DIM, 1);
                 }
                 let status = if bb.site {
                     let cost = bld(bb.kind).cost;
@@ -2780,7 +3094,13 @@ impl Game {
                     self.fb.text(&format!("{} REWARD", fl.kind.name()), x, y, KEY, 1);
                     self.fb.text(&format!("{} DEW SET ASIDE", fl.dew), x, y + 10, TEXT, 1);
                     let taken = fl.takers.iter().filter_map(|t| w.ci(*t)).map(|k| w.cs[k].name.clone()).collect::<Vec<_>>().join(", ");
-                    let s = if taken.is_empty() { w.candidate_summary(f) } else { format!("TAKEN BY {taken}") };
+                    // Who took it, and why the others pass (document 07).
+                    let why = w.candidate_summary(f).split(", ").filter(|p| !p.ends_with("TAKEN")).collect::<Vec<_>>().join(", ");
+                    let s = match (taken.is_empty(), why.is_empty()) {
+                        (true, _) => why,
+                        (false, true) => format!("TAKEN BY {taken}"),
+                        (false, false) => format!("TAKEN BY {taken}. {why}"),
+                    };
                     let s = if s.is_empty() { "NOBODY HAS SEEN IT YET".into() } else { s };
                     self.wrap(&s, x, y + 20, 21, 3, TEXT_DIM);
                     // What each hero wants, for the lesson's Bufo and the like.
@@ -2861,6 +3181,8 @@ pub fn purpose(k: BKind) -> &'static str {
         SpawningPool => "BULLFROGS AND GOLIATH FROGS",
         DaotsGrotto => "DAOT: VENOMIRON, STAR PEARLS",
         OlmsCave => "THE OLM, OLDEST OF ALL",
+        WatchStump => "A NEWT SLINGS AT RAIDERS. REFUGE",
+        FernBed => "THREE FERNS FOR DEW. DAMP GROUND",
         _ => "",
     }
 }
@@ -2995,6 +3317,18 @@ mod tests {
         g.push(In::Up(0, 150, y));
         frames(&mut g, 1);
         assert_eq!(g.mode, Mode::Place(chorus, BKind::IroncapCave));
+    }
+
+    /// A top line too long for the screen goes on two lines that each fit (document 07's
+    /// fresh-player test found news running off both edges).
+    #[test]
+    fn a_long_top_line_splits_into_two_that_fit() {
+        let s = "THE FAR NORTH NEST WILL SEND 12 HERONS AT THE SPAWNING POOL TOMORROW IN THE AFTERNOON.";
+        let lines = Game::split_line(s);
+        assert_eq!(lines.len(), 2);
+        assert!(lines.iter().all(|l| Fb::text_width(l, 1) <= FB_W - 8), "{lines:?}");
+        assert_eq!(lines.join(" "), s);
+        assert_eq!(Game::split_line("SHORT.").len(), 1);
     }
 
     #[test]

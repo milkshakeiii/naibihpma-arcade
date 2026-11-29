@@ -68,6 +68,7 @@ Then run the checks in `references/checks.md`:
 4. the rule budget and explain-back
 5. taste fit
 6. demo scope
+7. stakes and signals: decisions that can lose, and their results visible
 
 Give each check one line: pass or fail, and why. Fix or drop a concept that fails. Don't pitch it with a caveat, because Henry reads pitches, not caveats.
 
@@ -118,7 +119,7 @@ Give Henry one line: how to start it and the keys. Then wait.
 
 When he answers, read the feedback file and his words. Record the verdict and the reason in project memory, so the next design starts from it. Then act on it:
 
-- **Keep:** deepen it. Now is the time for balance bots, more levels and more art. Bots tell you whether one strategy always wins; they never tell you whether it's fun.
+- **Keep:** deepen it. Now is the time for balance bots, more levels and more art. Bots tell you whether one strategy always wins; they never tell you whether it's fun. Include bots that play badly (idle, random, one lever removed): if they win too, decisions don't matter (check 7).
   - For genres that live on detail, he may want design documents first, as he did for Naibihpma Hold. Write them as a short series in the demo's `design/` folder. Send one at a time and wait for his review before the next. End each with the questions only he can answer.
   - Check each document against the game he names as the bar, using its real systems rather than your memory of them, and get an outside review of it before he sees it.
   - That game's spirit is in its small details: what each unit does by itself, how it grows, and how units and buildings feed each other (in Majesty, rogues poison their crossbows with plants the cultists grow). An inventory of its systems misses this, and he'll notice. Research it deeply, from the manual and fan guides, without a tight word limit, and design your own details at the same grain. Match its density of detail, not its list: a detail that works there because of its genre's tropes needn't be copied.

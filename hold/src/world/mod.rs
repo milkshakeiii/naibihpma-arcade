@@ -52,6 +52,17 @@ pub const DIVE_RANGE: i32 = 20;
 pub const DIVE_TICKS: i32 = 100;
 pub const LIGHTING_WISPS: i32 = 5;
 pub const ROOST_BACK: u32 = 10 * MINUTE;
+/// A lair's experience when it falls, shared by its attackers: (difficulty - 9)² times this.
+pub const LAIR_XP: i32 = 8;
+/// The owner of a wild patch's spots (document 07): no building.
+pub const WILD: Id = Id::MAX;
+/// How near a Hold building a wild patch must be for folk to work it.
+pub const WILD_REACH: i32 = 12;
+
+/// How far a hero comes, unasked, to fight raiders at the Hold; further off, only CALL HOME
+/// brings it (document 07; it was 25).
+pub const DEFEND_RANGE: i32 = 15;
+
 /// How long a cleared leech pool keeps new ones away (document 03).
 pub const LEECH_BACK: u32 = 10 * MINUTE;
 /// Heroes clear leech pools by habit: how far they look, and how near the Hold the pool must be.
@@ -211,6 +222,47 @@ pub struct Creature {
     pub thought: u32,
     pub learned: i32,
     pub swallowed_husk: Option<Husk>,
+    /// A speech bubble: what it shows, and the tick it was set (document 07).
+    pub bubble: Option<(Bubble, u32)>,
+    /// An assault heron's named target (document 07).
+    pub aim: Option<Id>,
+}
+
+/// What a speech bubble shows: one icon, for a moment, when something changes (document 07).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Bubble {
+    /// Saw raiders.
+    Alarm,
+    /// Too dangerous: it won't go.
+    Skull,
+    /// Wants more dew for that reward.
+    Dew,
+    /// Took a reward.
+    Flag,
+    /// Going to fight, or defending.
+    Spear,
+    /// Fleeing.
+    Feet,
+    /// Healing, or following someone to heal them.
+    Heart,
+    /// Too dry, going to water.
+    Sun,
+    /// Bought it, made it, or going for it (a star).
+    Item(Item),
+}
+
+/// What the end account is made from (document 07): the things that decide a game.
+#[derive(Clone, Debug)]
+pub enum Rec {
+    /// A Hold creature died: who, a hero or not, what killed it, the lair or building it was
+    /// nearest, and the dew of the reward it was on.
+    Fell { t: u32, name: String, hero: bool, killer: Option<Kind>, near: Option<BKind>, dew: i32 },
+    /// A Hold building was destroyed, and by what.
+    Lost { t: u32, k: BKind, by: Option<Kind> },
+    /// A lair was destroyed.
+    Cleared { t: u32, k: BKind },
+    /// An assault was met: held or not, its target, its size and where it came from.
+    Assault { t: u32, held: bool, target: BKind, size: i32, from: String },
 }
 
 #[derive(Clone, Debug)]
@@ -251,9 +303,10 @@ pub struct Building {
     pub hatching: Option<(Kind, u32)>,
     pub hatch_res: Option<Kind>,
     pub auto_hatch: bool,
+    /// The Star Pond regrows fallen heroes only when the Elder says so (document 07).
+    pub regrow: bool,
     pub routes: Vec<Id>,
     pub dead: bool,
-    pub waves: Vec<(u32, i32)>,
     pub filled: bool,
     pub back_at: u32,
     pub grown: u32,
@@ -352,6 +405,9 @@ pub enum Ev {
     Star((i32, i32), Item),
     /// A workshop finished making an item.
     Made(Id, Item),
+    /// Something that matters happened here: a death, a loss, a nest cleared, an assault
+    /// (document 07). It stays on the top line, and the view can jump to it.
+    News(String, (i32, i32)),
 }
 
 pub struct World {
@@ -392,6 +448,39 @@ pub struct World {
     /// The kinds of item the Hold has had, from the start or since made, so the first of a new
     /// kind is announced.
     pub had: Vec<Item>,
+    /// The things that decide a game, for the end account (document 07).
+    pub chronicle: Vec<Rec>,
+    /// Gorf's assaults, declared and sent (document 07).
+    pub assaults: Vec<Assault>,
+    /// Things the Hold did that Gorf will answer, not yet answered.
+    pub provoked: i32,
+    /// When Gorf last declared an assault, or the scenario began.
+    pub last_declared: u32,
+    /// Marks left on the map after assaults: where, and whether it held.
+    pub marks: Vec<((i32, i32), bool)>,
+    /// When the Elder last called the heroes home.
+    pub called_at: Option<u32>,
+    /// How many of the building counts that stir Gorf the Hold has passed.
+    pub grown_to: usize,
+    /// Whether a hero has reached the ground round Gorf's Hollow.
+    pub hollow_reached: bool,
+    /// Which of the map's wild patches the Hold has found.
+    pub wild_found: Vec<bool>,
+}
+
+/// One of Gorf's assaults (document 07): declared a day ahead, aimed at a named building.
+#[derive(Clone, Debug)]
+pub struct Assault {
+    /// The nest it comes from, and the building it's aimed at.
+    pub from: Id,
+    pub target: Id,
+    pub size: i32,
+    /// When it was declared, and when it sets off.
+    pub declared: u32,
+    pub at: u32,
+    /// Its herons, once it has set off.
+    pub herons: Vec<Id>,
+    pub done: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -653,11 +742,29 @@ impl World {
             t0: 0,
             sky: Sky::default(),
             had: Vec::new(),
+            chronicle: Vec::new(),
+            assaults: Vec::new(),
+            provoked: 0,
+            last_declared: 0,
+            marks: Vec::new(),
+            called_at: None,
+            grown_to: 0,
+            hollow_reached: false,
+            wild_found: Vec::new(),
         };
         match scen {
             Scen::Hollow => w.setup(),
             Scen::Starfall => w.setup_starfall(),
         }
+        // Gorf's first quiet assault counts from the scenario's start (document 07).
+        w.last_declared = w.t;
+        // The map's wild patches, ripening on their own, to be found (document 07).
+        for (kind, squares) in w.map.wild.clone() {
+            for p in squares {
+                w.spots.push(Spot { kind, pos: p, owner: WILD, bonus: true, state: 1, progress: 0, claim: None, tender: None, gone_until: 0, ripe_since: 0, drained: 0 });
+            }
+        }
+        w.wild_found = vec![false; w.map.wild.len()];
         let stocked = w.bs.iter().filter(|b| b.team == Team::Hold).flat_map(|b| b.stock.iter().filter(|s| s.1 > 0).map(|s| s.0));
         let worn = w.cs.iter().filter(|c| c.team == Team::Hold).flat_map(|c| c.gear.iter().map(|g| g.1));
         for it in stocked.chain(worn).collect::<Vec<_>>() {
@@ -731,24 +838,21 @@ impl World {
             }
         }
         // The lairs: the herons hatch carrying nothing here, since the sky is the only source.
-        let raids = |m: &[u32], n: &[i32], t0: u32| -> Vec<(u32, i32)> { m.iter().zip(n).map(|(m, n)| (t0 + m * MINUTE, *n)).collect() };
+        // No raid timetable: Gorf's assaults answer what the Hold does (document 07).
         let south = self.place_bld(BKind::Nest, SOUTH_NEST, true);
         self.fill_lair(south, 3);
-        self.b_mut(south).waves = raids(&[4, 16, 28, 40], &[1, 1, 2, 2], self.t0);
         let north = self.place_bld(BKind::Nest, NORTH_NEST, true);
         self.fill_lair(north, 4);
-        self.b_mut(north).waves = raids(&[10, 22, 34], &[1, 2, 2], self.t0);
         for p in ISLAND_NESTS {
             let n = self.place_bld(BKind::Nest, p, true);
             self.fill_lair(n, 4);
-            self.b_mut(n).waves = raids(&[15, 21, 27, 33], &[1, 2, 2, 2], self.t0);
         }
         let roost = self.place_bld(BKind::CrowRoost, ROOST, true);
         self.fill_lair(roost, 2);
         self.place_bld(BKind::GorfStone, OLD_STONE, true);
         // The cliffs, where caves go, start explored, as in the first scenario.
-        for y in 0..11 {
-            for x in 0..32 {
+        for y in 0..25 {
+            for x in 0..46 {
                 self.map.explored[idx(x, y)] = true;
             }
         }
@@ -816,7 +920,7 @@ impl World {
                 if seen {
                     self.events.push(Ev::Star(c, it));
                 }
-                self.say(format!("A {name} STAR FELL STRAIGHT INTO THE STAR POND."));
+                self.note(format!("A {name} STAR FELL STRAIGHT INTO THE STAR POND."));
                 return None;
             }
         }
@@ -826,9 +930,9 @@ impl World {
             self.map.reveal(p, 2);
             self.events.push(Ev::Star(p, it));
             if self.map.at(p.0, p.1) == Tile::Deep {
-                self.say(format!("A {name} STAR FELL. IT SANK IN THE WATER."));
+                self.note(format!("A {name} STAR FELL. IT SANK IN THE WATER."));
             } else {
-                self.say(format!("A {name} STAR FELL."));
+                self.note(format!("A {name} STAR FELL."));
             }
         }
         g
@@ -883,8 +987,8 @@ impl World {
         // The marsh's lairs.
         let lone = self.place_bld(BKind::LoneNest, LONE_NEST, true);
         // The cliffs north of the Hold, where its caves go, start explored.
-        for y in 0..11 {
-            for x in 0..32 {
+        for y in 0..25 {
+            for x in 0..46 {
                 self.map.explored[idx(x, y)] = true;
             }
         }
@@ -892,21 +996,18 @@ impl World {
         let lc = self.b(lone).centre();
         self.map.reveal(lc, 4);
         self.fill_lair(lone, 1);
-        self.b_mut(lone).waves = vec![(13 * MINUTE, 1)];
+
         for p in NEAR_NESTS {
             let n = self.place_bld(BKind::Nest, p, true);
             self.fill_lair(n, 2);
-            self.b_mut(n).waves = vec![(6 * MINUTE, 1), (16 * MINUTE, 1), (26 * MINUTE, 2), (36 * MINUTE, 2)];
         }
         for p in MIDDLE_NESTS {
             let n = self.place_bld(BKind::Nest, p, true);
             self.fill_lair(n, 3);
-            self.b_mut(n).waves = vec![(11 * MINUTE, 1), (21 * MINUTE, 1), (31 * MINUTE, 2), (41 * MINUTE, 3)];
         }
         for p in FAR_NESTS {
             let n = self.place_bld(BKind::Nest, p, true);
             self.fill_lair(n, 4);
-            self.b_mut(n).waves = vec![(18 * MINUTE, 1), (28 * MINUTE, 2), (38 * MINUTE, 3)];
         }
         let roost = self.place_bld(BKind::CrowRoost, ROOST, true);
         self.fill_lair(roost, 3);
@@ -954,9 +1055,9 @@ impl World {
             hatching: None,
             hatch_res: None,
             auto_hatch: info.team == Team::Hold,
+            regrow: false,
             routes: Vec::new(),
             dead: false,
-            waves: Vec::new(),
             filled: false,
             back_at: 0,
             grown: 0,
@@ -1100,6 +1201,8 @@ impl World {
             wave: false,
             wave_until: 0,
             regrown: 0,
+            bubble: None,
+            aim: None,
             last_hit: 0,
             hits: Vec::new(),
             thought: 0,
@@ -1203,12 +1306,36 @@ impl World {
     }
 
     pub fn say(&mut self, s: impl Into<String>) {
+        let s = self.note(s);
+        self.events.push(Ev::Say(s));
+    }
+
+    /// A routine line: into the log only, never the top line (document 07: less noise).
+    pub fn note(&mut self, s: impl Into<String>) -> String {
         let s = s.into();
         self.log.push((self.t, s.clone()));
         if self.log.len() > 60 && !self.keep_log {
             self.log.remove(0);
         }
-        self.events.push(Ev::Say(s));
+        s
+    }
+
+    /// A line that matters, with where it happened: it stays on the top line, and the view can
+    /// jump to it (document 07).
+    pub fn news(&mut self, s: impl Into<String>, at: (i32, i32)) {
+        let s = self.note(s);
+        self.events.push(Ev::News(s, at));
+    }
+
+    /// Show a speech bubble over a creature, unless it showed the same one in the last ten
+    /// seconds (document 07).
+    pub fn bubble(&mut self, i: usize, b: Bubble) {
+        let t = self.t;
+        let c = &mut self.cs[i];
+        if c.bubble.is_some_and(|(o, at)| o == b && t < at + 150) {
+            return;
+        }
+        c.bubble = Some((b, t));
     }
 
     // ---- the tick
@@ -1252,6 +1379,206 @@ impl World {
             self.stats.hall_income.push(0);
         }
         self.check_end();
+    }
+
+    /// Whether folk may work a spot: its building stands, or for a wild patch, a Hold building
+    /// stands within reach of it (document 07).
+    pub fn spot_open(&self, s: &Spot) -> bool {
+        if s.owner == WILD {
+            self.hold_blds().any(|b| !b.site && b.dist_to(s.pos) <= WILD_REACH)
+        } else {
+            self.bi(s.owner).is_some_and(|bi| self.bs[bi].done())
+        }
+    }
+
+    /// Which way a square lies from the Hall: "NORTH", "SOUTH-EAST" and so on.
+    pub fn direction(&self, p: (i32, i32)) -> String {
+        let hall = self.hall().map_or(places::HALL, |h| self.b(h).centre());
+        let (dx, dy) = (p.0 - hall.0, p.1 - hall.1);
+        let ns = if dy * 2 < -dx.abs() { "NORTH" } else if dy * 2 > dx.abs() { "SOUTH" } else { "" };
+        let ew = if dx * 2 > dy.abs() { "EAST" } else if dx * 2 < -dy.abs() { "WEST" } else { "" };
+        match (ns, ew) {
+            ("", "") => "NEARBY".to_string(),
+            (a, "") => a.to_string(),
+            ("", b) => b.to_string(),
+            (a, b) => format!("{a}-{b}"),
+        }
+    }
+
+    /// The Hold finds a wild patch when any of its squares is first explored (document 07).
+    pub(crate) fn find_wild(&mut self) {
+        for k in 0..self.map.wild.len() {
+            if self.wild_found.get(k).copied().unwrap_or(true) {
+                continue;
+            }
+            let (kind, squares) = self.map.wild[k].clone();
+            if squares.iter().any(|p| self.map.explored[idx(p.0, p.1)]) {
+                self.wild_found[k] = true;
+                let what = match kind {
+                    SpotKind::Fern => "A FERN GLADE",
+                    SpotKind::Red => "A MOREL LOG",
+                    SpotKind::White => "AN IRONCAP ROCK",
+                    SpotKind::Hybrid => "A FAIRY RING",
+                    SpotKind::Puff => "A PUFFBALL HOLLOW",
+                };
+                let dir = self.direction(squares[0]);
+                let to = if dir == "NEARBY" { "NEARBY".to_string() } else { format!("TO THE {dir}") };
+                self.news(format!("FOUND: {what} {to}. BUILD WITHIN {WILD_REACH} TO WORK IT."), squares[0]);
+            }
+        }
+    }
+
+    /// A building's name with "THE" before it where English wants it.
+    pub fn the(name: &str) -> String {
+        if name.starts_with("THE ") || name.contains("'S ") || name == "TOAD HALL" {
+            name.to_string()
+        } else {
+            format!("THE {name}")
+        }
+    }
+
+    /// A lair's name as the Hold would say it: nests by their direction from the Hall.
+    pub fn lair_name(&self, b: Id) -> String {
+        let bb = self.b(b);
+        if bb.kind != BKind::Nest {
+            return World::the(bld(bb.kind).name);
+        }
+        // Nests come in pairs, north and south of the Hall, near, middle and far, so the names
+        // are unique: "THE NEAR NORTH NEST", "THE SOUTH NEST", "THE FAR NORTH NEST".
+        let hall = self.hall().map_or(places::HALL, |h| self.b(h).centre());
+        let c = bb.centre();
+        let ns = if c.1 < hall.1 { "NORTH" } else { "SOUTH" };
+        let d = dist(c, hall);
+        let band = if d < 50 { "NEAR " } else if d < 80 { "" } else { "FAR " };
+        format!("THE {band}{ns} NEST")
+    }
+
+    /// The end account (document 07): the three to five things that decided the game, from the
+    /// chronicle and where everyone was at the end.
+    pub fn end_account(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let when = clock(self.played());
+        let some = |name: &str, n: usize| if n == 1 { with_a(name) } else if name == "GORF" { name.to_string() } else { format!("{n} {name}S") };
+        match self.over {
+            Some(false) => {
+                let assault = self.chronicle.iter().rev().find_map(|r| match r {
+                    Rec::Assault { held: false, target: BKind::Hall, size, from, .. } => Some((*size, from.clone())),
+                    _ => None,
+                });
+                let by = self.chronicle.iter().rev().find_map(|r| match r {
+                    Rec::Lost { k: BKind::Hall, by, .. } => *by,
+                    _ => None,
+                });
+                out.push(match (assault, by) {
+                    (Some((n, from)), _) => format!("THE HALL FELL AT {when} TO {} FROM {from}.", some("HERON", n as usize)),
+                    (None, Some(k)) => format!("THE HALL FELL AT {when} TO {}.", with_a(kind(k).name)),
+                    _ => format!("THE HALL FELL AT {when}."),
+                });
+                if let Some(h) = self.bs.iter().find(|b| b.kind == BKind::Hall) {
+                    let heroes: Vec<&Creature> = self.cs.iter().filter(|c| c.alive() && c.hero()).collect();
+                    let near = heroes.iter().filter(|c| h.dist_to(c.pos) <= 20).count();
+                    if heroes.is_empty() {
+                        out.push("NO HEROES WERE LEFT TO DEFEND IT.".into());
+                    } else if near == 0 {
+                        let away: Vec<String> = heroes
+                            .iter()
+                            .take(2)
+                            .map(|c| match c.task {
+                                Task::Reward { f } => self.flag(f).map_or(c.name.clone(), |fl| format!("{} WAS ON A {}-DEW {} REWARD", c.name, fl.dew, fl.kind.name())),
+                                _ => format!("{} WAS {} SQUARES AWAY", c.name, h.dist_to(c.pos)),
+                            })
+                            .collect();
+                        out.push(format!("NO HERO WAS WITHIN 20 SQUARES OF IT: {}.", away.join("; ")));
+                    } else {
+                        out.push(format!("{near} OF {} HEROES WERE THERE TO DEFEND IT.", heroes.len()));
+                    }
+                }
+            }
+            Some(true) if self.scen == Scen::Starfall => out.push(format!("THE STAR POND WAS LIT, AND KEPT ITS STARS UNTIL DAWN, AT {when}.")),
+            Some(true) => {
+                let mut names: Vec<(i32, String)> = self
+                    .bs
+                    .iter()
+                    .find(|b| b.kind == BKind::GorfHollow)
+                    .map(|h| h.hits.iter().filter_map(|(id, n)| self.cs.iter().find(|c| c.id == *id && c.team == Team::Hold).map(|c| (*n, c.name.clone()))).collect())
+                    .unwrap_or_default();
+                names.sort_by(|a, b| b.0.cmp(&a.0));
+                let who = match names.len() {
+                    0 => "THE HEROES".to_string(),
+                    1 => names[0].1.clone(),
+                    2 => format!("{} AND {}", names[0].1, names[1].1),
+                    n => format!("{}, {} AND {} OTHERS", names[0].1, names[1].1, n - 2),
+                };
+                out.push(format!("{who} BROKE GORF'S HOLLOW AT {when}."));
+            }
+            None => {}
+        }
+        let assaults: Vec<(bool, BKind)> = self.chronicle.iter().filter_map(|r| if let Rec::Assault { held, target, .. } = r { Some((*held, *target)) } else { None }).collect();
+        if !assaults.is_empty() {
+            let held = assaults.iter().filter(|a| a.0).count();
+            let fell: Vec<String> = assaults.iter().filter(|a| !a.0).map(|a| World::the(bld(a.1).name)).collect();
+            let mut s = format!("GORF'S ASSAULTS: {} HELD OF {}", held, assaults.len());
+            if !fell.is_empty() {
+                s += &format!("; {} FELL", fell.join(", "));
+            }
+            out.push(s + ".");
+        }
+        // Heroes lost, by what, and where the worst of it was.
+        let fallen: Vec<(Option<Kind>, Option<BKind>)> = self.chronicle.iter().filter_map(|r| if let Rec::Fell { hero: true, killer, near, .. } = r { Some((*killer, *near)) } else { None }).collect();
+        if fallen.is_empty() {
+            out.push("NO HERO DIED.".into());
+        } else {
+            let mut by: Vec<(Option<Kind>, usize)> = Vec::new();
+            for (k, _) in &fallen {
+                if let Some(e) = by.iter_mut().find(|e| e.0 == *k) {
+                    e.1 += 1;
+                } else {
+                    by.push((*k, 1));
+                }
+            }
+            by.sort_by(|a, b| b.1.cmp(&a.1));
+            let parts: Vec<String> = by
+                .iter()
+                .take(3)
+                .enumerate()
+                .map(|(n, (k, c))| {
+                    let what = k.map_or("OTHER CAUSES".to_string(), |k| some(kind(k).name, *c).trim_start_matches(&format!("{c} ")).to_string());
+                    let what = if *c == 1 { k.map_or("OTHER CAUSES".into(), |k| with_a(kind(k).name)) } else { what };
+                    let mut s = format!("{c} TO {what}");
+                    if n == 0 {
+                        // The most common place for the biggest killer.
+                        let mut places: Vec<(BKind, usize)> = Vec::new();
+                        for (kk, near) in &fallen {
+                            if kk == k {
+                                if let Some(b) = near {
+                                    if let Some(e) = places.iter_mut().find(|e| e.0 == *b) {
+                                        e.1 += 1;
+                                    } else {
+                                        places.push((*b, 1));
+                                    }
+                                }
+                            }
+                        }
+                        if let Some((b, _)) = places.iter().max_by_key(|e| e.1) {
+                            s += &format!(", MOSTLY NEAR {}", World::the(bld(*b).name));
+                        }
+                    }
+                    s
+                })
+                .collect();
+            let n = fallen.len();
+            out.push(format!("{n} {} DIED: {}.", if n == 1 { "HERO" } else { "HEROES" }, parts.join("; ")));
+        }
+        if self.scen == Scen::Hollow {
+            let nests: Vec<&Building> = self.bs.iter().filter(|b| matches!(b.kind, BKind::Nest | BKind::LoneNest)).collect();
+            out.push(format!("NESTS CLEARED: {} OF {}.", nests.iter().filter(|b| b.dead).count(), nests.len()));
+        }
+        let lost = self.chronicle.iter().filter(|r| matches!(r, Rec::Lost { .. })).count();
+        if lost > 0 {
+            out.push(format!("BUILDINGS LOST: {lost}."));
+        }
+        out.truncate(5);
+        out
     }
 
     fn check_end(&mut self) {

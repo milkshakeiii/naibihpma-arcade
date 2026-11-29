@@ -13,9 +13,12 @@ impl World {
         let dry_spell = self.weather.dry;
         for si in 0..self.spots.len() {
             let owner = self.spots[si].owner;
-            let Some(bi) = self.bi(owner) else { continue };
-            if !self.bs[bi].done() {
-                continue;
+            // A wild patch ripens on its own (document 07); a building's spots only while it stands.
+            if owner != WILD {
+                let Some(bi) = self.bi(owner) else { continue };
+                if !self.bs[bi].done() {
+                    continue;
+                }
             }
             let s = &self.spots[si];
             let pos = s.pos;
@@ -547,7 +550,7 @@ impl World {
                     b.site = false;
                     b.hp = (b.max_hp / 10).max(1);
                     let k = b.kind;
-                    self.say(format!("THE {} SITE HAS ITS MATERIALS.", bld(k).name.trim_start_matches("THE ")));
+                    self.note(format!("THE {} SITE HAS ITS MATERIALS.", bld(k).name.trim_start_matches("THE ")));
                 }
                 continue;
             }

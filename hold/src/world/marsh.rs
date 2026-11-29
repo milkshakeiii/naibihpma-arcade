@@ -21,6 +21,7 @@ pub mod hint {
     pub const STAR_SPENT: u8 = 12;
     pub const TWELVE: u8 = 13;
     pub const DAWN: u8 = 14;
+    pub const BUBBLES: u8 = 15;
 }
 
 impl World {
@@ -114,38 +115,11 @@ impl World {
                 self.bs[bi].hatching = Some((k, t + info.hatch as u32));
             }
         }
-        // Raids.
-        for bi in 0..self.bs.len() {
-            if self.bs[bi].dead {
-                continue;
-            }
-            let id = self.bs[bi].id;
-            let waves = self.bs[bi].waves.clone();
-            for (at, size) in waves {
-                if t + MINUTE == at {
-                    self.hint(hint::RAID);
-                }
-                if t == at && self.scen == Scen::Starfall && self.raining_at(self.bs[bi].centre()) {
-                    // Herons stay on their nests in rain: the raid waits until it stops.
-                    let after = self.weather_until.max(self.rain_at.iter().map(|r| r.1).max().unwrap_or(0)).max(t + 1);
-                    self.bs[bi].waves.push((after + 1, size));
-                    continue;
-                }
-                if t == at {
-                    let herons: Vec<usize> = self.cs.iter().enumerate().filter(|(_, c)| c.home == Some(id) && c.alive() && !c.wave).map(|(k, _)| k).take(size as usize).collect();
-                    if herons.is_empty() {
-                        continue;
-                    }
-                    for k in &herons {
-                        self.release(*k);
-                        self.cs[*k].wave = true;
-                        self.cs[*k].wave_until = t + 2 * MINUTE;
-                    }
-                    self.events.push(Ev::Raid(id));
-                    let n = herons.len();
-                    self.say(format!("{} {} RAIDING FROM THE {}!", n, if n == 1 { "HERON IS" } else { "HERONS ARE" }, bld(self.bs[bi].kind).name));
-                }
-            }
+        // Gorf's assaults, in answer to what the Hold does (document 07).
+        self.assault_tick();
+        if t % 30 == 0 {
+            self.stumps_tick();
+            self.find_wild();
         }
         if t % 15 == 0 {
             self.curse_tick();
@@ -161,7 +135,11 @@ impl World {
             self.next_snake = t + self.rng.r(2 * MINUTE as i32, 3 * MINUTE as i32) as u32;
             let edge = match self.rng.r(0, 3) {
                 0 => (0, self.rng.r(8, MH - 2)),
-                1 => (self.rng.r(2, 40), 0),
+                // From the north they come down over the cliffs, to the first open ground.
+                1 => {
+                    let x = self.rng.r(2, 40);
+                    (x, (0..MH).find(|&y| !self.map.blocks_walk(x, y)).unwrap_or(0))
+                }
                 _ => (self.rng.r(2, 40), MH - 1),
             };
             // Snakes belong to no lair: they keep coming whatever the Hold destroys.
@@ -225,7 +203,7 @@ impl World {
                 let s = self.place_bld(BKind::GorfStone, p, true);
                 self.b_mut(s).grown = t;
                 self.stones_risen += 1;
-                self.say("A GORF'S STONE HAS RISEN IN THE MARSH.");
+                self.news("A GORF'S STONE HAS RISEN IN THE MARSH.", p);
                 self.hint(hint::STONE);
             }
         }
@@ -313,7 +291,7 @@ impl World {
                 g.inside = None;
                 g.pos = door;
                 g.from = door;
-                self.say("GORF COMES OUT OF THE HOLLOW!");
+                self.news("GORF COMES OUT OF THE HOLLOW!", door);
             }
             return;
         }
@@ -430,6 +408,10 @@ impl World {
                 let Some(sp) = sp else { continue };
                 let cost = 10 * self.husks[h].was.level;
                 let spi = self.bi(sp).unwrap();
+                // Regrowing is the Elder's choice: REGROW on the Star Pond (document 07).
+                if !self.bs[spi].regrow {
+                    continue;
+                }
                 if self.bs[spi].has(Item::Dew) >= cost && t >= self.husks[h].since + 500 {
                     self.bs[spi].add(Item::Dew, -cost);
                     self.husks[h].gone = true;
@@ -512,11 +494,13 @@ impl World {
         }
         // The Lighting: twelve stars at dusk light the Pond; still twelve at dawn wins.
         if dt + MINUTE == DUSK && self.pond_stars() >= STARS_TO_LIGHT {
-            self.say("THE POND WILL LIGHT AT DUSK. GORF WILL SEND EVERY WISP.");
+            let at = self.star_pond().map_or((0, 0), |p| self.b(p).centre());
+            self.news("THE POND WILL LIGHT AT DUSK. GORF WILL SEND EVERY WISP.", at);
         }
         if dt == DUSK && self.pond_stars() >= STARS_TO_LIGHT && self.star_pond().is_some() {
             self.sky.lit = true;
-            self.say("THE STAR POND IS LIT. KEEP ITS TWELVE STARS UNTIL DAWN.");
+            let at = self.star_pond().map_or((0, 0), |p| self.b(p).centre());
+            self.news("THE STAR POND IS LIT. KEEP ITS TWELVE STARS UNTIL DAWN.", at);
             let stones: Vec<Id> = self.bs.iter().filter(|b| b.kind == BKind::GorfStone && !b.dead).map(|b| b.id).collect();
             for s in stones {
                 if self.raining_at(self.b(s).centre()) {
@@ -538,7 +522,8 @@ impl World {
                 self.events.push(Ev::Won);
                 self.say("THE STAR POND IS LIT. THE FOREST'S STARS ARE SAFE.");
             } else {
-                self.say("THE POND WENT DARK AT DAWN. THE STONES KEEP WHAT THEIR WISPS TOOK.");
+                let at = self.star_pond().map_or((0, 0), |p| self.b(p).centre());
+                self.news("THE POND WENT DARK AT DAWN. THE STONES KEEP WHAT THEIR WISPS TOOK.", at);
             }
         }
     }
@@ -589,6 +574,309 @@ impl World {
     }
 }
 
+/// The building counts that stir Gorf (document 07).
+pub const GROWTH_STIRS: [usize; 3] = [8, 12, 16];
+/// How long a quiet Hold has before Gorf comes anyway, the least time between declarations,
+/// and how long an assault lasts before its herons give up.
+pub const ASSAULT_QUIET: u32 = 2 * DAY;
+pub const ASSAULT_GAP: u32 = DAY;
+pub const ASSAULT_LASTS: u32 = 4 * MINUTE;
+/// An assault's size: this, plus one for every two standing nests, plus one for each assault
+/// already sent.
+pub const ASSAULT_BASE: i32 = 1;
+/// The first assault's herons' level; each later assault's are a level higher.
+pub const ASSAULT_LEVEL: i32 = 2;
+/// How many more herons each assault brings than the last.
+pub const ASSAULT_GROWTH: i32 = 2;
+/// From this assault on (counting from 0), Gorf aims at the Hall, and each grows by one more.
+pub const ASSAULT_HALL_FROM: usize = 4;
+/// A watch stump's reach in squares, and its newt's aim (added to a d20 against 10 + dodge).
+pub const STUMP_RANGE: i32 = 5;
+pub const STUMP_AIM: i32 = 4;
+/// How often the Chorus Toad can call the heroes home, and how far the call carries.
+pub const CALL_EVERY: u32 = DAY / 2;
+pub const CALL_RANGE: i32 = 40;
+
+impl World {
+    /// Gorf's assaults (document 07): noticed provocations, declarations a day ahead, launches,
+    /// and how each ends.
+    pub(crate) fn assault_tick(&mut self) {
+        let t = self.t;
+        if self.lesson {
+            return;
+        }
+        if t % 15 == 0 {
+            // The Hold growing stirs Gorf, and so does a hero on the Hollow's ground.
+            let n = self.hold_blds().filter(|b| !b.site).count();
+            while self.grown_to < GROWTH_STIRS.len() && n >= GROWTH_STIRS[self.grown_to] {
+                self.grown_to += 1;
+                self.provoked += 1;
+            }
+            if !self.hollow_reached {
+                if let Some(h) = self.find_bld(BKind::GorfHollow).map(|h| self.b(h).centre()) {
+                    if self.cs.iter().any(|c| c.alive() && c.hero() && dist(c.pos, h) <= 15) {
+                        self.hollow_reached = true;
+                        self.provoked += 1;
+                    }
+                }
+            }
+            // One at a time, at most one a day: provoked, or because the Hold has sat still.
+            let pending = self.assaults.iter().any(|a| !a.done);
+            if !pending && t >= self.last_declared + ASSAULT_GAP {
+                if self.provoked > 0 {
+                    self.provoked -= 1;
+                    self.declare_assault(false);
+                } else if t >= self.last_declared + ASSAULT_QUIET {
+                    self.declare_assault(true);
+                }
+            }
+        }
+        for k in 0..self.assaults.len() {
+            if self.assaults[k].done {
+                continue;
+            }
+            let a = self.assaults[k].clone();
+            if a.herons.is_empty() {
+                if t + MINUTE == a.at {
+                    self.hint(hint::RAID);
+                }
+                if t >= a.at {
+                    self.launch_assault(k);
+                }
+                continue;
+            }
+            // Over: the target fell, or every heron is dead or has flown home.
+            let target_down = self.bi(a.target).is_none_or(|bi| self.bs[bi].dead);
+            let flying = a.herons.iter().any(|h| self.ci(*h).is_some_and(|i| self.cs[i].alive() && self.cs[i].wave));
+            if target_down || !flying {
+                self.end_assault(k, !target_down);
+            }
+        }
+    }
+
+    /// Where an assault goes: a quiet Hold's Hall; in Starfall the Star Pond; else a building
+    /// that's hatching (the eggs), or failing that the one furthest from the Hall.
+    fn assault_target(&self, quiet: bool) -> Option<Id> {
+        let hall = self.hall()?;
+        if quiet {
+            return Some(hall);
+        }
+        if self.scen == Scen::Starfall {
+            if let Some(sp) = self.star_pond() {
+                return Some(sp);
+            }
+        }
+        let hc = self.b(hall).centre();
+        let cands: Vec<&Building> = self.hold_blds().filter(|b| !b.site).collect();
+        cands
+            .iter()
+            .filter(|b| b.hatching.is_some())
+            .max_by_key(|b| b.dist_to(hc))
+            .or_else(|| cands.iter().max_by_key(|b| b.dist_to(hc)))
+            .map(|b| b.id)
+    }
+
+    /// When an assault due at `at` really comes: in Starfall herons don't fly at night, so a
+    /// night assault waits for the morning.
+    fn assault_time(&self, at: u32) -> u32 {
+        if self.scen == Scen::Starfall && is_night(at) {
+            let next_dawn = (at / DAY + 1) * DAY;
+            return next_dawn + MINUTE / 2;
+        }
+        at
+    }
+
+    fn declare_assault(&mut self, quiet: bool) {
+        let t = self.t;
+        let Some(hall) = self.hall() else { return };
+        let hc = self.b(hall).centre();
+        let nests: Vec<(i32, Id)> = self.bs.iter().filter(|b| !b.dead && matches!(b.kind, BKind::Nest | BKind::LoneNest)).map(|b| (b.dist_to(hc), b.id)).collect();
+        let Some(&(_, from)) = nests.iter().min() else { return };
+        // In the end Gorf comes for the Hall itself, so a Hold that can't win falls.
+        let Some(target) = self.assault_target(quiet || self.assaults.len() >= ASSAULT_HALL_FROM) else { return };
+        let sent = self.assaults.len() as i32;
+        // Each assault is two herons bigger than the last, and Gorf grows bold with a Hold that
+        // sits still: two more (document 07).
+        let late = (sent - ASSAULT_HALL_FROM as i32).max(0);
+        let size = ASSAULT_BASE + nests.len() as i32 / 2 + ASSAULT_GROWTH * sent + late + if quiet { 2 } else { 0 };
+        let at = self.assault_time(t + DAY);
+        self.assaults.push(Assault { from, target, size, declared: t, at, herons: Vec::new(), done: false });
+        self.last_declared = t;
+        let (fname, tname) = (self.lair_name(from), World::the(bld(self.b(target).kind).name));
+        let when = World::time_of_day(at);
+        let bold = if quiet { "GORF GROWS BOLD. " } else { "" };
+        let at_target = self.b(target).centre();
+        self.news(format!("{bold}{fname} WILL SEND {size} HERONS AT {tname} {when}."), at_target);
+    }
+
+    /// "IN THE MORNING", "AT NOON" and so on, for when something will happen tomorrow.
+    pub fn time_of_day(at: u32) -> String {
+        let dt = day_tick(at);
+        let part = if dt < MINUTE / 2 {
+            "AT DAWN"
+        } else if dt + MINUTE / 3 < NOON {
+            "IN THE MORNING"
+        } else if dt < NOON + MINUTE / 3 {
+            "AT NOON"
+        } else if dt + MINUTE / 3 < DUSK {
+            "IN THE AFTERNOON"
+        } else if dt < DUSK + MINUTE / 3 {
+            "AT DUSK"
+        } else {
+            "IN THE NIGHT"
+        };
+        format!("TOMORROW {part}")
+    }
+
+    fn launch_assault(&mut self, k: usize) {
+        let a = self.assaults[k].clone();
+        let t = self.t;
+        let from_ok = self.bi(a.from).is_some_and(|bi| !self.bs[bi].dead);
+        let target_ok = self.bi(a.target).is_some_and(|bi| !self.bs[bi].dead);
+        if !from_ok || !target_ok {
+            // Its nest was cleared, or its target is already gone: Gorf thinks again.
+            self.assaults[k].done = true;
+            if !from_ok {
+                let at = self.bi(a.target).map_or((0, 0), |bi| self.bs[bi].centre());
+                self.news(format!("{} IS GONE: NO ASSAULT FROM IT.", self.lair_name(a.from)), at);
+            }
+            return;
+        }
+        // Herons stay on their nests in rain (Starfall): the assault waits until it stops.
+        if self.scen == Scen::Starfall && self.raining_at(self.b(a.from).centre()) {
+            self.assaults[k].at = t + MINUTE / 2;
+            return;
+        }
+        let mut herons = Vec::new();
+        // Each assault's herons are a level stronger than the last's (enemies stop at 6).
+        let level = (ASSAULT_LEVEL + k as i32).min(6);
+        for _ in 0..a.size {
+            let c = self.spawn(Kind::Heron, a.from, Team::Gorf);
+            if let Some(i) = self.ci(c) {
+                self.cs[i].level = self.cs[i].level.max(level);
+                self.cs[i].wave = true;
+                self.cs[i].wave_until = t + ASSAULT_LASTS;
+                self.cs[i].aim = Some(a.target);
+                self.cs[i].task = Task::Idle { until: 0 };
+            }
+            herons.push(c);
+        }
+        self.assaults[k].herons = herons;
+        self.events.push(Ev::Raid(a.from));
+        let tc = self.b(a.target).centre();
+        let (fname, tname) = (self.lair_name(a.from), World::the(bld(self.b(a.target).kind).name));
+        self.news(format!("{} HERONS FROM {fname} ARE ATTACKING {tname}!", a.size), tc);
+        // Everyone near the target sees them coming.
+        let near: Vec<usize> = self.cs.iter().enumerate().filter(|(_, c)| c.alive() && c.team == Team::Hold && dist(c.pos, tc) <= 15).map(|(i, _)| i).collect();
+        for i in near {
+            self.bubble(i, Bubble::Alarm);
+        }
+    }
+
+    fn end_assault(&mut self, k: usize, held: bool) {
+        let a = self.assaults[k].clone();
+        self.assaults[k].done = true;
+        let tb = self.b(a.target).clone();
+        let tname = World::the(bld(tb.kind).name);
+        let from = self.lair_name(a.from);
+        if held {
+            self.news(format!("{tname} HELD."), tb.centre());
+        } else {
+            self.news(format!("{tname} FELL TO THE HERONS."), tb.centre());
+        }
+        self.marks.push(((tb.pos.0 + tb.fp.0 / 2, tb.pos.1 + tb.fp.1), held));
+        self.chronicle.push(Rec::Assault { t: self.t, held, target: tb.kind, size: a.size, from });
+        // Those still flying go home.
+        for h in a.herons {
+            if let Some(i) = self.ci(h) {
+                self.cs[i].wave = false;
+                self.cs[i].aim = None;
+            }
+        }
+    }
+
+    /// Watch stumps (document 07): a stump with its newt inside slings at anything hostile
+    /// within reach, harder and with poison if it keeps a venomiron catapult.
+    fn stumps_tick(&mut self) {
+        let stumps: Vec<(usize, Id)> = self.bs.iter().enumerate().filter(|(_, b)| b.kind == BKind::WatchStump && !b.dead && b.done()).map(|(k, b)| (k, b.id)).collect();
+        for (bi, id) in stumps {
+            let Some(keeper) = self.cs.iter().position(|c| !c.dead && c.inside == Some(id)) else { continue };
+            let b = self.bs[bi].clone();
+            let target = self
+                .cs
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.alive() && c.team != Team::Hold && c.kind != Kind::Gorf && b.dist_to(c.pos) <= STUMP_RANGE)
+                .min_by_key(|(_, c)| b.dist_to(c.pos))
+                .map(|(k, _)| k);
+            let Some(ti) = target else { continue };
+            let catapult = b.has(Item::Catapult) > 0;
+            let r = self.rng.r(1, 21);
+            let dodge = self.cs[ti].skill(Skill::Dodge);
+            self.events.push(Ev::Shot(b.door(), self.cs[ti].pos, 1));
+            if r == 20 || r + STUMP_AIM >= 10 + dodge {
+                let dmg = if catapult { self.rng.r(2, 13) } else { self.rng.r(1, 7) };
+                if catapult {
+                    add_cond(&mut self.cs[ti], Cond::Poisoned, 2.0, 10.0);
+                }
+                let by = self.cs[keeper].id;
+                self.events.push(Ev::Hit);
+                self.hurt(ti, dmg, by);
+            }
+        }
+    }
+
+    /// The Elder's CALL HOME (document 07): the Chorus Toad calls, and every hero within reach
+    /// drops what it's doing and comes back, to the target of an assault that's under way or
+    /// about to come, or else to the Hall. Their rewards stay posted.
+    pub fn call_home(&mut self) -> Result<usize, String> {
+        let t = self.t;
+        let log = self.find_bld(BKind::ChorusLog).filter(|b| self.b(*b).done()).ok_or("NEEDS THE CHORUS LOG")?;
+        if !self.cs.iter().any(|c| c.alive() && c.kind == Kind::ChorusToad) {
+            return Err("THE CHORUS TOAD IS GONE".into());
+        }
+        if let Some(at) = self.called_at {
+            if t < at + CALL_EVERY {
+                return Err(format!("THE CHORUS CAN CALL AGAIN IN {}", clock(at + CALL_EVERY - t)));
+            }
+        }
+        let hall = self.hall().ok_or("NO HALL")?;
+        let to = self
+            .assaults
+            .iter()
+            .find(|a| !a.done && (!a.herons.is_empty() || a.at <= t + MINUTE))
+            .and_then(|a| self.bi(a.target))
+            .filter(|bi| !self.bs[*bi].dead)
+            .map(|bi| self.bs[bi].door())
+            .unwrap_or(self.b(hall).door());
+        let lc = self.b(log).centre();
+        let heroes: Vec<usize> = self.cs.iter().enumerate().filter(|(_, c)| c.alive() && c.hero() && (dist(c.pos, lc) <= CALL_RANGE || dist(c.pos, to) <= CALL_RANGE)).map(|(k, _)| k).collect();
+        for &i in &heroes {
+            self.release(i);
+            let p = (to.0 + self.rng.r(-3, 4), to.1 + self.rng.r(-2, 3));
+            self.cs[i].task = Task::Patrol { to: p, until: t + 2 * MINUTE };
+            self.cs[i].said = "ANSWERING THE CALL".into();
+            self.bubble(i, Bubble::Alarm);
+        }
+        self.called_at = Some(t);
+        self.events.push(Ev::Raid(log));
+        self.news(format!("THE CHORUS TOAD CALLS. {} {} HOME.", heroes.len(), if heroes.len() == 1 { "HERO COMES" } else { "HEROES COME" }), to);
+        Ok(heroes.len())
+    }
+
+    /// Whether CALL HOME can be used now.
+    pub fn call_ready(&self) -> bool {
+        self.find_bld(BKind::ChorusLog).is_some_and(|b| self.b(b).done())
+            && self.cs.iter().any(|c| c.alive() && c.kind == Kind::ChorusToad)
+            && self.called_at.is_none_or(|at| self.t >= at + CALL_EVERY)
+    }
+
+    /// The next assault not yet launched: when, from where, at what, how many.
+    pub fn next_assault(&self) -> Option<&Assault> {
+        self.assaults.iter().find(|a| !a.done && a.herons.is_empty())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -607,5 +895,100 @@ mod tests {
             came |= w.cs.iter().any(|c| c.kind == Kind::Snake);
         }
         assert!(came, "no snakes came once the roost was gone");
+    }
+
+    /// Gorf answers a provocation with an assault declared a day ahead, aimed at a named Hold
+    /// building; it ends held or fallen, leaves a mark and goes into the chronicle (document 07).
+    #[test]
+    fn gorf_declares_an_assault_a_day_ahead_and_it_ends() {
+        let mut w = World::new(1);
+        w.provoked = 1;
+        w.last_declared = 0;
+        while w.t < DAY + MINUTE && w.assaults.is_empty() {
+            w.tick();
+            w.events.clear();
+        }
+        let a = w.assaults.first().cloned().expect("an assault was declared");
+        assert_eq!(a.at, a.declared + DAY, "declared a day ahead");
+        assert_eq!(w.b(a.target).team, Team::Hold);
+        while w.t < a.at + 10 * MINUTE && !w.assaults[0].done {
+            w.tick();
+            w.events.clear();
+        }
+        assert!(!w.assaults[0].herons.is_empty(), "it set off");
+        assert!(w.assaults[0].done, "it ended");
+        assert_eq!(w.marks.len(), 1, "it left a mark");
+        assert!(w.chronicle.iter().any(|r| matches!(r, Rec::Assault { .. })));
+    }
+
+    /// A watch stump's newt goes in and keeps watch, and the stump slings at a heron that comes
+    /// near (document 07).
+    #[test]
+    fn a_watch_stump_keeps_watch_and_slings() {
+        let mut w = World::new(1);
+        let hall = w.hall().unwrap();
+        let at = crate::bot::Bot::site_for(&w, BKind::WatchStump, w.b(hall).centre()).unwrap();
+        let st = w.place_bld(BKind::WatchStump, at, true);
+        let newt = w.spawn(Kind::Newt, st, Team::Hold);
+        for _ in 0..600 {
+            w.tick();
+            w.events.clear();
+        }
+        assert_eq!(w.c(newt).inside, Some(st), "the newt went in to keep watch");
+        let near = w.free_near((at.0 + 3, at.1 + 1));
+        let heron = w.spawn_at(Kind::Heron, None, near, Team::Gorf);
+        let mut shot = false;
+        for _ in 0..300 {
+            w.tick();
+            shot |= w.events.iter().any(|e| matches!(e, Ev::Shot(from, _, 1) if *from == w.b(st).door()));
+            w.events.clear();
+        }
+        assert!(shot, "the stump slung at the heron");
+        // Dead creatures are cleared away, so a heron that's gone was killed.
+        let h = w.cs.iter().find(|c| c.id == heron);
+        assert!(h.is_none_or(|h| h.dead || h.dmg > 0), "the heron was hurt");
+    }
+
+    /// CALL HOME brings heroes back from afar, keeps their rewards, and then waits (document 07).
+    #[test]
+    fn calling_home_brings_heroes_back_then_waits() {
+        let mut w = World::new(1);
+        let hall = w.b(w.hall().unwrap()).centre();
+        let toad = w.cs.iter().position(|c| c.kind == Kind::Toad).unwrap();
+        let far = w.free_near((hall.0 + 30, hall.1));
+        w.cs[toad].pos = far;
+        w.cs[toad].from = far;
+        let n = w.call_home().expect("the Chorus calls");
+        assert!(n >= 1);
+        assert!(matches!(w.cs[toad].task, Task::Patrol { .. }), "the toad comes home");
+        assert!(w.call_home().is_err(), "it can't call again at once");
+        assert!(!w.call_ready());
+    }
+
+    /// A wild patch is found when it's explored, and folk work it only within reach of a Hold
+    /// building (document 07).
+    #[test]
+    fn wild_patches_are_found_and_worked_within_reach() {
+        let mut w = World::new(1);
+        assert!(!w.map.wild.is_empty());
+        let wild: Vec<usize> = w.spots.iter().enumerate().filter(|(_, s)| s.owner == WILD).map(|(k, _)| k).collect();
+        assert_eq!(wild.len(), w.map.wild.iter().map(|p| p.1.len()).sum::<usize>());
+        // The patch furthest from the Hold.
+        let hall = w.b(w.hall().unwrap()).centre();
+        let k = (0..w.map.wild.len()).max_by_key(|k| dist(w.map.wild[*k].1[0], hall)).unwrap();
+        let p = w.map.wild[k].1[0];
+        let si = w.spots.iter().position(|s| s.pos == p).unwrap();
+        assert!(!w.spot_open(&w.spots[si].clone()), "too far to work");
+        w.map.explored[idx(p.0, p.1)] = true;
+        let mut found = false;
+        for _ in 0..60 {
+            w.tick();
+            found |= w.events.iter().any(|e| matches!(e, Ev::News(s, _) if s.starts_with("FOUND:")));
+            w.events.clear();
+        }
+        assert!(found && w.wild_found[k], "found when explored");
+        let near = w.free_near((p.0 + 3, p.1));
+        w.place_bld(BKind::FernBed, near, true);
+        assert!(w.spot_open(&w.spots[si].clone()), "workable once the Hold reaches it");
     }
 }

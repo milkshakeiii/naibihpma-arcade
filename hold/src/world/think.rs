@@ -35,6 +35,7 @@ impl World {
                 let d = self.danger(i);
                 if d > self.cs[i].enc() {
                     decide = true;
+                    self.bubble(i, Bubble::Alarm);
                 }
             }
             if self.cs[i].stacks(Cond::Frightened) >= 1.0 && !matches!(self.cs[i].task, Task::Flee { .. }) {
@@ -86,7 +87,15 @@ impl World {
     }
 
     fn flee_task(&self, i: usize) -> Task {
-        let to = self.home_door(i).or_else(|| self.hall().map(|h| self.b(h).door())).unwrap_or(self.cs[i].pos);
+        let mut to = self.home_door(i).or_else(|| self.hall().map(|h| self.b(h).door())).unwrap_or(self.cs[i].pos);
+        // Folk run to the nearest refuge: home, the Hall, or a watch stump (document 07).
+        if self.cs[i].folk() {
+            let p = self.cs[i].pos;
+            let refuges = self.bs.iter().filter(|b| !b.dead && b.done() && matches!(b.kind, BKind::Hall | BKind::WatchStump)).map(|b| b.door());
+            if let Some(r) = refuges.chain(std::iter::once(to)).min_by_key(|r| dist(*r, p)) {
+                to = r;
+            }
+        }
         Task::Flee { to, until: self.t + 300 }
     }
 
@@ -162,8 +171,20 @@ impl World {
 
     fn choose_folk(&mut self, i: usize) -> Task {
         let k = self.cs[i].kind;
+        // A watch stump's newt goes in and keeps watch (document 07).
+        if let Some(st) = self.cs[i].home.filter(|h| self.bi(*h).is_some_and(|bi| self.bs[bi].kind == BKind::WatchStump && self.bs[bi].done() && !self.bs[bi].dead)) {
+            let door = self.b(st).door();
+            if dist(self.cs[i].pos, door) <= 1 {
+                self.cs[i].inside = Some(st);
+                self.cs[i].said = "KEEPING WATCH".into();
+                return Task::Idle { until: self.t + 300 };
+            }
+            self.cs[i].said = "GOING TO KEEP WATCH".into();
+            return Task::Wander { to: door, until: self.t + 300 };
+        }
         if self.should_flee(i) {
             self.cs[i].said = "FLEEING HOME".into();
+            self.bubble(i, Bubble::Feet);
             return self.flee_task(i);
         }
         if matches!(k, Kind::Newt | Kind::ChorusToad) {
@@ -179,6 +200,7 @@ impl World {
                 if let Some(e) = self.enemy_near_point(home, range, self.cs[i].team).filter(|e| self.c(*e).wave || self.c(*e).kind == Kind::Snake || self.wisp_worth_striking(self.c(*e))) {
                     if self.danger(i) <= self.cs[i].enc() {
                         self.cs[i].said = "DEFENDING HOME".into();
+                        self.bubble(i, Bubble::Spear);
                         return Task::Fight { t: e };
                     }
                 }
@@ -220,7 +242,7 @@ impl World {
             let mut best: Option<(i32, usize)> = None;
             for (si, s) in self.spots.iter().enumerate() {
                 if s.state == 0 && s.claim.is_none() && spot(s.kind).plant.is_some_and(|p| skill >= p.0) {
-                    if self.bi(s.owner).is_some_and(|bi| self.bs[bi].done()) {
+                    if self.spot_open(s) {
                         let d = dist(pos, s.pos);
                         if best.is_none_or(|b| d < b.0) {
                             best = Some((d, si));
@@ -233,7 +255,7 @@ impl World {
             }
             let mut best: Option<(i32, usize)> = None;
             for (si, s) in self.spots.iter().enumerate() {
-                if s.kind != SpotKind::Fern && s.state == 2 && s.claim.is_none() && self.total_want(spot(s.kind).gives) > 0 {
+                if s.kind != SpotKind::Fern && s.state == 2 && s.claim.is_none() && self.total_want(spot(s.kind).gives) > 0 && self.spot_open(s) {
                     let d = dist(pos, s.pos);
                     if best.is_none_or(|b| d < b.0) {
                         best = Some((d, si));
@@ -246,7 +268,7 @@ impl World {
             // Tend a ripening plot (New); it teaches as repairing does.
             let mut best: Option<(i32, usize)> = None;
             for (si, s) in self.spots.iter().enumerate() {
-                if s.kind != SpotKind::Fern && s.state == 1 && s.tender.is_none() && self.bi(s.owner).is_some_and(|bi| self.bs[bi].done()) {
+                if s.kind != SpotKind::Fern && s.state == 1 && s.tender.is_none() && self.spot_open(s) {
                     let d = dist(pos, s.pos);
                     if d < 30 && best.is_none_or(|b| d < b.0) {
                         best = Some((d, si));
@@ -261,7 +283,7 @@ impl World {
             let pos = self.cs[i].pos;
             let mut best: Option<(i32, usize)> = None;
             for (si, s) in self.spots.iter().enumerate() {
-                if s.kind == SpotKind::Fern && s.state == 2 && s.claim.is_none() {
+                if s.kind == SpotKind::Fern && s.state == 2 && s.claim.is_none() && self.spot_open(s) {
                     let d = dist(pos, s.pos);
                     if best.is_none_or(|b| d < b.0) {
                         best = Some((d, si));
@@ -332,7 +354,7 @@ impl World {
         let raider = self
             .cs
             .iter()
-            .filter(|o| o.alive() && o.team != Team::Hold && o.kind != Kind::Wisp && dist(o.pos, me) <= 25)
+            .filter(|o| o.alive() && o.team != Team::Hold && o.kind != Kind::Wisp && dist(o.pos, me) <= DEFEND_RANGE)
             .filter(|o| (o.wave || o.kind == Kind::Snake) && self.hold_blds().any(|b| b.dist_to(o.pos) <= 8))
             .min_by_key(|o| dist(o.pos, me))
             .map(|o| o.id);
@@ -340,6 +362,7 @@ impl World {
         if let Some(e) = raider.or(at_home) {
             if self.odds_ok(i, e) {
                 self.cs[i].said = "DEFENDING THE HOLD".into();
+                self.bubble(i, Bubble::Spear);
                 return Task::Fight { t: e };
             }
         }
@@ -351,6 +374,7 @@ impl World {
                 return Task::DigIn { until: t + 900 };
             }
             self.cs[i].said = "FLEEING HOME".into();
+            self.bubble(i, Bubble::Feet);
             return self.flee_task(i);
         }
         // 3. Find water, if very dry (New).
@@ -358,6 +382,7 @@ impl World {
             if let Some(w) = self.nearest_water(self.cs[i].pos) {
                 self.hint(super::marsh::hint::WATER);
                 self.cs[i].said = "GOING TO WATER: DRY".into();
+                self.bubble(i, Bubble::Sun);
                 return Task::Water { to: w };
             }
         }
@@ -376,6 +401,7 @@ impl World {
         if let Some(e) = self.nearest_enemy(i, 7) {
             if self.odds_ok(i, e) && self.level_ok(i, e) {
                 self.cs[i].said = format!("FIGHTING {}", with_a(self.c(e).info().name));
+                self.bubble(i, Bubble::Spear);
                 return Task::Fight { t: e };
             }
         }
@@ -403,6 +429,7 @@ impl World {
                 if let Some(sp) = self.find_bld(BKind::StarPond) {
                     let to = self.b(sp).door();
                     self.cs[i].said = "SOAKING".into();
+                    self.bubble(i, Bubble::Sun);
                     return Task::Water { to };
                 }
             }
@@ -425,7 +452,8 @@ impl World {
             }
             let name = self.cs[i].name.clone();
             self.events.push(Ev::Took(me, f));
-            self.say(format!("{name} TAKES THE REWARD."));
+            self.note(format!("{name} TAKES THE REWARD."));
+            self.bubble(i, Bubble::Flag);
             return Task::Reward { f };
         }
         // Kind habits, by chance (document 01's draft table).
@@ -435,12 +463,16 @@ impl World {
             if k == Kind::Toad && is_night(t) && self.chance(60) {
                 if let Some(g) = self.star_to_fetch(i, TOAD_STAR_RANGE) {
                     self.cs[i].said = "GOING FOR A STAR".into();
+                    let it = self.ground[g].item;
+                    self.bubble(i, Bubble::Item(it));
                     return Task::PickUp { g, dst: self.orb_home() };
                 }
             }
             if matches!(k, Kind::Axolotl | Kind::Olm) && self.chance(85) {
                 if let Some(g) = self.sunk_star_near(i, DIVE_RANGE) {
                     self.cs[i].said = "DIVING FOR A STAR".into();
+                    let it = self.ground[g].item;
+                    self.bubble(i, Bubble::Item(it));
                     return Task::PickUp { g, dst: self.orb_home() };
                 }
             }
@@ -451,6 +483,7 @@ impl World {
                     if let Some(e) = self.nearest_enemy(i, 12) {
                         if self.level_ok(i, e) && self.odds_ok(i, e) {
                             self.cs[i].said = "HUNTING".into();
+                            self.bubble(i, Bubble::Spear);
                             return Task::Fight { t: e };
                         }
                     }
@@ -465,12 +498,14 @@ impl World {
                 if self.chance(70) {
                     if let Some(b) = self.lair_near(i, 3) {
                         self.cs[i].said = "RAIDING".into();
+                        self.bubble(i, Bubble::Spear);
                         return Task::Raid { b };
                     }
                 }
                 if self.chance(LEECH_HABIT_TOAD) {
                     if let Some(b) = self.leech_pool_near(self.cs[i].pos, LEECH_LOOK) {
                         self.cs[i].said = "CLEARING LEECHES".into();
+                        self.bubble(i, Bubble::Spear);
                         return Task::Raid { b };
                     }
                 }
@@ -492,12 +527,14 @@ impl World {
                 if self.chance(75) {
                     if let Some(h) = self.charge_to_follow(i, &[Kind::Toad]) {
                         self.cs[i].said = format!("FOLLOWING {} TO HEAL", self.c(h).name);
+                        self.bubble(i, Bubble::Heart);
                         return Task::Follow { t: h, until: t + 600 };
                     }
                 }
                 if self.chance(50) {
                     if let Some(h) = self.charge_to_follow(i, &[Kind::Bullfrog]) {
                         self.cs[i].said = format!("FOLLOWING {} TO HEAL", self.c(h).name);
+                        self.bubble(i, Bubble::Heart);
                         return Task::Follow { t: h, until: t + 600 };
                     }
                 }
@@ -506,11 +543,13 @@ impl World {
                 if let Some(home) = self.home_door(i) {
                     if let Some(e) = self.enemy_near_point(home, 8, Team::Hold) {
                         self.cs[i].said = "HOLDING ITS GROUND".into();
+                        self.bubble(i, Bubble::Spear);
                         return Task::Fight { t: e };
                     }
                     if self.chance(LEECH_HABIT_BULLFROG) {
                         if let Some(b) = self.leech_pool_near(home, LEECH_LOOK) {
                             self.cs[i].said = "CLEARING LEECHES".into();
+                            self.bubble(i, Bubble::Spear);
                             return Task::Raid { b };
                         }
                     }
@@ -529,6 +568,7 @@ impl World {
                 if self.chance(95) {
                     if let Some(b) = self.lair_near(i, 50) {
                         self.cs[i].said = format!("OFF TO RAID THE {}", bld(self.b(b).kind).name);
+                        self.bubble(i, Bubble::Spear);
                         return Task::Raid { b };
                     }
                 }
@@ -759,6 +799,16 @@ impl World {
                         return Task::Hunt { t: e };
                     }
                     let p = self.cs[i].pos;
+                    // A watch stump on the way draws raiders to it (document 07).
+                    if let Some(b) = self.bs.iter().find(|b| !b.dead && !b.site && b.kind == BKind::WatchStump && b.dist_to(p) <= 4).map(|b| b.id) {
+                        self.cs[i].said = "ATTACKING A WATCH STUMP".into();
+                        return Task::Raid { b };
+                    }
+                    // An assault goes for its named target.
+                    if let Some(b) = self.cs[i].aim.filter(|b| self.bi(*b).is_some_and(|bi| !self.bs[bi].dead)) {
+                        self.cs[i].said = format!("ATTACKING {}", World::the(bld(self.b(b).kind).name));
+                        return Task::Raid { b };
+                    }
                     if let Some(b) = self.hold_blds().min_by_key(|b| b.dist_to(p)).map(|b| b.id) {
                         self.cs[i].said = "RAIDING THE HOLD".into();
                         return Task::Raid { b };
@@ -1066,7 +1116,7 @@ impl World {
                         }
                     }
                     let name = self.cs[i].name.clone();
-                    self.say(format!("{name} WIDENED A PUDDLE INTO A POOL."));
+                    self.note(format!("{name} WIDENED A PUDDLE INTO A POOL."));
                     true
                 } else {
                     false
@@ -1165,7 +1215,8 @@ impl World {
         c.busy = 100;
         if pay {
             let name = c.name.clone();
-            self.say(format!("{name} BOUGHT {}.", with_a(item(it).name)));
+            self.note(format!("{name} BOUGHT {}.", with_a(item(it).name)));
+            self.bubble(i, Bubble::Item(it));
             self.stats.note(&format!("first {} bought", item(it).name), self.t);
         }
         true
@@ -1201,7 +1252,8 @@ impl World {
                     self.release(ti);
                     self.cs[ti].swallowed = Some((me, until));
                     self.cs[ti].inside = Some(me);
-                    self.say(format!("A SNAKE SWALLOWED {name}! KILL IT IN TIME."));
+                    let at = self.cs[i].pos;
+                    self.news(format!("A SNAKE SWALLOWED {name}! KILL IT IN TIME."), at);
                     return true;
                 }
                 self.strike(i, a, w, target);
@@ -1271,7 +1323,7 @@ impl World {
                 self.bs[bi].hatching = None;
                 self.bs[bi].back_at = self.t + 900;
                 let n = bld(self.bs[bi].kind).name;
-                self.say(format!("A SNAKE ATE THE EGGS AT {n}."));
+                self.say(format!("A SNAKE ATE THE EGGS AT {}.", World::the(n)));
                 // A fed snake lies still for a while.
                 self.cs[i].busy = 9000;
                 return true;
@@ -1349,7 +1401,12 @@ impl World {
         hh.home = true;
         hh.claim = None;
         let name = hh.was.name.clone();
-        self.say(format!("{name}'S HUSK IS AT THE STAR POND."));
+        let regrow = self.star_pond_bld().is_some_and(|sp| self.b(sp).regrow);
+        if regrow {
+            self.say(format!("{name}'S HUSK IS AT THE STAR POND."));
+        } else {
+            self.say(format!("{name}'S HUSK IS AT THE STAR POND. REGROW:Y THERE REGROWS IT."));
+        }
         self.complete_fetch(RTarget::Husk(h), self.cs[i].id);
         true
     }
@@ -1472,7 +1529,8 @@ impl World {
                 if let Some(o) = star {
                     self.bs[bi].add(o, -1);
                     self.cs[i].carry = Some((o, 1));
-                    self.say("A WISP TOOK A STAR FROM THE STAR POND!");
+                    let at = self.bs[bi].centre();
+                    self.news("A WISP TOOK A STAR FROM THE STAR POND!", at);
                 }
                 return true;
             }
