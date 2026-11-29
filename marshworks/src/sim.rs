@@ -51,10 +51,13 @@ impl Req {
             Req::Good(g) => g,
             Req::Food => good("plums"),
             Req::Treat => good("shaped_candy"),
+            // the plainest good that fits: raw first, then the fewest extra tags
             Req::Tags(t) => GOODS
                 .iter()
-                .position(|d| t.iter().all(|x| d.tags.contains(x)))
-                .map(|i| i as u16)
+                .enumerate()
+                .filter(|(_, d)| t.iter().all(|x| d.tags.contains(x)))
+                .min_by_key(|(i, d)| (!d.is_raw() as usize, d.tags.len() - t.len(), *i))
+                .map(|(i, _)| i as u16)
                 .unwrap_or(NO_GOOD),
         }
     }
@@ -1181,6 +1184,14 @@ fn job_place(w: &World, j: &Job) -> (i32, i32) {
     }
 }
 
+/// Stand still for `n` ticks, drawn where it stands (not re-playing its last step).
+fn hold(f: &mut Folk, n: u32) {
+    f.fx = f.x;
+    f.fy = f.y;
+    f.anim = n;
+    f.anim_total = n;
+}
+
 fn set_bubble(f: &mut Folk, b: Bubble, t: u32) {
     f.bubble = b;
     f.bubble_t = t;
@@ -1272,6 +1283,12 @@ fn folk_tick(w: &mut World, b: &mut Board, i: usize) {
         w.folk[i].anim -= 1;
         return;
     }
+    {
+        let f = &mut w.folk[i];
+        f.fx = f.x;
+        f.fy = f.y;
+        f.cooldown = f.cooldown.saturating_sub(1);
+    }
     if w.folk[i].carry.is_some() && w.folk[i].job == 0 {
         let it = w.folk[i].carry.take().unwrap();
         let (x, y) = (w.folk[i].x, w.folk[i].y);
@@ -1360,13 +1377,13 @@ fn idle_step(w: &mut World, b: &mut Board, i: usize) {
     }
     // stand aside if on a pad or mat or door, so goods can come and go
     let (x, y, fid) = (w.folk[i].x, w.folk[i].y, w.folk[i].id);
-    if w.role_at(x, y) != Role::None || w.t % 90 == (fid * 7) % 90 {
+    let _ = fid;
+    if w.role_at(x, y) != Role::None {
         let mut opts: Vec<(i32, i32)> = around(x, y).filter(|(a, c)| w.stand_ok(*a, *c) && w.ground[idx(*a, *c)].is_none() && w.role_at(*a, *c) == Role::None).collect();
-        if !opts.is_empty() && (w.role_at(x, y) != Role::None || w.rng.chance(1, 3)) {
+        if !opts.is_empty() {
             let k = w.rng.below(opts.len() as u32) as usize;
             let (a, c) = opts.swap_remove(k);
             step_to(w, i, a, c);
-            w.folk[i].anim += 4;
             return;
         }
     }
@@ -1383,14 +1400,14 @@ fn idle_step(w: &mut World, b: &mut Board, i: usize) {
 }
 
 fn pick_job(w: &mut World, b: &mut Board, i: usize) {
-    if w.t % 3 != (w.folk[i].id % 3) {
+    if w.t % 3 != (w.folk[i].id % 3) || w.folk[i].cooldown > 0 {
         return;
     }
     let pos = (w.folk[i].x, w.folk[i].y);
     let f = &w.folk[i];
     let mut best: Option<(i32, usize)> = None;
     for (k, j) in b.jobs.iter().enumerate() {
-        if j.who != 0 {
+        if j.who != 0 || j.id == f.last_failed {
             continue;
         }
         let s = job_score(w, f, j, pos);
@@ -1441,6 +1458,8 @@ fn fail_job(w: &mut World, b: &mut Board, i: usize, stuck: bool) {
     }
     w.folk[i].job = 0;
     w.folk[i].pose = Pose::Stand;
+    w.folk[i].cooldown = 45;
+    w.folk[i].last_failed = id;
 }
 
 /// Walk one step along the phase's path toward `goal` (re-planning as needed). Returns true when
@@ -1623,7 +1642,7 @@ fn haul(w: &mut World, b: &mut Board, i: usize, item: u32, from: Src, site: usiz
                     ph.item_at = Some(at);
                     set_bubble(&mut w.folk[i], Bubble::Stuck, 20);
                 }
-                w.folk[i].anim = 4;
+                hold(&mut w.folk[i], 4);
                 return;
             }
         }
@@ -1675,7 +1694,7 @@ fn haul(w: &mut World, b: &mut Board, i: usize, item: u32, from: Src, site: usiz
                     fail_job(w, b, i, true);
                 }
             }
-            w.folk[i].anim = 2;
+            hold(&mut w.folk[i], 2);
             w.folk[i].pose = Pose::Stand;
         }
         Err(false) => {
@@ -1701,7 +1720,7 @@ fn carry(w: &mut World, b: &mut Board, i: usize, item: u32, site: usize) {
             Some(true) => {
                 let it = w.ground[idx(at.0, at.1)].take().unwrap();
                 w.folk[i].carry = Some(it);
-                w.folk[i].anim = 10;
+                hold(&mut w.folk[i], 10);
                 w.folk[i].pose = Pose::Work;
                 if let Some(p) = b.phase.get_mut(&id) {
                     p.path.clear();
@@ -1725,7 +1744,7 @@ fn carry(w: &mut World, b: &mut Board, i: usize, item: u32, site: usize) {
         }
         Some(true) => {
             if w.ground[idx(pad.0, pad.1)].is_some() || w.folk_at(pad.0, pad.1) {
-                w.folk[i].anim = 6;
+                hold(&mut w.folk[i], 6);
                 if let Some(p) = b.phase.get_mut(&id) {
                     p.wait += 1;
                     if p.wait > 60 {
@@ -1778,7 +1797,7 @@ fn carry_tool(w: &mut World, b: &mut Board, i: usize, item: u32, from: Src, site
                 }
                 let it = w.ground[idx(at.0, at.1)].take().unwrap();
                 w.folk[i].hands.push(it);
-                w.folk[i].anim = 4;
+                hold(&mut w.folk[i], 4);
                 w.folk[i].pose = Pose::Work;
                 return;
             }
@@ -2122,7 +2141,7 @@ fn guard(w: &mut World, b: &mut Board, i: usize, si: usize) {
                 w.folk[i].guard = None;
                 finish_job(w, b, i);
             } else {
-                w.folk[i].anim = 15;
+                hold(&mut w.folk[i], 15);
             }
         }
     }
@@ -2181,7 +2200,7 @@ fn go_eat(w: &mut World, b: &mut Board, i: usize) -> bool {
         let treat = it.def().treat;
         w.folk[i].fed += meals;
         w.folk[i].pose = Pose::Eat;
-        w.folk[i].anim = 20;
+        hold(&mut w.folk[i], 20);
         if treat {
             w.folk[i].mood += 2;
         }

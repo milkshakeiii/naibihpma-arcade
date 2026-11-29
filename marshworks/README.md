@@ -43,10 +43,11 @@ Then open http://localhost:8767. The `marshworks` entry in `.claude/launch.json`
 | Clear | the pick-axe button, then click | X |
 | Pause, speed | the top-right buttons | Space or P; 1 to 4 |
 | Cancel | right-click | Esc |
+| Building names on or off | | L |
 | Scanlines | | F2 |
 | Feedback | | F9 |
 
-Text is kept to numbers and hover names. Everything else is icons:
+Buildings are named on the map, the build menu is a named list with costs, panels say what's being made or missing, and each creature's panel says what it's doing. Hover anything for its name. Beyond that it's icons:
 - A bubble over a building shows what it's making, or what it waits for (with a ?).
 - A bubble over a folk shows what it wants or that it's stuck.
 - Ghost icons on a plan show the goods still to be pushed in.

@@ -162,6 +162,9 @@ pub struct Folk {
     pub mood: i32,
     /// A good heaved onto its back (when no push can move it).
     pub carry: Option<Item>,
+    /// Ticks before it takes another job (after one failed), and that job's id.
+    pub cooldown: u32,
+    pub last_failed: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1012,6 +1015,8 @@ impl World {
             idle_t: 0,
             mood: 0,
             carry: None,
+            cooldown: 0,
+            last_failed: 0,
         }
     }
 

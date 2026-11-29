@@ -144,6 +144,7 @@ pub struct Game {
     show_works: bool,
     star_x: i32,
     hots: Vec<(i32, i32, i32, i32, String)>,
+    pub labels: bool,
 }
 
 impl Game {
@@ -188,6 +189,7 @@ impl Game {
             show_works: false,
             star_x: 150,
             hots: Vec::new(),
+            labels: true,
         };
         g.clamp_cam();
         g
@@ -477,6 +479,7 @@ impl Game {
             '4' => self.speed = 4,
             'b' => self.tab = Some(self.tab.map_or(0, |t| (t + 1) % TABS.len())),
             'x' => self.mode = Mode::Demolish,
+            'l' => self.labels = !self.labels,
             _ => {}
         }
     }
@@ -802,7 +805,7 @@ impl Game {
 
     // ---- drawing --------------------------------------------------------------------------------
 
-    fn folk_px(&self, f: &Folk) -> (i32, i32) {
+    pub fn folk_px(&self, f: &Folk) -> (i32, i32) {
         let total = f.anim_total.max(1) as i32;
         let done = total - f.anim as i32;
         let x = f.fx * TILE + (f.x - f.fx) * TILE * done / total;
@@ -867,8 +870,8 @@ impl Game {
             if let Some(t) = self.tip.clone() {
                 let t: String = t.to_uppercase().chars().take(78).collect();
                 let w = Fb::text_width(&t, 1) + 6;
-                let x = (self.mouse.0 + 10).min(FB_W - w - 1);
-                let y = (self.mouse.1 - 14).max(TOP + 1);
+                let x = (self.mouse.0 + 10).min(FB_W - w - 1).max(0);
+                let y = if self.mouse.1 >= FB_H - PANEL { FB_H - PANEL - 13 } else { (self.mouse.1 - 14).max(TOP + 1) };
                 self.fb.rect(x, y, w, 11, PANEL0);
                 self.fb.frame(x, y, w, 11, TRIM);
                 self.fb.text(&t, x + 3, y + 2, TEXT, 1);
@@ -894,8 +897,7 @@ impl Game {
                 Bubble::Leaving => " - LEAVING".to_string(),
                 Bubble::Wants(g) | Bubble::Tool(g) if g != NO_GOOD => format!(" - WANTS {}", GOODS[g as usize].name),
                 _ if f.hungry_days > 0 => " - HUNGRY".to_string(),
-                _ if f.asleep => " - ASLEEP".to_string(),
-                _ => String::new(),
+                _ => format!(" - {}", self.doing(f)),
             };
             return Some(format!("{} {}{}", f.name, kind_def(f.kind).name, mood));
         }
@@ -1192,6 +1194,39 @@ impl Game {
                         self.pset_view(x + (f.t as i32 % 5) - 2, y + f.t as i32 / 3, HERON2);
                     }
                 }
+            }
+        }
+        // names over buildings (skipping any that would overlap one already drawn)
+        if self.labels {
+            let mut taken: Vec<(i32, i32, i32)> = vec![];
+            for si in 0..self.w.sites.len() {
+                let (dead, def, built) = (self.w.sites[si].dead, self.w.sites[si].def, self.w.sites[si].built);
+                if dead {
+                    continue;
+                }
+                let d = &SITES[def];
+                if d.w == 1 && d.h == 1 && d.kind != SiteKind::Tower {
+                    continue;
+                }
+                let sprite_h = if built { self.bld(def, false).h } else { d.h * TILE };
+                let s = &self.w.sites[si];
+                let name = if d.kind == SiteKind::Field && s.built && s.crop != NO_GOOD {
+                    GOODS[s.crop as usize].name.to_uppercase()
+                } else {
+                    d.label.to_uppercase()
+                };
+                let w = Fb::text_width(&name, 1);
+                let cx = s.x * TILE + d.w * TILE / 2 - self.cam.0;
+                let y = (s.y + d.h) * TILE - sprite_h - self.cam.1 + TOP - 9;
+                let x = cx - w / 2;
+                if y < TOP || y > TOP + VIEW_H - 8 || x + w < 0 || x > FB_W {
+                    continue;
+                }
+                if taken.iter().any(|(tx, ty, tw)| (y - ty).abs() < 9 && x < tx + tw + 2 && tx < &(x + w + 2)) {
+                    continue;
+                }
+                taken.push((x, y, w));
+                self.fb.text_shadow(&name, x, y, if s.built { TEXT } else { TEXT_DIM }, 1);
             }
         }
         // the plan under the pointer
@@ -1605,7 +1640,7 @@ impl Game {
         if hover {
             self.tip = match act {
                 Act::Recipe(g) | Act::Crop(g) | Act::Sell(g) => Some(GOODS[g as usize].name.to_string()),
-                Act::Pick(d) => Some(SITES[d].label.to_string()),
+                Act::Pick(_) => None,
                 Act::Tab(t) => Some(["TOWN", "LAND", "WOOD AND STONE", "CLOTH", "FOOD", "FIRE", "WORKS OF HEAVEN", "WAYS"][t].to_string()),
                 Act::Hire(i) => self.w.applicants.get(i).map(|f| kind_def(f.kind).name.to_string()),
                 Act::Auto => Some("LET THE TOWN CHOOSE".to_string()),
@@ -1710,50 +1745,39 @@ impl Game {
 
     fn draw_build_list(&mut self, t: usize, x0: i32, y0: i32) {
         let list = TABS[t].1;
-        let mut hover: Option<usize> = None;
         for (k, id) in list.iter().enumerate() {
             let d = site(id);
-            let (bx, by) = (x0 + k as i32 * 24, y0 + 4);
-            let on = self.mode == Mode::Build(d);
-            self.panel_btn(bx, by, 22, 22, on, Act::Pick(d));
-            let face = site_face(d);
-            self.face_icon(face, bx + 6, by + 6);
-            if self.mouse.0 >= bx && self.mouse.0 < bx + 22 && self.mouse.1 >= by && self.mouse.1 < by + 22 {
-                hover = Some(d);
-            }
-            // affordable?
-            let cost = SITES[d].renown as i64;
-            self.fb.text(&format!("{cost}"), bx + 1, by + 24, if self.w.renown >= cost { TEXT_DIM } else { BAD }, 1);
-        }
-        let show = hover.or(if let Mode::Build(d) = self.mode { Some(d) } else { None });
-        if let Some(d) = show {
-            // the name, and what it makes as a row of icons
             let sd = &SITES[d];
-            let x = x0 + list.len() as i32 * 24 + 4;
-            self.fb.text(sd.label, x, y0 + 4, TEXT, 1);
-            let mut k = 0;
-            for &g in sd.recipes.iter().take(13) {
-                let s = self.good_sprite(g);
-                self.fb.blit(&s, x + k * 11, y0 + 14);
-                k += 1;
+            let (bx, by) = (x0 + (k as i32 / 4) * 192, y0 + 3 + (k as i32 % 4) * 11);
+            let on = self.mode == Mode::Build(d);
+            self.panel_btn(bx, by, 190, 11, on, Act::Pick(d));
+            let face = site_face(d);
+            match face {
+                Face::Good(g) => {
+                    let s = self.good_sprite(g);
+                    self.fb.blit(&s, bx + 1, by + 1);
+                }
+                Face::Icon(i) => {
+                    let s = sprites::icon(i);
+                    self.fb.blit(&s, bx + 1, by + 1);
+                }
             }
-            if sd.kind == SiteKind::Plinth {
-                let s = self.good_sprite(sd.wants);
-                self.fb.blit(&s, x, y0 + 14);
-                self.fb.text(&format!("x{}", sd.count), x + 12, y0 + 16, TEXT_DIM, 1);
-            }
-            // build cost as icons
-            let mut k = 0;
-            for req in sd.build.iter().take(10) {
+            self.fb.text(&sd.label.to_uppercase(), bx + 14, by + 2, if on { PANEL0 } else { TEXT }, 1);
+            let cost = sd.renown as i64;
+            let ct = format!("{cost}");
+            self.fb.text(&ct, bx + 188 - Fb::text_width(&ct, 1), by + 2, if self.w.renown >= cost { ROOFY2 } else { BAD }, 1);
+            // what it makes and what it's built of, on hover
+            let makes: Vec<&str> = if sd.kind == SiteKind::Plinth { vec![GOODS[sd.wants as usize].name] } else { sd.recipes.iter().take(4).map(|g| GOODS[*g as usize].name).collect() };
+            let mut needs: Vec<String> = vec![];
+            for req in sd.build.iter() {
                 let g = Req::Tags(req).icon_good();
                 if g != NO_GOOD {
-                    let s = self.good_sprite(g);
-                    self.fb.blit(&s, x + k * 11, y0 + 30);
+                    needs.push(GOODS[g as usize].name.to_string());
                 }
-                k += 1;
             }
-            let h = sprites::icon(Icon::Hammer);
-            self.fb.blit(&h, x - 11 + 0, y0 + 30);
+            let more = if sd.recipes.len() > 4 { " ..." } else { "" };
+            let tip = if makes.is_empty() { format!("BUILT OF {}", needs.join(", ")) } else { format!("{}{} - BUILT OF {}", makes.join(", "), more, needs.join(", ")) };
+            self.hot(bx, by, 190, 11, tip);
         }
     }
 
@@ -1763,6 +1787,8 @@ impl Game {
         for (k, f) in folk.iter().enumerate().take(22) {
             let (bx, by) = (x0 + (k as i32 % 11) * 34, y0 + 3 + (k as i32 / 11) * 23);
             self.panel_btn(bx, by, 33, 22, false, Act::Folk(f.id));
+            let t = format!("{} {}: {}", f.name, kind_def(f.kind).name, self.doing(f));
+            self.hot(bx, by, 33, 22, t);
             let p = sprites::portrait(f.kind);
             self.fb.blit(&p, bx + 2, by + 3);
             // what it's on: the job's good or an icon
@@ -1776,6 +1802,38 @@ impl Game {
         }
         if folk.len() > 22 {
             self.fb.text(&format!("+{}", folk.len() - 22), FB_W - 26, y0 + 38, TEXT_DIM, 1);
+        }
+    }
+
+    /// What a creature is doing, in a few words.
+    fn doing(&self, f: &Folk) -> String {
+        if f.leaving {
+            return "LEAVING TOWN".into();
+        }
+        if f.asleep {
+            return "ASLEEP".into();
+        }
+        if let Some(it) = &f.carry {
+            return format!("CARRYING {}", it.def().name);
+        }
+        let site = |si: usize| self.w.sites[si].d().label.to_uppercase();
+        let Some(j) = self.b.job(f.job) else {
+            return if f.hungry_days > 0 { "HUNGRY".into() } else { "IDLE".into() };
+        };
+        let item_name = |item: u32, from: &sim::Src| -> String {
+            let g = match from {
+                sim::Src::Ground(x, y) => self.w.item(*x, *y).filter(|i| i.id == item).map(|i| i.g),
+                sim::Src::Bin(si) => self.w.sites[*si].store.iter().find(|i| i.id == item).map(|i| i.g),
+            };
+            g.map(|g| GOODS[g as usize].name.to_uppercase()).unwrap_or_else(|| "A GOOD".into())
+        };
+        match &j.kind {
+            JobKind::Haul { item, from, site: si } => format!("PUSHING {} TO {}", item_name(*item, from), site(*si)),
+            JobKind::Tool { item, from, site: si } => format!("BRINGING {} TO {}", item_name(*item, from), site(*si)),
+            JobKind::Gather { g, .. } => format!("GATHERING {}", GOODS[*g as usize].name.to_uppercase()),
+            JobKind::Craft { site: si } => format!("MAKING {}", self.w.sites[*si].current.map(|g| GOODS[g as usize].name.to_uppercase()).unwrap_or_default()),
+            JobKind::Build { site: si } => format!("BUILDING {}", site(*si)),
+            JobKind::Guard { .. } => "KEEPING WATCH".into(),
         }
     }
 
@@ -1807,6 +1865,35 @@ impl Game {
         let d = s.d();
         self.fb.text(d.label, x0, y0 + 3, TEXT, 1);
         let lw = Fb::text_width(d.label, 1);
+        // what it's doing, in words
+        let blocked = self.b.blocked.iter().any(|(_, bs)| *bs == si);
+        let status = if !s.built {
+            let left = s.got.iter().filter(|g| g.is_none()).count();
+            if left > 0 {
+                if blocked && s.waiting != NO_GOOD { format!("PLAN: NEEDS {} (NOTHING MAKES IT YET)", GOODS[s.waiting as usize].name) } else { format!("PLAN: {left} GOODS STILL TO PUSH IN") }
+            } else {
+                "BEING BUILT".to_string()
+            }
+        } else {
+            match d.kind {
+                SiteKind::Work => match (s.current, &s.job) {
+                    (Some(g), Some(_)) => format!("MAKING {}", GOODS[g as usize].name),
+                    (Some(g), None) => format!("LOADING FOR {}", GOODS[g as usize].name),
+                    (None, _) if s.waiting != NO_GOOD && blocked => format!("WANTS {}", GOODS[s.waiting as usize].name),
+                    _ => "IDLE: NOTHING WANTED".to_string(),
+                },
+                SiteKind::Field => format!("GROWING {}", if s.crop != NO_GOOD { GOODS[s.crop as usize].name } else { "-" }),
+                SiteKind::Drop if d.accepts == "any" => "CLICK GOODS TO SELL THEM. RIGHT: BUY TOOLS".to_string(),
+                SiteKind::Drop => format!("{} STORED", s.store.len()),
+                SiteKind::Hall => "CLICK A NEWCOMER TO HIRE".to_string(),
+                SiteKind::Home => format!("{} BEDS", d.beds),
+                SiteKind::Plinth => format!("WANTS {} x{}", GOODS[d.wants as usize].name, d.count),
+                SiteKind::Tower => "A TOAD ON WATCH KEEPS HERONS OFF".to_string(),
+                _ => String::new(),
+            }
+        };
+        let st: String = status.to_uppercase().chars().take(((FB_W - 60 - x0 - lw - 40) / 6).max(0) as usize).collect();
+        self.fb.text(&st, x0 + lw + 36, y0 + 3, if blocked { WARN } else { TEXT_DIM }, 1);
         // demolish and purse buttons on the right
         if d.kind != SiteKind::Hall {
             self.panel_btn(FB_W - 16, y0 + 3, 14, 14, false, Act::Remove);
@@ -2151,6 +2238,8 @@ impl Game {
         }
         let ab = sprites::icon(ability_icon(kd.ability));
         self.fb.blit(&ab, x0 + 110, y0 + 36);
+        let doing: String = self.doing(&f).chars().take(40).collect();
+        self.fb.text(&doing, x0 + 124, y0 + 38, HILITE, 1);
     }
 
     fn draw_good_panel(&mut self, x: i32, y: i32, x0: i32, y0: i32) {
