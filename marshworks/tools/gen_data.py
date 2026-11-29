@@ -35,7 +35,7 @@ SITES = [
     dict(id="hall", label="Gathering Hall", kind="hall", size=(4, 3), start=True,
          about="The magistrate's yamen. Folk and monsters come here to join; you set the purses here."),
     dict(id="workbench", label="Workbench", kind="work", size=(2, 1), start=True,
-         recipes=["cotton_slivers", "cotton_seeds", "rope", "spool", "cotton_bow", "club",
+         recipes=["rush_rope", "cotton_slivers", "cotton_seeds", "rope", "spool", "cotton_bow", "club",
                   "basket", "primitive_tongs", "double_tongs", "safflower_seeds"],
          lends=[["cotton gin"], ["cotton bow"], ["saw"]],
          build=[["log"], ["log"], ["rope"]], skill="carpentry", renown=20),
@@ -48,7 +48,7 @@ SITES = [
          recipes=["stone_hammer", "stone_anvil", "millstones", "roll_crusher"],
          lends=[["hammer"], ["chisel"]],
          build=[["stone"], ["stone"], ["log"]], skill="stone_carving", renown=40),
-    dict(id="bin", label="Bin", kind="store", size=(2, 2), start=True, slots=24,
+    dict(id="bin", label="Bin", kind="store", size=(2, 2), start=True, slots=48,
          build=[["bin kit"]], skill="carpentry", renown=10),
     dict(id="sawpit", label="Sawpit", kind="work", size=(3, 1), start=True,
          recipes=["planks", "roller"], lends=[["saw"], ["chisel"]],
@@ -119,9 +119,9 @@ SITES = [
 
     # --- grain, food, sugar, oil ---
     dict(id="threshing_floor", label="Threshing Floor", kind="work", size=(3, 1),
-         recipes=["whole_grain", "hulled_grain", "sesame_seeds"],
+         recipes=["whole_grain", "sesame_seeds"], lends=[["thresher"], ["barrel"]],
          build=[["stone"], ["stone"], ["stone"]], skill="stone_carving", renown=20),
-    dict(id="mill", label="Mill", kind="work", size=(3, 2), recipes=["flour"],
+    dict(id="mill", label="Mill", kind="work", size=(3, 2), recipes=["hulled_grain", "flour"],
          build=[["plank"], ["plank"], ["stone"], ["miller"]], skill="carpentry", renown=40),
     dict(id="water_mill", label="Water Mill", kind="work", size=(3, 2), recipes=["flour_powered"],
          need_water=True,
@@ -142,7 +142,7 @@ SITES = [
          recipes=["ash_glaze", "palace_glaze", "rosin", "mortar", "paper"],
          lends=[["pot"], ["bag"]],
          build=[["plank"], ["plank"], ["tiles"], ["metal", "pot"]], skill="carpentry", renown=50),
-    dict(id="lime_pit", label="Lime Pit", kind="work", size=(2, 1), recipes=["mortar"],
+    dict(id="lime_pit", label="Lime Pit", kind="work", size=(2, 1), recipes=["quicklime", "mortar"],
          build=[["stone"], ["stone"]], skill="stone_carving", renown=15),
 
     # --- fire: kilns, charcoal, ceramics ---
@@ -167,7 +167,7 @@ SITES = [
                   "candy_mold", "huller", "winnower", "palace_tile_mold", "palace_brick_mold",
                   "potters_wheel", "mirror_pattern", "die_pattern", "cotton_gin", "spinning_wheel",
                   "waist_loom", "club"],
-         lends=[["saw"]],
+         lends=[["saw"], ["chisel"], ["hammer"]],
          build=[["plank"], ["plank"], ["log"], ["rope"], ["stone"]], skill="carpentry", renown=50),
     dict(id="wagonwright", label="Wagonwright", kind="work", size=(3, 2), recipes=["wagon_wheel", "wagon_kit"],
          lends=[["saw"], ["chisel"], ["hammer"]],
@@ -268,11 +268,11 @@ WILD = {
 FROM_NOTHING = {"beeswax", "mortar"}
 
 # Starting buildings lend these as well; and goods to begin with (lying by the Hall).
-START_GOODS = ["oak_log", "oak_log", "pine_log", "pine_log", "pine_log", "rope", "rope", "granite",
+START_GOODS = ["oak_log", "oak_log", "pine_log", "pine_log", "pine_log", "granite",
                "granite", "elder_sticks", "elder_sticks", "rushes", "plums", "plums", "plums", "plums",
                "pumpkin", "sickle", "shovel", "pick", "knife", "metal_chisel", "metal_hammer", "bin_kit"]
 
-FOOD = {"plums": 1, "pumpkin": 3, "whole_grain": 2, "hulled_grain": 3, "flour": 4, "flour_powered": 4,
+FOOD = {"plums": 1, "pumpkin": 4, "whole_grain": 3, "hulled_grain": 4, "flour": 5, "flour_powered": 5,
         "soybeans": 2, "sugar": 2, "shaped_candy": 3, "malt": 2, "lotus_blossoms": 1, "sesame_seeds": 1}
 TREATS = {"sugar", "shaped_candy", "malt"}
 

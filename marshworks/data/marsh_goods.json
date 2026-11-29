@@ -1,36 +1,1478 @@
 {
-  "about": "Goods Marshworks adds to Monster Workshop's 185 so that every recipe in the tree can be made: the tools and materials its recipes ask for that no good provided (barrel, potter's wheel, sappanwood, soybeans, pyrolusite and the rest), and paper for the writing material and the statue's schematics. Same fields as good_types.json.",
-  "good_types": [
-    {"id": "barrel", "name": "Barrel", "type_tags": ["barrel"], "primary_applied_skill": "carpentry", "secondary_applied_skills": [], "transferable_skills": ["handcrafts", "engineering", "mathematics"], "requires_workshop": true, "production_time": 600, "quantity": 1, "has_quality": true, "is_fixed_quantity": true, "relevant_ability_score": 1, "difficulty_rating": 10, "value_added_shares": 3, "input_goods_tags_required": [["plank"], ["plank"], ["rope"]], "input_goods_tags_carryover": [["wood"], ["wood"], []], "tools_required_tags": [["saw"]], "tools_weights": [2], "size": [1, 1]},
-    {"id": "tile_bow", "name": "Tile Bow", "type_tags": ["bow", "tile bow"], "primary_applied_skill": "carpentry", "secondary_applied_skills": [], "transferable_skills": ["handcrafts", "engineering", "athletics"], "requires_workshop": true, "production_time": 240, "quantity": 1, "has_quality": true, "is_fixed_quantity": true, "relevant_ability_score": 1, "difficulty_rating": 8, "value_added_shares": 2, "input_goods_tags_required": [["bamboo"], ["thread"]], "input_goods_tags_carryover": [["bamboo"], []], "tools_required_tags": [], "tools_weights": [], "size": [1, 1]},
-    {"id": "tile_cylinder", "name": "Tile Cylinder", "type_tags": ["cylinder"], "primary_applied_skill": "carpentry", "secondary_applied_skills": [], "transferable_skills": ["handcrafts", "mathematics", "engineering"], "requires_workshop": true, "production_time": 360, "quantity": 1, "has_quality": true, "is_fixed_quantity": true, "relevant_ability_score": 1, "difficulty_rating": 9, "value_added_shares": 2, "input_goods_tags_required": [["log"]], "input_goods_tags_carryover": [["wood"]], "tools_required_tags": [["saw"], ["chisel"]], "tools_weights": [2, 2], "size": [1, 1]},
-    {"id": "brick_frames", "name": "Brick Frames", "type_tags": ["brick frames"], "primary_applied_skill": "carpentry", "secondary_applied_skills": [], "transferable_skills": ["handcrafts", "mathematics", "engineering"], "requires_workshop": true, "production_time": 300, "quantity": 1, "has_quality": true, "is_fixed_quantity": true, "relevant_ability_score": 1, "difficulty_rating": 7, "value_added_shares": 2, "input_goods_tags_required": [["plank"], ["plank"]], "input_goods_tags_carryover": [["wood"], ["wood"]], "tools_required_tags": [["saw"]], "tools_weights": [2], "size": [1, 1]},
-    {"id": "candy_mold", "name": "Candy Mold", "type_tags": ["candy mold", "mold"], "primary_applied_skill": "carpentry", "secondary_applied_skills": ["confectionery"], "transferable_skills": ["handcrafts", "visual_art", "engineering"], "requires_workshop": true, "production_time": 300, "quantity": 1, "has_quality": true, "is_fixed_quantity": true, "relevant_ability_score": 1, "difficulty_rating": 10, "value_added_shares": 2, "input_goods_tags_required": [["plank"]], "input_goods_tags_carryover": [["wood"]], "tools_required_tags": [["chisel"]], "tools_weights": [2], "size": [1, 1]},
-    {"id": "club", "name": "Pounding Club", "type_tags": ["club"], "primary_applied_skill": "carpentry", "secondary_applied_skills": [], "transferable_skills": ["handcrafts", "athletics", "outdoorsmonstership"], "requires_workshop": false, "production_time": 120, "quantity": 1, "has_quality": true, "is_fixed_quantity": true, "relevant_ability_score": 0, "difficulty_rating": 4, "value_added_shares": 1, "input_goods_tags_required": [["log"]], "input_goods_tags_carryover": [["wood"]], "tools_required_tags": [], "tools_weights": [], "size": [1, 1]},
-    {"id": "earthenware_funnel", "name": "Earthenware Funnel", "type_tags": ["earthenware", "funnel"], "primary_applied_skill": "pottery", "secondary_applied_skills": ["firing"], "transferable_skills": ["handcrafts", "science", "visual_art"], "requires_workshop": true, "production_time": 360, "quantity": 1, "has_quality": true, "is_fixed_quantity": true, "relevant_ability_score": 1, "difficulty_rating": 9, "value_added_shares": 2, "input_goods_tags_required": [["clay"], ["fuel"]], "input_goods_tags_carryover": [["clay"], []], "tools_required_tags": [], "tools_weights": [], "size": [1, 1]},
-    {"id": "huller", "name": "Huller", "type_tags": ["huller"], "primary_applied_skill": "carpentry", "secondary_applied_skills": ["threshing"], "transferable_skills": ["engineering", "handcrafts", "mathematics"], "requires_workshop": true, "production_time": 900, "quantity": 1, "has_quality": true, "is_fixed_quantity": true, "relevant_ability_score": 0, "difficulty_rating": 11, "value_added_shares": 4, "input_goods_tags_required": [["log"], ["log"], ["bamboo"]], "input_goods_tags_carryover": [["wood"], ["wood"], []], "tools_required_tags": [["saw"], ["chisel"]], "tools_weights": [2, 2], "size": [2, 2]},
-    {"id": "winnower", "name": "Winnower", "type_tags": ["winnower"], "primary_applied_skill": "carpentry", "secondary_applied_skills": ["threshing"], "transferable_skills": ["engineering", "handcrafts", "science"], "requires_workshop": true, "production_time": 900, "quantity": 1, "has_quality": true, "is_fixed_quantity": true, "relevant_ability_score": 1, "difficulty_rating": 12, "value_added_shares": 4, "input_goods_tags_required": [["plank"], ["plank"], ["bamboo"]], "input_goods_tags_carryover": [["wood"], ["wood"], []], "tools_required_tags": [["saw"], ["chisel"]], "tools_weights": [2, 2], "size": [2, 2]},
-    {"id": "millstones", "name": "Millstones", "type_tags": ["miller", "millstones"], "primary_applied_skill": "stone_carving", "secondary_applied_skills": ["milling"], "transferable_skills": ["engineering", "athletics", "mathematics"], "requires_workshop": true, "production_time": 1200, "quantity": 1, "has_quality": true, "is_fixed_quantity": true, "relevant_ability_score": 0, "difficulty_rating": 12, "value_added_shares": 5, "input_goods_tags_required": [["hard stone"], ["hard stone"], ["log"]], "input_goods_tags_carryover": [["stone"], ["stone"], ["wood"]], "tools_required_tags": [["hammer"], ["chisel"]], "tools_weights": [3, 3], "size": [2, 2]},
-    {"id": "roll_crusher", "name": "Roll Crusher", "type_tags": ["roll crusher"], "primary_applied_skill": "stone_carving", "secondary_applied_skills": ["confectionery"], "transferable_skills": ["engineering", "athletics", "mathematics"], "requires_workshop": true, "production_time": 1200, "quantity": 1, "has_quality": true, "is_fixed_quantity": true, "relevant_ability_score": 0, "difficulty_rating": 12, "value_added_shares": 5, "input_goods_tags_required": [["hard stone"], ["hard stone"], ["log"]], "input_goods_tags_carryover": [["stone"], ["stone"], ["wood"]], "tools_required_tags": [["hammer"], ["chisel"]], "tools_weights": [3, 3], "size": [2, 2]},
-    {"id": "palace_tile_mold", "name": "Palace Tile Mold", "type_tags": ["palace tile", "mold"], "primary_applied_skill": "carpentry", "secondary_applied_skills": ["firing"], "transferable_skills": ["visual_art", "handcrafts", "mathematics"], "requires_workshop": true, "production_time": 600, "quantity": 1, "has_quality": true, "is_fixed_quantity": true, "relevant_ability_score": 1, "difficulty_rating": 14, "value_added_shares": 3, "input_goods_tags_required": [["plank"], ["plank"]], "input_goods_tags_carryover": [["wood"], ["wood"]], "tools_required_tags": [["saw"], ["chisel"]], "tools_weights": [2, 2], "size": [1, 1]},
-    {"id": "palace_brick_mold", "name": "Palace Brick Mold", "type_tags": ["palace brick", "mold"], "primary_applied_skill": "carpentry", "secondary_applied_skills": ["firing"], "transferable_skills": ["visual_art", "handcrafts", "mathematics"], "requires_workshop": true, "production_time": 600, "quantity": 1, "has_quality": true, "is_fixed_quantity": true, "relevant_ability_score": 1, "difficulty_rating": 14, "value_added_shares": 3, "input_goods_tags_required": [["plank"], ["plank"]], "input_goods_tags_carryover": [["wood"], ["wood"]], "tools_required_tags": [["saw"], ["chisel"]], "tools_weights": [2, 2], "size": [1, 1]},
-    {"id": "potters_wheel", "name": "Potter's Wheel", "type_tags": ["potter's wheel"], "primary_applied_skill": "carpentry", "secondary_applied_skills": ["pottery"], "transferable_skills": ["engineering", "handcrafts", "visual_art"], "requires_workshop": true, "production_time": 900, "quantity": 1, "has_quality": true, "is_fixed_quantity": true, "relevant_ability_score": 1, "difficulty_rating": 12, "value_added_shares": 4, "input_goods_tags_required": [["log"], ["stone"], ["rope"]], "input_goods_tags_carryover": [["wood"], ["stone"], []], "tools_required_tags": [["saw"], ["chisel"]], "tools_weights": [2, 2], "size": [2, 2]},
-    {"id": "strainer", "name": "Bamboo Strainer", "type_tags": ["strainer"], "primary_applied_skill": "weaving", "secondary_applied_skills": [], "transferable_skills": ["handcrafts", "outdoorsmonstership", "science"], "requires_workshop": false, "production_time": 240, "quantity": 1, "has_quality": true, "is_fixed_quantity": true, "relevant_ability_score": 1, "difficulty_rating": 7, "value_added_shares": 2, "input_goods_tags_required": [["bamboo"], ["thread"]], "input_goods_tags_carryover": [["bamboo"], []], "tools_required_tags": [], "tools_weights": [], "size": [1, 1]},
-    {"id": "brush", "name": "Brush", "type_tags": ["brush"], "primary_applied_skill": "painting", "secondary_applied_skills": [], "transferable_skills": ["visual_art", "handcrafts", "writing"], "requires_workshop": false, "production_time": 180, "quantity": 2, "has_quality": true, "is_fixed_quantity": true, "relevant_ability_score": 1, "difficulty_rating": 8, "value_added_shares": 2, "input_goods_tags_required": [["bamboo"], ["fiber"]], "input_goods_tags_carryover": [["bamboo"], []], "tools_required_tags": [["knife"]], "tools_weights": [2], "size": [1, 1]},
-    {"id": "brazier", "name": "Brazier", "type_tags": ["brazier"], "primary_applied_skill": "casting", "secondary_applied_skills": ["sericulture"], "transferable_skills": ["engineering", "science", "handcrafts"], "requires_workshop": true, "production_time": 480, "quantity": 1, "has_quality": true, "is_fixed_quantity": true, "relevant_ability_score": 0, "difficulty_rating": 10, "value_added_shares": 3, "input_goods_tags_required": [["metal", "ingot"], ["clay"], ["heat"]], "input_goods_tags_carryover": [["metal"], [], []], "tools_required_tags": [], "tools_weights": [], "size": [1, 1]},
-    {"id": "paper", "name": "Paper", "type_tags": ["paper", "writing material"], "primary_applied_skill": "chemistry", "secondary_applied_skills": ["painting"], "transferable_skills": ["writing", "science", "handcrafts"], "requires_workshop": true, "production_time": 600, "quantity": 2, "has_quality": true, "is_fixed_quantity": false, "relevant_ability_score": 4, "difficulty_rating": 11, "value_added_shares": 4, "input_goods_tags_required": [["bamboo"], ["lime"], ["fuel"]], "input_goods_tags_carryover": [["bamboo"], [], []], "tools_required_tags": [["tub"], ["strainer"]], "tools_weights": [2, 2], "size": [1, 1]},
-    {"id": "statue_schematics", "name": "Statue Schematics", "type_tags": ["statue schematics"], "primary_applied_skill": "painting", "secondary_applied_skills": ["casting"], "transferable_skills": ["mathematics", "visual_art", "writing"], "requires_workshop": true, "production_time": 900, "quantity": 1, "has_quality": true, "is_fixed_quantity": true, "relevant_ability_score": 3, "difficulty_rating": 15, "value_added_shares": 8, "input_goods_tags_required": [["writing material"], ["writing material"], ["black", "dye"]], "input_goods_tags_carryover": [[], [], []], "tools_required_tags": [["brush"]], "tools_weights": [3], "size": [1, 1]},
-
-    {"id": "sappanwood_log", "name": "Sappanwood Log", "type_tags": ["log", "wood", "hardwood", "sappanwood", "fuel"], "variety": {"name": "sappanwood", "of": ["wood"]}, "primary_applied_skill": "gathering", "secondary_applied_skills": [], "transferable_skills": ["outdoorsmonstership", "athletics", "science"], "requires_workshop": false, "production_time": 300, "quantity": 1, "has_quality": false, "is_fixed_quantity": false, "relevant_ability_score": 0, "difficulty_rating": 6, "value_added_shares": 2, "input_goods_tags_required": [], "input_goods_tags_carryover": [], "tools_required_tags": [], "tools_weights": [], "raw_material_base_value": 12, "raw_material_rarity": 3, "raw_material_density": 105, "storage_volume": 1, "size": [2, 1]},
-    {"id": "berberine_sticks", "name": "Berberine Sticks", "type_tags": ["sticks", "wood", "berberine", "fuel"], "variety": {"name": "berberine", "of": ["wood"]}, "primary_applied_skill": "gathering", "secondary_applied_skills": [], "transferable_skills": ["outdoorsmonstership", "athletics", "science"], "requires_workshop": false, "production_time": 180, "quantity": 2, "has_quality": false, "is_fixed_quantity": false, "relevant_ability_score": 0, "difficulty_rating": 6, "value_added_shares": 2, "input_goods_tags_required": [], "input_goods_tags_carryover": [], "tools_required_tags": [], "tools_weights": [], "raw_material_base_value": 9, "raw_material_rarity": 3, "raw_material_density": 70, "storage_volume": 0.5, "size": [2, 1]},
-    {"id": "smoke_tree_sticks", "name": "Smoke Tree Sticks", "type_tags": ["sticks", "wood", "smoke tree", "fuel"], "variety": {"name": "smoke tree", "of": ["wood"]}, "primary_applied_skill": "gathering", "secondary_applied_skills": [], "transferable_skills": ["outdoorsmonstership", "athletics", "science"], "requires_workshop": false, "production_time": 180, "quantity": 2, "has_quality": false, "is_fixed_quantity": false, "relevant_ability_score": 0, "difficulty_rating": 6, "value_added_shares": 2, "input_goods_tags_required": [], "input_goods_tags_carryover": [], "tools_required_tags": [], "tools_weights": [], "raw_material_base_value": 8, "raw_material_rarity": 3, "raw_material_density": 65, "storage_volume": 0.5, "size": [2, 1]},
-    {"id": "bayberry_sticks", "name": "Bayberry Sticks", "type_tags": ["sticks", "wood", "bayberry", "fuel"], "variety": {"name": "bayberry", "of": ["wood"]}, "primary_applied_skill": "gathering", "secondary_applied_skills": [], "transferable_skills": ["outdoorsmonstership", "athletics", "science"], "requires_workshop": false, "production_time": 180, "quantity": 2, "has_quality": false, "is_fixed_quantity": false, "relevant_ability_score": 0, "difficulty_rating": 6, "value_added_shares": 2, "input_goods_tags_required": [], "input_goods_tags_carryover": [], "tools_required_tags": [], "tools_weights": [], "raw_material_base_value": 7, "raw_material_rarity": 3, "raw_material_density": 70, "storage_volume": 0.5, "size": [2, 1]},
-    {"id": "mulberry_leaves", "name": "Mulberry Leaves", "type_tags": ["mulberry", "leaves"], "primary_applied_skill": "gathering", "secondary_applied_skills": ["sericulture"], "transferable_skills": ["outdoorsmonstership", "science", "handcrafts"], "requires_workshop": false, "production_time": 180, "quantity": 2, "has_quality": false, "is_fixed_quantity": false, "relevant_ability_score": 1, "difficulty_rating": 5, "value_added_shares": 2, "input_goods_tags_required": [], "input_goods_tags_carryover": [], "tools_required_tags": [], "tools_weights": [], "raw_material_base_value": 4, "raw_material_rarity": 5, "raw_material_density": 10, "storage_volume": 0.5, "size": [1, 1]},
-    {"id": "palm_leaves", "name": "Palm Leaves", "type_tags": ["palm", "leaves"], "primary_applied_skill": "gathering", "secondary_applied_skills": [], "transferable_skills": ["outdoorsmonstership", "athletics", "handcrafts"], "requires_workshop": false, "production_time": 180, "quantity": 2, "has_quality": false, "is_fixed_quantity": false, "relevant_ability_score": 1, "difficulty_rating": 4, "value_added_shares": 1, "input_goods_tags_required": [], "input_goods_tags_carryover": [], "tools_required_tags": [], "tools_weights": [], "raw_material_base_value": 3, "raw_material_rarity": 5, "raw_material_density": 15, "storage_volume": 0.5, "size": [1, 1]},
-    {"id": "rushes", "name": "Rushes", "type_tags": ["rushes"], "primary_applied_skill": "gathering", "secondary_applied_skills": [], "transferable_skills": ["outdoorsmonstership", "athletics", "handcrafts"], "requires_workshop": false, "production_time": 150, "quantity": 2, "has_quality": false, "is_fixed_quantity": false, "relevant_ability_score": 1, "difficulty_rating": 3, "value_added_shares": 1, "input_goods_tags_required": [], "input_goods_tags_carryover": [], "tools_required_tags": [], "tools_weights": [], "raw_material_base_value": 2, "raw_material_rarity": 5, "raw_material_density": 12, "storage_volume": 0.5, "size": [1, 1]},
-    {"id": "soybeans", "name": "Soybeans", "type_tags": ["soybeans", "beans"], "primary_applied_skill": "harvesting", "secondary_applied_skills": ["threshing"], "transferable_skills": ["outdoorsmonstership", "science", "athletics"], "requires_workshop": false, "production_time": 420, "quantity": 2, "has_quality": false, "is_fixed_quantity": false, "relevant_ability_score": 2, "difficulty_rating": 5, "value_added_shares": 2, "input_goods_tags_required": [], "input_goods_tags_carryover": [], "tools_required_tags": [["sickle"]], "tools_weights": [1], "raw_material_base_value": 5, "raw_material_rarity": 4, "raw_material_density": 70, "storage_volume": 0.5, "size": [1, 1]},
-    {"id": "pyrolusite", "name": "Pyrolusite", "type_tags": ["pyrolusite", "ore"], "primary_applied_skill": "prospecting", "secondary_applied_skills": [], "transferable_skills": ["science", "outdoorsmonstership", "athletics"], "requires_workshop": false, "production_time": 900, "quantity": 2, "has_quality": false, "is_fixed_quantity": false, "relevant_ability_score": 0, "difficulty_rating": 8, "value_added_shares": 2, "input_goods_tags_required": [], "input_goods_tags_carryover": [], "tools_required_tags": [["pick"]], "tools_weights": [1], "raw_material_base_value": 9, "raw_material_rarity": 2, "raw_material_density": 160, "storage_volume": 0.5, "size": [1, 1]},
-    {"id": "ochre", "name": "Ochre", "type_tags": ["ochre"], "primary_applied_skill": "prospecting", "secondary_applied_skills": [], "transferable_skills": ["science", "outdoorsmonstership", "visual_art"], "requires_workshop": false, "production_time": 600, "quantity": 2, "has_quality": false, "is_fixed_quantity": false, "relevant_ability_score": 0, "difficulty_rating": 6, "value_added_shares": 2, "input_goods_tags_required": [], "input_goods_tags_carryover": [], "tools_required_tags": [["shovel"]], "tools_weights": [1], "raw_material_base_value": 6, "raw_material_rarity": 3, "raw_material_density": 90, "storage_volume": 0.5, "size": [1, 1]},
-    {"id": "sand", "name": "Sand", "type_tags": ["sand"], "primary_applied_skill": "prospecting", "secondary_applied_skills": [], "transferable_skills": ["outdoorsmonstership", "athletics", "science"], "requires_workshop": false, "production_time": 240, "quantity": 2, "has_quality": false, "is_fixed_quantity": false, "relevant_ability_score": 0, "difficulty_rating": 3, "value_added_shares": 1, "input_goods_tags_required": [], "input_goods_tags_carryover": [], "tools_required_tags": [], "tools_weights": [], "raw_material_base_value": 1, "raw_material_rarity": 5, "raw_material_density": 160, "storage_volume": 0.5, "size": [1, 1]}
-  ]
+ "about": "Goods Marshworks adds to Monster Workshop's 185 so that every recipe in the tree can be made: the tools and materials its recipes ask for that no good provided (barrel, potter's wheel, sappanwood, soybeans, pyrolusite and the rest), and paper for the writing material and the statue's schematics. Same fields as good_types.json.",
+ "good_types": [
+  {
+   "id": "rush_rope",
+   "name": "Rush Rope",
+   "type_tags": [
+    "rope",
+    "rush rope"
+   ],
+   "primary_applied_skill": "spinning",
+   "secondary_applied_skills": [],
+   "transferable_skills": [
+    "handcrafts",
+    "outdoorsmonstership",
+    "athletics"
+   ],
+   "requires_workshop": false,
+   "production_time": 300,
+   "quantity": 1,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 0,
+   "difficulty_rating": 5,
+   "value_added_shares": 2,
+   "input_goods_tags_required": [
+    [
+     "rushes"
+    ],
+    [
+     "rushes"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [],
+    []
+   ],
+   "tools_required_tags": [],
+   "tools_weights": [],
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "barrel",
+   "name": "Barrel",
+   "type_tags": [
+    "barrel"
+   ],
+   "primary_applied_skill": "carpentry",
+   "secondary_applied_skills": [],
+   "transferable_skills": [
+    "handcrafts",
+    "engineering",
+    "mathematics"
+   ],
+   "requires_workshop": true,
+   "production_time": 600,
+   "quantity": 1,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 1,
+   "difficulty_rating": 10,
+   "value_added_shares": 3,
+   "input_goods_tags_required": [
+    [
+     "plank"
+    ],
+    [
+     "plank"
+    ],
+    [
+     "rope"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [
+     "wood"
+    ],
+    [
+     "wood"
+    ],
+    []
+   ],
+   "tools_required_tags": [
+    [
+     "saw"
+    ]
+   ],
+   "tools_weights": [
+    2
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "tile_bow",
+   "name": "Tile Bow",
+   "type_tags": [
+    "bow",
+    "tile bow"
+   ],
+   "primary_applied_skill": "carpentry",
+   "secondary_applied_skills": [],
+   "transferable_skills": [
+    "handcrafts",
+    "engineering",
+    "athletics"
+   ],
+   "requires_workshop": true,
+   "production_time": 240,
+   "quantity": 1,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 1,
+   "difficulty_rating": 8,
+   "value_added_shares": 2,
+   "input_goods_tags_required": [
+    [
+     "bamboo"
+    ],
+    [
+     "thread"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [
+     "bamboo"
+    ],
+    []
+   ],
+   "tools_required_tags": [],
+   "tools_weights": [],
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "tile_cylinder",
+   "name": "Tile Cylinder",
+   "type_tags": [
+    "cylinder"
+   ],
+   "primary_applied_skill": "carpentry",
+   "secondary_applied_skills": [],
+   "transferable_skills": [
+    "handcrafts",
+    "mathematics",
+    "engineering"
+   ],
+   "requires_workshop": true,
+   "production_time": 360,
+   "quantity": 1,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 1,
+   "difficulty_rating": 9,
+   "value_added_shares": 2,
+   "input_goods_tags_required": [
+    [
+     "log"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [
+     "wood"
+    ]
+   ],
+   "tools_required_tags": [
+    [
+     "saw"
+    ],
+    [
+     "chisel"
+    ]
+   ],
+   "tools_weights": [
+    2,
+    2
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "brick_frames",
+   "name": "Brick Frames",
+   "type_tags": [
+    "brick frames"
+   ],
+   "primary_applied_skill": "carpentry",
+   "secondary_applied_skills": [],
+   "transferable_skills": [
+    "handcrafts",
+    "mathematics",
+    "engineering"
+   ],
+   "requires_workshop": true,
+   "production_time": 300,
+   "quantity": 1,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 1,
+   "difficulty_rating": 7,
+   "value_added_shares": 2,
+   "input_goods_tags_required": [
+    [
+     "plank"
+    ],
+    [
+     "plank"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [
+     "wood"
+    ],
+    [
+     "wood"
+    ]
+   ],
+   "tools_required_tags": [
+    [
+     "saw"
+    ]
+   ],
+   "tools_weights": [
+    2
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "candy_mold",
+   "name": "Candy Mold",
+   "type_tags": [
+    "candy mold",
+    "mold"
+   ],
+   "primary_applied_skill": "carpentry",
+   "secondary_applied_skills": [
+    "confectionery"
+   ],
+   "transferable_skills": [
+    "handcrafts",
+    "visual_art",
+    "engineering"
+   ],
+   "requires_workshop": true,
+   "production_time": 300,
+   "quantity": 1,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 1,
+   "difficulty_rating": 10,
+   "value_added_shares": 2,
+   "input_goods_tags_required": [
+    [
+     "plank"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [
+     "wood"
+    ]
+   ],
+   "tools_required_tags": [
+    [
+     "chisel"
+    ]
+   ],
+   "tools_weights": [
+    2
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "club",
+   "name": "Pounding Club",
+   "type_tags": [
+    "club"
+   ],
+   "primary_applied_skill": "carpentry",
+   "secondary_applied_skills": [],
+   "transferable_skills": [
+    "handcrafts",
+    "athletics",
+    "outdoorsmonstership"
+   ],
+   "requires_workshop": false,
+   "production_time": 120,
+   "quantity": 1,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 0,
+   "difficulty_rating": 4,
+   "value_added_shares": 1,
+   "input_goods_tags_required": [
+    [
+     "log"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [
+     "wood"
+    ]
+   ],
+   "tools_required_tags": [],
+   "tools_weights": [],
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "earthenware_funnel",
+   "name": "Earthenware Funnel",
+   "type_tags": [
+    "earthenware",
+    "funnel"
+   ],
+   "primary_applied_skill": "pottery",
+   "secondary_applied_skills": [
+    "firing"
+   ],
+   "transferable_skills": [
+    "handcrafts",
+    "science",
+    "visual_art"
+   ],
+   "requires_workshop": true,
+   "production_time": 360,
+   "quantity": 1,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 1,
+   "difficulty_rating": 9,
+   "value_added_shares": 2,
+   "input_goods_tags_required": [
+    [
+     "clay"
+    ],
+    [
+     "fuel"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [
+     "clay"
+    ],
+    []
+   ],
+   "tools_required_tags": [],
+   "tools_weights": [],
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "huller",
+   "name": "Huller",
+   "type_tags": [
+    "huller"
+   ],
+   "primary_applied_skill": "carpentry",
+   "secondary_applied_skills": [
+    "threshing"
+   ],
+   "transferable_skills": [
+    "engineering",
+    "handcrafts",
+    "mathematics"
+   ],
+   "requires_workshop": true,
+   "production_time": 900,
+   "quantity": 1,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 0,
+   "difficulty_rating": 11,
+   "value_added_shares": 4,
+   "input_goods_tags_required": [
+    [
+     "log"
+    ],
+    [
+     "log"
+    ],
+    [
+     "bamboo"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [
+     "wood"
+    ],
+    [
+     "wood"
+    ],
+    []
+   ],
+   "tools_required_tags": [
+    [
+     "saw"
+    ],
+    [
+     "chisel"
+    ]
+   ],
+   "tools_weights": [
+    2,
+    2
+   ],
+   "size": [
+    2,
+    2
+   ]
+  },
+  {
+   "id": "winnower",
+   "name": "Winnower",
+   "type_tags": [
+    "winnower"
+   ],
+   "primary_applied_skill": "carpentry",
+   "secondary_applied_skills": [
+    "threshing"
+   ],
+   "transferable_skills": [
+    "engineering",
+    "handcrafts",
+    "science"
+   ],
+   "requires_workshop": true,
+   "production_time": 900,
+   "quantity": 1,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 1,
+   "difficulty_rating": 12,
+   "value_added_shares": 4,
+   "input_goods_tags_required": [
+    [
+     "plank"
+    ],
+    [
+     "plank"
+    ],
+    [
+     "bamboo"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [
+     "wood"
+    ],
+    [
+     "wood"
+    ],
+    []
+   ],
+   "tools_required_tags": [
+    [
+     "saw"
+    ],
+    [
+     "chisel"
+    ]
+   ],
+   "tools_weights": [
+    2,
+    2
+   ],
+   "size": [
+    2,
+    2
+   ]
+  },
+  {
+   "id": "millstones",
+   "name": "Millstones",
+   "type_tags": [
+    "miller",
+    "millstones"
+   ],
+   "primary_applied_skill": "stone_carving",
+   "secondary_applied_skills": [
+    "milling"
+   ],
+   "transferable_skills": [
+    "engineering",
+    "athletics",
+    "mathematics"
+   ],
+   "requires_workshop": true,
+   "production_time": 1200,
+   "quantity": 1,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 0,
+   "difficulty_rating": 12,
+   "value_added_shares": 5,
+   "input_goods_tags_required": [
+    [
+     "hard stone"
+    ],
+    [
+     "hard stone"
+    ],
+    [
+     "log"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [
+     "stone"
+    ],
+    [
+     "stone"
+    ],
+    [
+     "wood"
+    ]
+   ],
+   "tools_required_tags": [
+    [
+     "hammer"
+    ],
+    [
+     "chisel"
+    ]
+   ],
+   "tools_weights": [
+    3,
+    3
+   ],
+   "size": [
+    2,
+    2
+   ]
+  },
+  {
+   "id": "roll_crusher",
+   "name": "Roll Crusher",
+   "type_tags": [
+    "roll crusher"
+   ],
+   "primary_applied_skill": "stone_carving",
+   "secondary_applied_skills": [
+    "confectionery"
+   ],
+   "transferable_skills": [
+    "engineering",
+    "athletics",
+    "mathematics"
+   ],
+   "requires_workshop": true,
+   "production_time": 1200,
+   "quantity": 1,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 0,
+   "difficulty_rating": 12,
+   "value_added_shares": 5,
+   "input_goods_tags_required": [
+    [
+     "hard stone"
+    ],
+    [
+     "hard stone"
+    ],
+    [
+     "log"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [
+     "stone"
+    ],
+    [
+     "stone"
+    ],
+    [
+     "wood"
+    ]
+   ],
+   "tools_required_tags": [
+    [
+     "hammer"
+    ],
+    [
+     "chisel"
+    ]
+   ],
+   "tools_weights": [
+    3,
+    3
+   ],
+   "size": [
+    2,
+    2
+   ]
+  },
+  {
+   "id": "palace_tile_mold",
+   "name": "Palace Tile Mold",
+   "type_tags": [
+    "palace tile",
+    "mold"
+   ],
+   "primary_applied_skill": "carpentry",
+   "secondary_applied_skills": [
+    "firing"
+   ],
+   "transferable_skills": [
+    "visual_art",
+    "handcrafts",
+    "mathematics"
+   ],
+   "requires_workshop": true,
+   "production_time": 600,
+   "quantity": 1,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 1,
+   "difficulty_rating": 14,
+   "value_added_shares": 3,
+   "input_goods_tags_required": [
+    [
+     "plank"
+    ],
+    [
+     "plank"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [
+     "wood"
+    ],
+    [
+     "wood"
+    ]
+   ],
+   "tools_required_tags": [
+    [
+     "saw"
+    ],
+    [
+     "chisel"
+    ]
+   ],
+   "tools_weights": [
+    2,
+    2
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "palace_brick_mold",
+   "name": "Palace Brick Mold",
+   "type_tags": [
+    "palace brick",
+    "mold"
+   ],
+   "primary_applied_skill": "carpentry",
+   "secondary_applied_skills": [
+    "firing"
+   ],
+   "transferable_skills": [
+    "visual_art",
+    "handcrafts",
+    "mathematics"
+   ],
+   "requires_workshop": true,
+   "production_time": 600,
+   "quantity": 1,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 1,
+   "difficulty_rating": 14,
+   "value_added_shares": 3,
+   "input_goods_tags_required": [
+    [
+     "plank"
+    ],
+    [
+     "plank"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [
+     "wood"
+    ],
+    [
+     "wood"
+    ]
+   ],
+   "tools_required_tags": [
+    [
+     "saw"
+    ],
+    [
+     "chisel"
+    ]
+   ],
+   "tools_weights": [
+    2,
+    2
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "potters_wheel",
+   "name": "Potter's Wheel",
+   "type_tags": [
+    "potter's wheel"
+   ],
+   "primary_applied_skill": "carpentry",
+   "secondary_applied_skills": [
+    "pottery"
+   ],
+   "transferable_skills": [
+    "engineering",
+    "handcrafts",
+    "visual_art"
+   ],
+   "requires_workshop": true,
+   "production_time": 900,
+   "quantity": 1,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 1,
+   "difficulty_rating": 12,
+   "value_added_shares": 4,
+   "input_goods_tags_required": [
+    [
+     "log"
+    ],
+    [
+     "stone"
+    ],
+    [
+     "rope"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [
+     "wood"
+    ],
+    [
+     "stone"
+    ],
+    []
+   ],
+   "tools_required_tags": [
+    [
+     "saw"
+    ],
+    [
+     "chisel"
+    ]
+   ],
+   "tools_weights": [
+    2,
+    2
+   ],
+   "size": [
+    2,
+    2
+   ]
+  },
+  {
+   "id": "strainer",
+   "name": "Bamboo Strainer",
+   "type_tags": [
+    "strainer"
+   ],
+   "primary_applied_skill": "weaving",
+   "secondary_applied_skills": [],
+   "transferable_skills": [
+    "handcrafts",
+    "outdoorsmonstership",
+    "science"
+   ],
+   "requires_workshop": false,
+   "production_time": 240,
+   "quantity": 1,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 1,
+   "difficulty_rating": 7,
+   "value_added_shares": 2,
+   "input_goods_tags_required": [
+    [
+     "bamboo"
+    ],
+    [
+     "thread"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [
+     "bamboo"
+    ],
+    []
+   ],
+   "tools_required_tags": [],
+   "tools_weights": [],
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "brush",
+   "name": "Brush",
+   "type_tags": [
+    "brush"
+   ],
+   "primary_applied_skill": "painting",
+   "secondary_applied_skills": [],
+   "transferable_skills": [
+    "visual_art",
+    "handcrafts",
+    "writing"
+   ],
+   "requires_workshop": false,
+   "production_time": 180,
+   "quantity": 2,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 1,
+   "difficulty_rating": 8,
+   "value_added_shares": 2,
+   "input_goods_tags_required": [
+    [
+     "bamboo"
+    ],
+    [
+     "fiber"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [
+     "bamboo"
+    ],
+    []
+   ],
+   "tools_required_tags": [
+    [
+     "knife"
+    ]
+   ],
+   "tools_weights": [
+    2
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "brazier",
+   "name": "Brazier",
+   "type_tags": [
+    "brazier"
+   ],
+   "primary_applied_skill": "casting",
+   "secondary_applied_skills": [
+    "sericulture"
+   ],
+   "transferable_skills": [
+    "engineering",
+    "science",
+    "handcrafts"
+   ],
+   "requires_workshop": true,
+   "production_time": 480,
+   "quantity": 1,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 0,
+   "difficulty_rating": 10,
+   "value_added_shares": 3,
+   "input_goods_tags_required": [
+    [
+     "metal",
+     "ingot"
+    ],
+    [
+     "clay"
+    ],
+    [
+     "heat"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [
+     "metal"
+    ],
+    [],
+    []
+   ],
+   "tools_required_tags": [],
+   "tools_weights": [],
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "paper",
+   "name": "Paper",
+   "type_tags": [
+    "paper",
+    "writing material"
+   ],
+   "primary_applied_skill": "chemistry",
+   "secondary_applied_skills": [
+    "painting"
+   ],
+   "transferable_skills": [
+    "writing",
+    "science",
+    "handcrafts"
+   ],
+   "requires_workshop": true,
+   "production_time": 600,
+   "quantity": 2,
+   "has_quality": true,
+   "is_fixed_quantity": false,
+   "relevant_ability_score": 4,
+   "difficulty_rating": 11,
+   "value_added_shares": 4,
+   "input_goods_tags_required": [
+    [
+     "bamboo"
+    ],
+    [
+     "lime"
+    ],
+    [
+     "fuel"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [
+     "bamboo"
+    ],
+    [],
+    []
+   ],
+   "tools_required_tags": [
+    [
+     "tub"
+    ],
+    [
+     "strainer"
+    ]
+   ],
+   "tools_weights": [
+    2,
+    2
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "statue_schematics",
+   "name": "Statue Schematics",
+   "type_tags": [
+    "statue schematics"
+   ],
+   "primary_applied_skill": "painting",
+   "secondary_applied_skills": [
+    "casting"
+   ],
+   "transferable_skills": [
+    "mathematics",
+    "visual_art",
+    "writing"
+   ],
+   "requires_workshop": true,
+   "production_time": 900,
+   "quantity": 1,
+   "has_quality": true,
+   "is_fixed_quantity": true,
+   "relevant_ability_score": 3,
+   "difficulty_rating": 15,
+   "value_added_shares": 8,
+   "input_goods_tags_required": [
+    [
+     "writing material"
+    ],
+    [
+     "writing material"
+    ],
+    [
+     "black",
+     "dye"
+    ]
+   ],
+   "input_goods_tags_carryover": [
+    [],
+    [],
+    []
+   ],
+   "tools_required_tags": [
+    [
+     "brush"
+    ]
+   ],
+   "tools_weights": [
+    3
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "sappanwood_log",
+   "name": "Sappanwood Log",
+   "type_tags": [
+    "log",
+    "wood",
+    "hardwood",
+    "sappanwood",
+    "fuel"
+   ],
+   "variety": {
+    "name": "sappanwood",
+    "of": [
+     "wood"
+    ]
+   },
+   "primary_applied_skill": "gathering",
+   "secondary_applied_skills": [],
+   "transferable_skills": [
+    "outdoorsmonstership",
+    "athletics",
+    "science"
+   ],
+   "requires_workshop": false,
+   "production_time": 300,
+   "quantity": 1,
+   "has_quality": false,
+   "is_fixed_quantity": false,
+   "relevant_ability_score": 0,
+   "difficulty_rating": 6,
+   "value_added_shares": 2,
+   "input_goods_tags_required": [],
+   "input_goods_tags_carryover": [],
+   "tools_required_tags": [],
+   "tools_weights": [],
+   "raw_material_base_value": 12,
+   "raw_material_rarity": 3,
+   "raw_material_density": 105,
+   "storage_volume": 1,
+   "size": [
+    2,
+    1
+   ]
+  },
+  {
+   "id": "berberine_sticks",
+   "name": "Berberine Sticks",
+   "type_tags": [
+    "sticks",
+    "wood",
+    "berberine",
+    "fuel"
+   ],
+   "variety": {
+    "name": "berberine",
+    "of": [
+     "wood"
+    ]
+   },
+   "primary_applied_skill": "gathering",
+   "secondary_applied_skills": [],
+   "transferable_skills": [
+    "outdoorsmonstership",
+    "athletics",
+    "science"
+   ],
+   "requires_workshop": false,
+   "production_time": 180,
+   "quantity": 2,
+   "has_quality": false,
+   "is_fixed_quantity": false,
+   "relevant_ability_score": 0,
+   "difficulty_rating": 6,
+   "value_added_shares": 2,
+   "input_goods_tags_required": [],
+   "input_goods_tags_carryover": [],
+   "tools_required_tags": [],
+   "tools_weights": [],
+   "raw_material_base_value": 9,
+   "raw_material_rarity": 3,
+   "raw_material_density": 70,
+   "storage_volume": 0.5,
+   "size": [
+    2,
+    1
+   ]
+  },
+  {
+   "id": "smoke_tree_sticks",
+   "name": "Smoke Tree Sticks",
+   "type_tags": [
+    "sticks",
+    "wood",
+    "smoke tree",
+    "fuel"
+   ],
+   "variety": {
+    "name": "smoke tree",
+    "of": [
+     "wood"
+    ]
+   },
+   "primary_applied_skill": "gathering",
+   "secondary_applied_skills": [],
+   "transferable_skills": [
+    "outdoorsmonstership",
+    "athletics",
+    "science"
+   ],
+   "requires_workshop": false,
+   "production_time": 180,
+   "quantity": 2,
+   "has_quality": false,
+   "is_fixed_quantity": false,
+   "relevant_ability_score": 0,
+   "difficulty_rating": 6,
+   "value_added_shares": 2,
+   "input_goods_tags_required": [],
+   "input_goods_tags_carryover": [],
+   "tools_required_tags": [],
+   "tools_weights": [],
+   "raw_material_base_value": 8,
+   "raw_material_rarity": 3,
+   "raw_material_density": 65,
+   "storage_volume": 0.5,
+   "size": [
+    2,
+    1
+   ]
+  },
+  {
+   "id": "bayberry_sticks",
+   "name": "Bayberry Sticks",
+   "type_tags": [
+    "sticks",
+    "wood",
+    "bayberry",
+    "fuel"
+   ],
+   "variety": {
+    "name": "bayberry",
+    "of": [
+     "wood"
+    ]
+   },
+   "primary_applied_skill": "gathering",
+   "secondary_applied_skills": [],
+   "transferable_skills": [
+    "outdoorsmonstership",
+    "athletics",
+    "science"
+   ],
+   "requires_workshop": false,
+   "production_time": 180,
+   "quantity": 2,
+   "has_quality": false,
+   "is_fixed_quantity": false,
+   "relevant_ability_score": 0,
+   "difficulty_rating": 6,
+   "value_added_shares": 2,
+   "input_goods_tags_required": [],
+   "input_goods_tags_carryover": [],
+   "tools_required_tags": [],
+   "tools_weights": [],
+   "raw_material_base_value": 7,
+   "raw_material_rarity": 3,
+   "raw_material_density": 70,
+   "storage_volume": 0.5,
+   "size": [
+    2,
+    1
+   ]
+  },
+  {
+   "id": "mulberry_leaves",
+   "name": "Mulberry Leaves",
+   "type_tags": [
+    "mulberry",
+    "leaves"
+   ],
+   "primary_applied_skill": "gathering",
+   "secondary_applied_skills": [
+    "sericulture"
+   ],
+   "transferable_skills": [
+    "outdoorsmonstership",
+    "science",
+    "handcrafts"
+   ],
+   "requires_workshop": false,
+   "production_time": 180,
+   "quantity": 2,
+   "has_quality": false,
+   "is_fixed_quantity": false,
+   "relevant_ability_score": 1,
+   "difficulty_rating": 5,
+   "value_added_shares": 2,
+   "input_goods_tags_required": [],
+   "input_goods_tags_carryover": [],
+   "tools_required_tags": [],
+   "tools_weights": [],
+   "raw_material_base_value": 4,
+   "raw_material_rarity": 5,
+   "raw_material_density": 10,
+   "storage_volume": 0.5,
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "palm_leaves",
+   "name": "Palm Leaves",
+   "type_tags": [
+    "palm",
+    "leaves"
+   ],
+   "primary_applied_skill": "gathering",
+   "secondary_applied_skills": [],
+   "transferable_skills": [
+    "outdoorsmonstership",
+    "athletics",
+    "handcrafts"
+   ],
+   "requires_workshop": false,
+   "production_time": 180,
+   "quantity": 2,
+   "has_quality": false,
+   "is_fixed_quantity": false,
+   "relevant_ability_score": 1,
+   "difficulty_rating": 4,
+   "value_added_shares": 1,
+   "input_goods_tags_required": [],
+   "input_goods_tags_carryover": [],
+   "tools_required_tags": [],
+   "tools_weights": [],
+   "raw_material_base_value": 3,
+   "raw_material_rarity": 5,
+   "raw_material_density": 15,
+   "storage_volume": 0.5,
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "rushes",
+   "name": "Rushes",
+   "type_tags": [
+    "rushes"
+   ],
+   "primary_applied_skill": "gathering",
+   "secondary_applied_skills": [],
+   "transferable_skills": [
+    "outdoorsmonstership",
+    "athletics",
+    "handcrafts"
+   ],
+   "requires_workshop": false,
+   "production_time": 150,
+   "quantity": 2,
+   "has_quality": false,
+   "is_fixed_quantity": false,
+   "relevant_ability_score": 1,
+   "difficulty_rating": 3,
+   "value_added_shares": 1,
+   "input_goods_tags_required": [],
+   "input_goods_tags_carryover": [],
+   "tools_required_tags": [],
+   "tools_weights": [],
+   "raw_material_base_value": 2,
+   "raw_material_rarity": 5,
+   "raw_material_density": 12,
+   "storage_volume": 0.5,
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "soybeans",
+   "name": "Soybeans",
+   "type_tags": [
+    "soybeans",
+    "beans"
+   ],
+   "primary_applied_skill": "harvesting",
+   "secondary_applied_skills": [
+    "threshing"
+   ],
+   "transferable_skills": [
+    "outdoorsmonstership",
+    "science",
+    "athletics"
+   ],
+   "requires_workshop": false,
+   "production_time": 420,
+   "quantity": 2,
+   "has_quality": false,
+   "is_fixed_quantity": false,
+   "relevant_ability_score": 2,
+   "difficulty_rating": 5,
+   "value_added_shares": 2,
+   "input_goods_tags_required": [],
+   "input_goods_tags_carryover": [],
+   "tools_required_tags": [
+    [
+     "sickle"
+    ]
+   ],
+   "tools_weights": [
+    1
+   ],
+   "raw_material_base_value": 5,
+   "raw_material_rarity": 4,
+   "raw_material_density": 70,
+   "storage_volume": 0.5,
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "pyrolusite",
+   "name": "Pyrolusite",
+   "type_tags": [
+    "pyrolusite",
+    "ore"
+   ],
+   "primary_applied_skill": "prospecting",
+   "secondary_applied_skills": [],
+   "transferable_skills": [
+    "science",
+    "outdoorsmonstership",
+    "athletics"
+   ],
+   "requires_workshop": false,
+   "production_time": 900,
+   "quantity": 2,
+   "has_quality": false,
+   "is_fixed_quantity": false,
+   "relevant_ability_score": 0,
+   "difficulty_rating": 8,
+   "value_added_shares": 2,
+   "input_goods_tags_required": [],
+   "input_goods_tags_carryover": [],
+   "tools_required_tags": [
+    [
+     "pick"
+    ]
+   ],
+   "tools_weights": [
+    1
+   ],
+   "raw_material_base_value": 9,
+   "raw_material_rarity": 2,
+   "raw_material_density": 160,
+   "storage_volume": 0.5,
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "ochre",
+   "name": "Ochre",
+   "type_tags": [
+    "ochre"
+   ],
+   "primary_applied_skill": "prospecting",
+   "secondary_applied_skills": [],
+   "transferable_skills": [
+    "science",
+    "outdoorsmonstership",
+    "visual_art"
+   ],
+   "requires_workshop": false,
+   "production_time": 600,
+   "quantity": 2,
+   "has_quality": false,
+   "is_fixed_quantity": false,
+   "relevant_ability_score": 0,
+   "difficulty_rating": 6,
+   "value_added_shares": 2,
+   "input_goods_tags_required": [],
+   "input_goods_tags_carryover": [],
+   "tools_required_tags": [
+    [
+     "shovel"
+    ]
+   ],
+   "tools_weights": [
+    1
+   ],
+   "raw_material_base_value": 6,
+   "raw_material_rarity": 3,
+   "raw_material_density": 90,
+   "storage_volume": 0.5,
+   "size": [
+    1,
+    1
+   ]
+  },
+  {
+   "id": "sand",
+   "name": "Sand",
+   "type_tags": [
+    "sand"
+   ],
+   "primary_applied_skill": "prospecting",
+   "secondary_applied_skills": [],
+   "transferable_skills": [
+    "outdoorsmonstership",
+    "athletics",
+    "science"
+   ],
+   "requires_workshop": false,
+   "production_time": 240,
+   "quantity": 2,
+   "has_quality": false,
+   "is_fixed_quantity": false,
+   "relevant_ability_score": 0,
+   "difficulty_rating": 3,
+   "value_added_shares": 1,
+   "input_goods_tags_required": [],
+   "input_goods_tags_carryover": [],
+   "tools_required_tags": [],
+   "tools_weights": [],
+   "raw_material_base_value": 1,
+   "raw_material_rarity": 5,
+   "raw_material_density": 160,
+   "storage_volume": 0.5,
+   "size": [
+    1,
+    1
+   ]
+  }
+ ]
 }

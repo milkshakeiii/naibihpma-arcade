@@ -11,6 +11,9 @@ fn main() {
     let verbose = args.iter().any(|a| a == "-v");
     let scripted = args.iter().any(|a| a == "--plan");
     let mut w = World::new(seed);
+    if args.iter().any(|a| a == "--sandbox") {
+        sandbox(&mut w);
+    }
     let mut b = Board::default();
     let mut bot = marshworks::bot::Bot::new();
     let ticks = mins * 60 * TPS;
@@ -26,12 +29,31 @@ fn main() {
             let built = w.sites.iter().filter(|s| s.built && !s.dead).count();
             let plans = w.sites.iter().filter(|s| !s.built && !s.dead).count();
             let known = w.known.iter().filter(|k| **k).count();
+            let meals: i32 = w.sites.iter().filter(|s| !s.dead && SITES[s.def].accepts == "food").flat_map(|s| s.store.iter()).map(|i| GOODS[i.g as usize].food as i32).sum();
             println!(
-                "{:>3}:{:02} day {:>2} {:?} renown {:>5} folk {:>2} jobs {:>3} (open {:>3}) made {:>4} pushes {:>5} sold {:>3} ground {:>3} built {:>2} plans {:>2} known {:>3} stolen {} flooded {} left {} works {}",
-                (t + 1) / TPS / 60, (t + 1) / TPS % 60, w.day(), w.season(), w.renown, folk, b.jobs.len(),
+                "{:>3}:{:02} day {:>2} {:?} renown {:>5} meals {:>3} folk {:>2} jobs {:>3} (open {:>3}) made {:>4} pushes {:>5} sold {:>3} ground {:>3} built {:>2} plans {:>2} known {:>3} stolen {} flooded {} left {} works {}",
+                (t + 1) / TPS / 60, (t + 1) / TPS % 60, w.day(), w.season(), w.renown, meals, folk, b.jobs.len(),
                 b.jobs.iter().filter(|j| j.who == 0).count(), w.stats.made, w.stats.pushes, w.stats.sold, ground, built, plans, known,
                 w.stats.stolen, w.stats.flooded, w.stats.left, w.works_done()
             );
+            if args.iter().any(|a| a == "--mix") {
+                let mut h: std::collections::BTreeMap<String, usize> = Default::default();
+                for f in w.folk.iter().filter(|f| !f.gone) {
+                    let k = if f.asleep { "asleep".to_string() } else if f.leaving { "leaving".into() } else {
+                        b.job(f.job).map(|j| match &j.kind {
+                            JobKind::Haul { site, .. } => format!("haul>{}", SITES[w.sites[*site].def].kind as u8),
+                            JobKind::Tool { .. } => "tool".into(),
+                            JobKind::Gather { .. } => "gather".into(),
+                            JobKind::Craft { .. } => "craft".into(),
+                            JobKind::Build { .. } => "build".into(),
+                            JobKind::Guard { .. } => "guard".into(),
+                        }).unwrap_or_else(|| if f.fed < 0 { "idle-hungry".into() } else { "idle".into() })
+                    };
+                    *h.entry(k).or_default() += 1;
+                }
+                let open: std::collections::BTreeMap<String, usize> = b.jobs.iter().filter(|j| j.who == 0).fold(Default::default(), |mut m, j| { *m.entry(format!("{:?}", std::mem::discriminant(&j.kind)).chars().take(0).collect::<String>() + match j.kind { JobKind::Haul{..} => "haul", JobKind::Gather{..} => "gather", JobKind::Craft{..} => "craft", JobKind::Build{..} => "build", JobKind::Tool{..} => "tool", JobKind::Guard{..} => "guard" }).or_default() += 1; m });
+                println!("    mix {:?} open {:?}", h, open);
+            }
             if verbose {
                 for f in w.folk.iter().filter(|f| !f.gone) {
                     let j = b.job(f.job).map(|j| match &j.kind {
@@ -66,7 +88,17 @@ fn main() {
                         }
                     }
                 }
-                let mut dem: Vec<String> = b.demand.iter().take(12).map(|(r, p, _)| format!("{:?}:{}", r, p)).collect();
+                for j in &b.jobs {
+                    if let JobKind::Craft { site } | JobKind::Build { site } = j.kind {
+                        println!("      {} job {} who {} prio {} age {}", if matches!(j.kind, JobKind::Craft{..}) {"craft"} else {"build"}, SITES[w.sites[site].def].id, j.who, j.prio, w.t - j.t);
+                    }
+                }
+                let mut dem: Vec<String> = b.demand.iter().take(12).map(|(r, p, _)| match r {
+                    marshworks::sim::Req::Tags(t) => format!("[{}]:{}", t.iter().map(|x| TAGS[*x as usize]).collect::<Vec<_>>().join("+"), p),
+                    marshworks::sim::Req::Good(g) => format!("{}:{}", GOODS[*g as usize].id, p),
+                    o => format!("{:?}:{}", o, p) }).collect();
+                let blocked: Vec<String> = b.blocked.iter().map(|(r, si)| format!("{}<-{}", r.icon_good().min(GOODS.len() as u16 - 1).to_string().replace(&r.icon_good().to_string(), GOODS.get(r.icon_good() as usize).map(|g| g.id).unwrap_or("?")), SITES[w.sites[*si].def].id)).collect();
+                println!("    blocked {}", blocked.join(" "));
                 dem.dedup();
                 println!("    demand {}", dem.join(" "));
             }
@@ -75,6 +107,19 @@ fn main() {
             println!("{} at {} min", if w.won { "WON" } else { "LOST" }, t / TPS / 60);
             break;
         }
+    }
+    if args.iter().any(|a| a == "--ground") {
+        let mut h: std::collections::BTreeMap<String, usize> = Default::default();
+        for y in 0..marshworks::map::MH { for x in 0..marshworks::map::MW {
+            if let Some(it) = w.item(x, y) {
+                *h.entry(format!("{}@{:?}", GOODS[it.g as usize].id, w.role_at(x, y))).or_default() += 1;
+            }
+        }}
+        let mut v: Vec<_> = h.into_iter().collect();
+        v.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        println!("ground: {:?}", &v[..v.len().min(30)]);
+        let bins: Vec<usize> = w.sites.iter().filter(|s| !s.dead && SITES[s.def].kind == SiteKind::Store).map(|s| s.store.len()).collect();
+        println!("bins {:?}", bins);
     }
     if let Some(k) = args.iter().position(|a| a == "--ascii") {
         let cx: i32 = args[k + 1].parse().unwrap();
@@ -97,4 +142,37 @@ fn main() {
         }
     }
     eprintln!("{:.2}s for {} ticks", t0.elapsed().as_secs_f32(), ticks);
+}
+
+/// Every kind of building, built, round the start; forty folk; full stores. The plinths' wants then
+/// pull the whole tree through the town.
+fn sandbox(w: &mut World) {
+    use marshworks::bot::Bot;
+    w.renown = 100_000;
+    for (d, sd) in SITES.iter().enumerate() {
+        if sd.start || matches!(sd.kind, SiteKind::Road | SiteKind::Bridge | SiteKind::Dike | SiteKind::Hall) {
+            continue;
+        }
+        let n = if matches!(sd.id, "paddy" | "field" | "bin" | "house" | "grove" | "woodlot" | "fibre_field") { 3 } else { 1 };
+        for _ in 0..n {
+            if let Some((x, y)) = Bot::spot(w, d) {
+                w.add_site(d, x, y, true);
+            } else {
+                eprintln!("no room for {}", sd.id);
+            }
+        }
+    }
+    let (sx, sy) = w.land.start;
+    for k in 0..40 {
+        let kind = KINDS[k % KINDS.len()];
+        let f = w.make_folk(kind, sx + (k as i32 % 8) - 4, sy - 1);
+        w.folk.push(f);
+    }
+    if let Some(gi) = w.sites.iter().position(|s| SITES[s.def].id == "granary") {
+        for _ in 0..80 {
+            let id = w.new_id();
+            let it = marshworks::econ::plain(id, good("hulled_grain"));
+            w.sites[gi].store.push(it);
+        }
+    }
 }

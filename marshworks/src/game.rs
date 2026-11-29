@@ -1308,6 +1308,11 @@ impl Game {
             }
         }
         self.blit_view(&spr, bx, by);
+        // a good carried on its back
+        if let Some(it) = &f.carry {
+            let ic = self.icon_of(it);
+            self.blit_view(&ic, bx + (spr.w - 10) / 2, by - 6);
+        }
         // tools in hand
         if let Some(t) = f.hands.first() {
             let ic = self.icon_of(t);

@@ -113,6 +113,8 @@ pub struct Board {
     pub reserved: HashSet<u32>,
     /// Unmet wants this pass: (req, priority, the site that wants it).
     pub demand: Vec<(Req, i32, usize)>,
+    /// Demand nothing is already making or bringing: what idle workshops should take up.
+    pub open_demand: Vec<(Req, i32, usize)>,
     pub phase: HashMap<u32, Phase>,
     /// Goods the town could come by now: they exist, grow wild, or a built site can make them
     /// from what it could come by.
@@ -495,10 +497,12 @@ fn needs(w: &World) -> Vec<(Req, i32, Key, usize)> {
             SiteKind::Drop => match d.accepts {
                 "food" => {
                     let meals: i32 = s.store.iter().map(|i| i.def().food as i32).sum();
-                    let want = (folk * 4).max(6);
+                    // in autumn the granary fills for the winter
+                    let per = if w.season() == Season::Autumn { 12 } else { 4 };
+                    let want = (folk * per).max(6);
                     if meals < want {
                         let urgent = if meals < folk { 60 } else { 25 };
-                        let n = ((want - meals) / 2).clamp(1, 4) as u8;
+                        let n = ((want - meals) / 3).clamp(1, 3 + folk / 6) as u8;
                         for k in 0..n {
                             v.push((Req::Food, urgent, Key::Food(si, k), si));
                         }
@@ -577,10 +581,13 @@ pub fn plan(w: &mut World, b: &mut Board) {
     }
     unstick_hoppers(w, b);
     choose_recipes(w, b);
+    take_in_from_pads(w, b);
 
     let mut avail = available(w, b);
     let mut demand: Vec<(Req, i32, usize)> = Vec::new();
-    for (req, prio, key, si) in needs(w) {
+    let mut all_needs = needs(w);
+    all_needs.sort_by_key(|n| -n.1);
+    for (req, prio, key, si) in all_needs {
         if b.has(key) {
             continue;
         }
@@ -618,6 +625,9 @@ pub fn plan(w: &mut World, b: &mut Board) {
                 };
                 let _ = a.g;
                 b.add(w, kind, prio, key, skill("hauling"));
+            }
+            None if matches!(key, Key::Sell(..)) => {
+                // the market sells what's spare; it doesn't set anyone making things for it
             }
             None => {
                 demand.push((req, prio, si));
@@ -701,29 +711,37 @@ pub fn plan(w: &mut World, b: &mut Board) {
                     }
                 }
                 Err(tool_req) => {
-                    // the gatherers need a tool nobody has: that's demand too
+                    // the gatherers need a tool nobody has: that's demand too, and it's what the
+                    // site is really waiting for
                     b.demand.push((tool_req, prio + 1, si));
+                    let tg = tool_req.icon_good();
+                    w.sites[si].waiting = tg;
+                    if !b.makeable.get(tg as usize).copied().unwrap_or(true) {
+                        b.blocked.push((tool_req, si));
+                    }
                 }
             }
         }
     }
+    w.lacking = b.blocked.iter().map(|(r, _)| r.icon_good()).filter(|g| *g != NO_GOOD).collect();
+    b.open_demand = (0..demand.len()).filter(|k| !covered[*k]).map(|k| demand[k]).collect();
     // fields left to choose switch to a demanded crop when theirs isn't wanted
     for si in 0..w.sites.len() {
         let s = &w.sites[si];
         if s.dead || !s.built || s.d().kind != SiteKind::Field || s.crop_pin {
             continue;
         }
+        let best_for = |g: u16| b.demand.iter().filter(|(r, _, _)| r.could(g)).map(|(_, p, _)| *p).max().unwrap_or(-1);
         let cur = s.crop;
-        let cur_wanted = b.demand.iter().any(|(r, _, _)| r.could(cur));
-        if cur_wanted {
-            continue;
-        }
-        if let Some(&g) = s.d().recipes.iter().find(|g| b.demand.iter().any(|(r, _, _)| r.could(**g))) {
-            if s.plants.iter().all(|p| p.worker == 0 && p.pending == 0) {
+        let cur_p = best_for(cur);
+        let pick = s.d().recipes.iter().copied().max_by_key(|g| best_for(*g));
+        if let Some(g) = pick {
+            let p = best_for(g);
+            if p > cur_p && p >= 0 && s.plants.iter().all(|pl| pl.worker == 0 && pl.pending == 0) {
                 let s = &mut w.sites[si];
                 s.crop = g;
-                for p in s.plants.iter_mut() {
-                    p.growth = 0;
+                for pl in s.plants.iter_mut() {
+                    pl.growth = 0;
                 }
             }
         }
@@ -763,7 +781,7 @@ pub fn plan(w: &mut World, b: &mut Board) {
             !s.dead && s.built && s.d().kind == SiteKind::Store && s.store.len() < s.d().slots as usize
         })
         .collect();
-    if !bins.is_empty() {
+    {
         let mut stores = b.jobs.iter().filter(|j| matches!(j.key, Key::Store(_))).count();
         let mut room: HashMap<usize, i32> = bins.iter().map(|si| (*si, w.sites[*si].d().slots as i32 - w.sites[*si].store.len() as i32)).collect();
         for j in &b.jobs {
@@ -777,8 +795,10 @@ pub fn plan(w: &mut World, b: &mut Board) {
             .filter(|a| matches!(a.src, Src::Ground(..)))
             .filter_map(|a| {
                 let r = w.role_at(a.x, a.y);
+                let behind = w.site_of(a.x, a.y).map_or(false, |si| !w.sites[si].pending.is_empty());
                 let pri = match r {
                     Role::In => 8,
+                    Role::Out if behind => 10,
                     Role::Out => 4,
                     _ => {
                         // loose goods: only once they've lain a while (age by id is a fair proxy)
@@ -793,17 +813,53 @@ pub fn plan(w: &mut World, b: &mut Board) {
             })
             .collect();
         cands.sort_by_key(|(p, _)| -p);
+        let market = (0..w.sites.len()).find(|si| { let s = &w.sites[*si]; !s.dead && s.built && s.d().accepts == "any" });
+        let idle_folk = w.folk.iter().filter(|f| !f.gone && !f.asleep && f.job == 0).count();
         for (pri, a) in cands {
-            if stores >= 6 + w.folk.len() / 3 {
-                break;
+            if stores >= 2 + w.folk.iter().filter(|f| !f.gone).count() / 8 + idle_folk / 2 && pri < 10 {
+                continue;
             }
-            let Some(&bin) = bins.iter().filter(|si| room.get(si).copied().unwrap_or(0) > 0).min_by_key(|si| dist((a.x, a.y), site_pad(w, **si))) else { break };
+            // loose goods on open ground are tidied away only by folk with nothing better to do
+            if pri < 4 && pri != 9 && idle_folk < 3 {
+                continue;
+            }
+            let bin = bins.iter().filter(|si| room.get(si).copied().unwrap_or(0) > 0).min_by_key(|si| dist((a.x, a.y), site_pad(w, **si))).copied();
+            // with the bins full, mats are cleared to the market; never tools or food
+            let sellable = !is_tool(a.g) && GOODS[a.g as usize].food == 0;
+            let Some(bin) = bin.or_else(|| if pri >= 4 && sellable { market } else { None }) else { continue };
+            if !room.contains_key(&bin) {
+                room.insert(bin, 1000);
+            }
             if b.has(Key::Store(a.id)) {
                 continue;
             }
             *room.get_mut(&bin).unwrap() -= 1;
             b.add(w, JobKind::Haul { item: a.id, from: a.src, site: bin }, pri, Key::Store(a.id), skill("hauling"));
             stores += 1;
+        }
+    }
+}
+
+/// A good lying on a pad its site now wants is taken in (it may have arrived before it was wanted).
+fn take_in_from_pads(w: &mut World, b: &Board) {
+    for si in 0..w.sites.len() {
+        if w.sites[si].dead {
+            continue;
+        }
+        let d = w.sites[si].d();
+        let tl = site_tiles(d, w.sites[si].x, w.sites[si].y);
+        let mut pads = tl.ins.clone();
+        if d.w == 1 && d.h == 1 {
+            pads.push((w.sites[si].x, w.sites[si].y));
+        }
+        for (x, y) in pads {
+            let ok = w.item(x, y).map_or(false, |it| !b.reserved.contains(&it.id) && w.wants(si, it));
+            if ok {
+                let it = w.ground[idx(x, y)].take().unwrap();
+                if let Err(it) = w.absorb(si, it) {
+                    w.ground[idx(x, y)] = Some(it);
+                }
+            }
         }
     }
 }
@@ -827,6 +883,24 @@ fn unstick_hoppers(w: &mut World, b: &Board) {
         w.sites[si].waiting = GOODS[g as usize].ins.iter().find(|r| !(0..GOODS.len()).any(|x| b.makeable[x] && econ::could_match(x as u16, r))).map(|r| Req::Tags(r).icon_good()).unwrap_or(NO_GOOD);
         w.sites[si].current = None;
     }
+}
+
+pub fn is_tool(g: u16) -> bool {
+    GOODS.iter().any(|d| d.tools.iter().any(|r| econ::def_matches(g, r)))
+}
+
+/// Could anything other than site `si` supply a good matching `req`: one lying about or in a bin,
+/// a wild spot or field growing it, or another built workshop able to make it?
+fn others_can(w: &World, b: &Board, si: usize, req: &[u16]) -> bool {
+    if w.ground.iter().flatten().any(|it| it.matches(req)) || w.sites.iter().any(|s| !s.dead && s.store.iter().chain(s.pending.iter()).any(|it| it.matches(req))) {
+        return true;
+    }
+    if w.land.wilds.iter().any(|wl| wl.x >= 0 && econ::def_matches(wl.g, req)) {
+        return true;
+    }
+    w.sites.iter().enumerate().any(|(k, s)| {
+        k != si && !s.dead && s.built && s.d().recipes.iter().any(|g| econ::could_match(*g, req) && (s.d().kind == SiteKind::Field || feasible(b, s.d(), *g)))
+    })
 }
 
 /// Does a workshop have all it needs to start `g`?
@@ -854,21 +928,29 @@ fn choose_recipes(w: &mut World, b: &Board) {
             *counts.entry(it.g).or_insert(0) += 1;
         }
     }
-    let mut claimed: Vec<bool> = vec![false; b.demand.len()];
-    // workshops already on a demanded recipe claim their demand first
-    for s in w.sites.iter() {
-        if let Some(g) = s.current {
-            if let Some(k) = (0..b.demand.len()).find(|k| !claimed[*k] && b.demand[*k].0.could(g)) {
-                claimed[k] = true;
-            }
-        }
-    }
+    let have: Vec<u16> = counts.keys().copied().collect();
+    let mut claimed: Vec<bool> = vec![false; b.open_demand.len()];
     for si in 0..w.sites.len() {
         let s = &w.sites[si];
         if s.dead || !s.built || s.d().kind != SiteKind::Work || s.job.is_some() {
             continue;
         }
-        let busy = s.hopper.iter().any(|h| h.is_some());
+        let mut busy = s.hopper.iter().any(|h| h.is_some());
+        // a half-loaded recipe nobody wants any more is handed back, so the workshop can turn to
+        // what is wanted
+        if busy && s.pin.is_none() {
+            let cur = s.current.unwrap_or(NO_GOOD);
+            let wanted = cur != NO_GOOD && b.demand.iter().any(|(r, _, _)| r.could(cur));
+            let other = s.d().recipes.iter().any(|g| *g != cur && feasible(b, s.d(), *g) && b.demand.iter().any(|(r, _, wsi)| *wsi != si && r.could(*g)));
+            if !wanted && other {
+                let back: Vec<Item> = w.sites[si].hopper.iter_mut().filter_map(|h| h.take()).collect();
+                for it in back {
+                    w.sites[si].pending.push_back(it);
+                }
+                busy = false;
+            }
+        }
+        let s = &w.sites[si];
         if let Some(p) = s.pin {
             if !busy {
                 let unwanted = counts.get(&p).copied().unwrap_or(0) >= KEEP && !b.demand.iter().any(|(r, _, _)| r.could(p));
@@ -880,6 +962,44 @@ fn choose_recipes(w: &mut World, b: &Board) {
             continue;
         }
         let cur = s.current;
+        // a recipe whose inputs haven't come for a long while is given up for a time
+        if let Some(g) = cur {
+            let gd = &GOODS[g as usize];
+            let missing_only_here = gd.ins.iter().enumerate().any(|(k, r)| {
+                s.hopper.get(k).map_or(true, |h| h.is_none()) && !others_can(w, b, si, r)
+            });
+            if missing_only_here {
+                // make the missing input here first: switch to it, handing back what's loaded
+                let need = gd.ins.iter().enumerate().find(|(k, r)| s.hopper.get(*k).map_or(true, |h| h.is_none()) && !others_can(w, b, si, r)).map(|(_, r)| *r);
+                let alt = need.and_then(|r| s.d().recipes.iter().copied().find(|g2| *g2 != g && econ::could_match(*g2, r) && feasible(b, s.d(), *g2)));
+                let back: Vec<Item> = w.sites[si].hopper.iter_mut().filter_map(|h| h.take()).collect();
+                let s = &mut w.sites[si];
+                for it in back {
+                    s.pending.push_back(it);
+                }
+                match alt {
+                    Some(g2) => {
+                        s.current = Some(g2);
+                        s.hopper = vec![None; GOODS[g2 as usize].ins.len()];
+                    }
+                    None => {
+                        s.skip = g;
+                        s.skip_until = w.t + 2700;
+                        s.current = None;
+                    }
+                }
+                s.idle = 0;
+                continue;
+            }
+            if s.idle > 6000 && w.t > s.skip_until {
+                let s = &mut w.sites[si];
+                s.skip = g;
+                s.skip_until = w.t + 2700;
+                s.current = None;
+                s.idle = 0;
+                continue;
+            }
+        }
         let still = cur.map_or(false, |g| b.demand.iter().any(|(r, _, _)| r.could(g)));
         if still {
             continue;
@@ -887,15 +1007,17 @@ fn choose_recipes(w: &mut World, b: &Board) {
         // the most wanted recipe this workshop can make, that isn't its own input
         let mut best: Option<(i32, u16, usize)> = None;
         for &g in s.d().recipes {
-            if !feasible(b, s.d(), g) {
+            if !feasible(b, s.d(), g) || (g == s.skip && w.t < s.skip_until) {
                 continue;
             }
-            for (k, (r, prio, wsi)) in b.demand.iter().enumerate() {
+            // inputs already lying about make a recipe readier
+            let ready = GOODS[g as usize].ins.iter().filter(|r| have.iter().any(|h| econ::could_match(*h, r))).count() as i32;
+            for (k, (r, prio, wsi)) in b.open_demand.iter().enumerate() {
                 if claimed[k] || *wsi == si || !r.could(g) {
                     continue;
                 }
                 // prefer simpler recipes when tied, so the bootstrap finds its feet
-                let score = prio * 10 - GOODS[g as usize].ins.len() as i32;
+                let score = prio * 10 - GOODS[g as usize].ins.len() as i32 * 2 + ready * 3;
                 if best.map_or(true, |(bs, _, _)| score > bs) {
                     best = Some((score, g, k));
                 }
@@ -954,9 +1076,10 @@ fn find_gather(w: &World, b: &Board, req: Req, near: (i32, i32)) -> Option<Resul
         }
     }
     let (_, mut kind, g) = best?;
-    // tools in hand
+    // tools in hand (a planted field keeps its own in its shed)
     let gd = &GOODS[g as usize];
-    if !gd.tools.is_empty() {
+    let in_field = matches!(kind, JobKind::Gather { field: Some(_), .. });
+    if !gd.tools.is_empty() && !in_field {
         let avail = available(w, b);
         let mut picked: Vec<(u32, Src)> = vec![];
         for req in gd.tools {
@@ -1141,6 +1264,11 @@ fn folk_tick(w: &mut World, b: &mut Board, i: usize) {
         w.folk[i].anim -= 1;
         return;
     }
+    if w.folk[i].carry.is_some() && w.folk[i].job == 0 {
+        let it = w.folk[i].carry.take().unwrap();
+        let (x, y) = (w.folk[i].x, w.folk[i].y);
+        w.set_down(x, y, it);
+    }
     if w.folk[i].leaving {
         leave_step(w, b, i);
         return;
@@ -1213,6 +1341,15 @@ fn idle_step(w: &mut World, b: &mut Board, i: usize) {
         return;
     }
     w.folk[i].pose = Pose::Stand;
+    // tools it isn't using go down, for the bins and the workshops that want them
+    if w.folk[i].idle_t > 45 && !w.folk[i].hands.is_empty() {
+        let t = w.folk[i].hands.remove(0);
+        let (x, y) = (w.folk[i].x, w.folk[i].y);
+        if !w.set_down(x, y, t.clone()) {
+            w.folk[i].hands.push(t);
+        }
+        return;
+    }
     // stand aside if on a pad or mat or door, so goods can come and go
     let (x, y, fid) = (w.folk[i].x, w.folk[i].y, w.folk[i].id);
     if w.role_at(x, y) != Role::None || w.t % 90 == (fid * 7) % 90 {
@@ -1408,6 +1545,9 @@ fn run_job(w: &mut World, b: &mut Board, i: usize) {
 
 fn haul(w: &mut World, b: &mut Board, i: usize, item: u32, from: Src, site: usize) {
     let id = w.folk[i].job;
+    if b.phase.get(&id).map_or(false, |p| p.stage == 5) {
+        return carry(w, b, i, item, site);
+    }
     let at = match fetch(w, b, i, item, from) {
         None => return fail_job(w, b, i, false),
         Some(None) => {
@@ -1468,16 +1608,14 @@ fn haul(w: &mut World, b: &mut Board, i: usize, item: u32, from: Src, site: usiz
             }
             None => {
                 ph.replans += 1;
-                let r = ph.replans;
-                if r > 4 {
-                    // nobody can move it there from here: it's stuck
-                    let g = w.item(at.0, at.1).map_or(NO_GOOD, |it| it.g);
-                    if let Some(s) = w.sites.get_mut(site) {
-                        s.waiting = g;
-                    }
-                    return fail_job(w, b, i, true);
+                if ph.replans >= 2 {
+                    // no push or pull can move it there: heave it onto a back and carry it, slowly
+                    ph.stage = 5;
+                    ph.path.clear();
+                    ph.item_at = Some(at);
+                    set_bubble(&mut w.folk[i], Bubble::Stuck, 20);
                 }
-                w.folk[i].anim = 8;
+                w.folk[i].anim = 4;
                 return;
             }
         }
@@ -1535,6 +1673,69 @@ fn haul(w: &mut World, b: &mut Board, i: usize, item: u32, from: Src, site: usiz
         Err(false) => {
             let ph = b.phase.get_mut(&id).unwrap();
             ph.moves.clear();
+        }
+    }
+}
+
+/// Carry a good that can't be pushed: walk beside it, heave it up, walk beside the pad, set it on.
+fn carry(w: &mut World, b: &mut Board, i: usize, item: u32, site: usize) {
+    let id = w.folk[i].job;
+    let pad = site_pad(w, site);
+    if w.folk[i].carry.is_none() {
+        let at = b.phase.get(&id).and_then(|p| p.item_at).unwrap_or(pad);
+        let here = w.item(at.0, at.1).map_or(false, |it| it.id == item);
+        if !here {
+            return fail_job(w, b, i, false);
+        }
+        match walk_toward(w, b, i, at, &|x, y| dist((x, y), at) == 1) {
+            None => return fail_job(w, b, i, true),
+            Some(false) => return,
+            Some(true) => {
+                let it = w.ground[idx(at.0, at.1)].take().unwrap();
+                w.folk[i].carry = Some(it);
+                w.folk[i].anim = 10;
+                w.folk[i].pose = Pose::Work;
+                if let Some(p) = b.phase.get_mut(&id) {
+                    p.path.clear();
+                }
+                return;
+            }
+        }
+    }
+    // walking with a load is slow
+    let small = w.sites[site].d().w == 1 && w.sites[site].d().h == 1;
+    match walk_toward(w, b, i, pad, &|x, y| dist((x, y), pad) == 1 && (!small || true)) {
+        None => {
+            let it = w.folk[i].carry.take().unwrap();
+            let (x, y) = (w.folk[i].x, w.folk[i].y);
+            w.set_down(x, y, it);
+            fail_job(w, b, i, true)
+        }
+        Some(false) => {
+            w.folk[i].anim = w.folk[i].anim * 3 + 2;
+            w.folk[i].anim_total = w.folk[i].anim;
+        }
+        Some(true) => {
+            if w.ground[idx(pad.0, pad.1)].is_some() || w.folk_at(pad.0, pad.1) {
+                w.folk[i].anim = 6;
+                if let Some(p) = b.phase.get_mut(&id) {
+                    p.wait += 1;
+                    if p.wait > 60 {
+                        let it = w.folk[i].carry.take().unwrap();
+                        let (x, y) = (w.folk[i].x, w.folk[i].y);
+                        w.set_down(x, y, it);
+                        return fail_job(w, b, i, true);
+                    }
+                }
+                return;
+            }
+            let it = w.folk[i].carry.take().unwrap();
+            match w.absorb(site, it) {
+                Ok(()) => w.folk[i].cheer = 6,
+                Err(it) => w.ground[idx(pad.0, pad.1)] = Some(it),
+            }
+            w.sfx |= sfx::PUSH;
+            finish_job(w, b, i);
         }
     }
 }
@@ -1598,12 +1799,11 @@ fn gather(w: &mut World, b: &mut Board, i: usize, wild: Option<usize>, field: Op
     let id = w.folk[i].job;
     let gd = &GOODS[g as usize];
     // tools first: each tool group needs a hand holding a matching tool
-    let missing: Vec<&'static [u16]> = gd
-        .tools
-        .iter()
-        .copied()
-        .filter(|req| !w.folk[i].hands.iter().any(|h| h.matches(req) && h.dur > 0.0))
-        .collect();
+    let missing: Vec<&'static [u16]> = if field.is_some() {
+        vec![]
+    } else {
+        gd.tools.iter().copied().filter(|req| !w.folk[i].hands.iter().any(|h| h.matches(req) && h.dur > 0.0)).collect()
+    };
     if !missing.is_empty() {
         let next = tools.iter().find(|(tid, src)| {
             item_ref(w, *tid, *src).map_or(true, |it| missing.iter().any(|r| it.matches(r))) && !w.folk[i].hands.iter().any(|h| h.id == *tid)
@@ -1681,7 +1881,9 @@ fn gather(w: &mut World, b: &mut Board, i: usize, wild: Option<usize>, field: Op
     let c = Crafter { skills: &snapshot, ..crafter(&w.folk[i]) };
     let mut tool_uses = vec![];
     for (k, req) in gd.tools.iter().enumerate() {
-        if let Some(h) = w.folk[i].hands.iter().find(|h| h.matches(req)) {
+        if field.is_some() {
+            tool_uses.push(ToolUse { q: econ::LENT_TOOL_QUALITY, w: gd.tool_w.get(k).copied().unwrap_or(1) });
+        } else if let Some(h) = w.folk[i].hands.iter().find(|h| h.matches(req)) {
             tool_uses.push(ToolUse { q: h.q, w: gd.tool_w.get(k).copied().unwrap_or(1) });
         }
     }
@@ -1693,6 +1895,9 @@ fn gather(w: &mut World, b: &mut Board, i: usize, wild: Option<usize>, field: Op
     // tools wear
     let mut broke = vec![];
     for (k, req) in gd.tools.iter().enumerate() {
+        if field.is_some() {
+            break;
+        }
         let wt = gd.tool_w.get(k).copied().unwrap_or(1) as f32;
         if let Some(h) = w.folk[i].hands.iter_mut().find(|h| h.matches(req)) {
             h.dur -= wt;
@@ -2108,7 +2313,9 @@ fn dawn(w: &mut World) {
     // a new year: the Court's tribute
     if day % YEAR_DAYS == 0 && day > 0 {
         let (g, n, got) = w.tribute;
-        if got >= n {
+        if g == NO_GOOD {
+            // the first year is a grace year: no tribute asked
+        } else if got >= n {
             w.rank += 1;
             let bonus = 400 * (w.rank as i64 + 1);
             let (x, y) = w.hall().map(|h| (w.sites[h].x + 2, w.sites[h].y)).unwrap_or((0, 0));
@@ -2118,14 +2325,14 @@ fn dawn(w: &mut World) {
             w.rank -= 1;
             let (x, y) = w.hall().map(|h| (w.sites[h].x + 2, w.sites[h].y)).unwrap_or((0, 0));
             w.news(NewsIcon::Tribute, g, x, y, 0);
-            if w.rank <= -2 {
+            if w.rank <= -3 {
                 w.lost = true;
             }
         }
         let year = day / YEAR_DAYS;
-        let list = ["fabric", "dyed_fabric", "ceramic_cup", "sycee", "decorated_ceramic", "silk_thread", "royal_blue_dyed_fabric", "large_mirror"];
-        let g = good(list[(year as usize).min(list.len() - 1)]);
-        w.tribute = (g, 4 + year.min(4) as u8, 0);
+        let list = ["planks", "clay_tiles", "fabric", "dyed_fabric", "ceramic_cup", "sycee", "decorated_ceramic", "silk_thread"];
+        let g = good(list[((year - 1) as usize).min(list.len() - 1)]);
+        w.tribute = (g, 4 + (year - 1).min(4) as u8, 0);
     }
     // the town's founding pond: if there are beds free and food in store, a new amphibian may come
     // of its own accord (folk only: monsters must be hired)
@@ -2241,8 +2448,12 @@ fn birds(w: &mut World) {
         let mut targets = vec![];
         for y in 0..MH {
             for x in 0..MW {
-                if w.ground[idx(x, y)].is_some() && w.role_at(x, y) == Role::None {
-                    targets.push((x, y));
+                if let Some(it) = &w.ground[idx(x, y)] {
+                    let d = it.def();
+                    let plant = d.food > 0 || ["gathering", "harvesting"].contains(&SKILLS[d.skill as usize]);
+                    if plant && w.role_at(x, y) == Role::None {
+                        targets.push((x, y));
+                    }
                 }
             }
         }

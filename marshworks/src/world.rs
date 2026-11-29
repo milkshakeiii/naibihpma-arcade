@@ -71,6 +71,9 @@ pub struct Site {
     pub waiting: u16,
     /// A purse the player set: renown paid to whoever works here next.
     pub purse: i64,
+    /// A recipe it gave up on (its inputs never came), and until when.
+    pub skip: u16,
+    pub skip_until: u32,
 }
 
 impl Site {
@@ -157,6 +160,8 @@ pub struct Folk {
     pub gear: Vec<u8>,
     pub idle_t: u32,
     pub mood: i32,
+    /// A good heaved onto its back (when no push can move it).
+    pub carry: Option<Item>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -273,6 +278,8 @@ pub struct World {
     pub stats: Stats,
     /// Recent sales of each good at the market: each sale lowers its price, and it recovers.
     pub glut: Vec<f32>,
+    /// Goods the town wants and can't come by (the board's blocked list, as goods).
+    pub lacking: Vec<u16>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -351,12 +358,13 @@ impl World {
             upkeep_paid: 0,
             earned_total: 0,
             hired: 0,
-            tribute: (good("fabric"), 4, 0),
+            tribute: (NO_GOOD, 0, 0),
             rank: 0,
             slides: Vec::new(),
             debt_seasons: 0,
             stats: Stats::default(),
             glut: vec![0.0; GOODS.len()],
+            lacking: Vec::new(),
             land,
         };
         for (i, wl) in w.land.wilds.iter().enumerate() {
@@ -641,6 +649,8 @@ impl World {
             idle: 0,
             waiting: NO_GOOD,
             purse: 0,
+            skip: NO_GOOD,
+            skip_until: 0,
         };
         if d.kind == SiteKind::Field {
             s.plants = (0..d.w * d.h).map(|_| Plant { growth: 0, pending: 0, worker: 0 }).collect();
@@ -794,16 +804,21 @@ impl World {
         }
     }
 
-    /// A tool this workshop's recipes need, that it neither lends nor already holds.
+    /// A tool this workshop's recipes need, that it neither lends nor already holds. Tools stay
+    /// with the workshop whatever it is making at the moment.
     pub fn tool_wanted(&self, si: usize, it: &Item) -> bool {
         let s = &self.sites[si];
         let d = s.d();
-        let Some(g) = s.current else { return false };
-        GOODS[g as usize].tools.iter().any(|req| {
-            it.matches(req)
-                && !d.lends.iter().any(|l| req.iter().all(|t| l.contains(t)))
-                && !s.tools.iter().any(|t| t.matches(req) && t.dur > 0.0)
-        }) && it.dur > 0.0
+        if d.kind != SiteKind::Work || it.dur <= 0.0 {
+            return false;
+        }
+        d.recipes.iter().any(|g| {
+            GOODS[*g as usize].tools.iter().any(|req| {
+                it.matches(req)
+                    && !d.lends.iter().any(|l| req.iter().all(|t| l.contains(t)))
+                    && !s.tools.iter().any(|t| t.matches(req) && t.dur > 0.0)
+            })
+        })
     }
 
     /// A good arrives on a site's pad (pushed there). Returns it back if not taken.
@@ -879,6 +894,27 @@ impl World {
         ((it.value * econ::RENOWN_PER_VALUE / 3.0) / (1.0 + glut / 3.0)).round().max(1.0) as i64
     }
 
+    /// The peddler at the market sells the basic tools nothing may make yet.
+    pub fn peddle(&mut self, g: u16) -> bool {
+        let cost = peddler_price(g);
+        let Some(m) = self.sites.iter().position(|s| !s.dead && s.built && s.d().accepts == "any") else { return false };
+        if self.renown < cost {
+            self.sfx |= sfx::CANT;
+            return false;
+        }
+        let (x, y) = (self.sites[m].x + self.sites[m].d().w, self.sites[m].y + self.sites[m].d().h);
+        let id = self.new_id();
+        let it = econ::plain(id, g);
+        if self.set_down(x, y, it) {
+            self.renown -= cost;
+            self.fx.push(Fx { x: x * 12, y: y * 12, t: 0, kind: FxKind::Coin(-cost) });
+            self.sfx |= sfx::SOLD;
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn score(&mut self, renown: i64, x: i32, y: i32) {
         self.renown += renown;
         self.earned_total += renown;
@@ -951,7 +987,7 @@ impl World {
             job: 0,
             steps: VecDeque::new(),
             blocked: 0,
-            fed: 2,
+            fed: 3,
             hungry_days: 0,
             home: None,
             homeless_nights: 0,
@@ -967,6 +1003,7 @@ impl World {
             gear: Vec::new(),
             idle_t: 0,
             mood: 0,
+            carry: None,
         }
     }
 
@@ -1117,6 +1154,12 @@ impl Grid for World {
             self.land.ter[i].walk_ticks()
         }
     }
+}
+
+pub const PEDDLER: [&str; 8] = ["sickle", "shovel", "pick", "knife", "metal_chisel", "metal_hammer", "basket", "metal_pot"];
+
+pub fn peddler_price(g: u16) -> i64 {
+    40 + GOODS[g as usize].tools.len() as i64 * 0 + if GOODS[g as usize].tags.contains(&tag("metal")) { 40 } else { 0 }
 }
 
 /// The four neighbours of a tile.
