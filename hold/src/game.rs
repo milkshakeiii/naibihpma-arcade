@@ -37,6 +37,11 @@ pub const K_HOLD_W: u8 = 18;
 pub const K_LET_W: u8 = 22;
 
 pub const VIEW_H: i32 = 240;
+/// The build menu's rows: where the first starts below the window's top, and how tall each is.
+const BM_TOP: i32 = 16;
+const BM_ROW: i32 = 34;
+/// The game's speeds: world ticks a frame.
+pub const SPEEDS: [u32; 4] = [1, 2, 4, 8];
 
 /// Sound effects raised this frame, as bits (the page plays them).
 pub mod sfx {
@@ -92,6 +97,8 @@ pub enum Sel {
     Flag(Id),
     Husk(Id),
     Ground(usize),
+    /// A resource spot, by its place in `World::spots`.
+    Spot(usize),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -207,7 +214,8 @@ pub struct Game {
     pub sel: Sel,
     pub mode: Mode,
     pub paused: bool,
-    fast: bool,
+    /// Which of `SPEEDS` the game runs at.
+    pub speed: usize,
     scanlines: bool,
     pub hints_on: bool,
     pub lesson: Lesson,
@@ -225,6 +233,8 @@ pub struct Game {
     pub frames: u32,
     shots: Vec<((i32, i32), (i32, i32), u8, u32)>,
     dew_hint: bool,
+    /// Whether the one-off line about dew in brackets has been shown.
+    bracket_hint: bool,
     /// W, A, S, D held.
     held: [bool; 4],
     /// Which scenario the title has chosen.
@@ -267,7 +277,7 @@ impl Game {
             sel: Sel::None,
             mode: Mode::Normal,
             paused: false,
-            fast: false,
+            speed: 0,
             scanlines: true,
             hints_on: true,
             lesson: Lesson::Elder,
@@ -285,6 +295,7 @@ impl Game {
             frames: 0,
             shots: Vec::new(),
             dew_hint: false,
+            bracket_hint: false,
             held: [false; 4],
             scen: Scen::Hollow,
             streaks: Vec::new(),
@@ -314,7 +325,7 @@ impl Game {
         self.sel = Sel::None;
         self.mode = Mode::Normal;
         self.paused = false;
-        self.fast = false;
+        self.speed = 0;
         self.line = None;
         self.message = None;
         self.lesson = if lesson { self.first_lesson() } else { Lesson::Done };
@@ -414,10 +425,8 @@ impl Game {
             self.scroll();
             let steps = if self.paused || matches!(self.mode, Mode::Menu | Mode::Note | Mode::Feedback) {
                 0
-            } else if self.fast {
-                2
             } else {
-                1
+                SPEEDS[self.speed]
             };
             for _ in 0..steps {
                 self.world.tick();
@@ -438,6 +447,11 @@ impl Game {
                         self.say("THE HALL'S DEW GOES TO BUILDING AND HATCHING. HATCH:N SAVES IT.");
                     }
                 }
+            }
+            // The first time dew is set aside, say once what the brackets mean.
+            if self.lesson == Lesson::Done && self.hints_on && !self.bracket_hint && self.world.held_dew() > 0 {
+                self.bracket_hint = true;
+                self.say("DEW IN BRACKETS IS SET ASIDE FOR SITES AND DELIVERIES.");
             }
             if let Some(won) = self.world.over {
                 if self.screen == Screen::Play && self.world.t > 0 {
@@ -540,6 +554,11 @@ impl Game {
         }
     }
 
+    /// Whether a spot is on the map: wild, or its building stands finished.
+    fn spot_stands(w: &World, s: &crate::world::Spot) -> bool {
+        s.owner == crate::world::WILD || w.bi(s.owner).is_some_and(|bi| !w.bs[bi].dead && !w.bs[bi].site)
+    }
+
     fn validate_sel(&mut self) {
         let w = &self.world;
         let ok = match self.sel {
@@ -549,6 +568,7 @@ impl Game {
             Sel::Flag(f) => w.flag(f).is_some(),
             Sel::Husk(h) => w.husks.iter().any(|x| x.id == h && !x.gone),
             Sel::Ground(g) => w.ground.get(g).is_some_and(|x| !x.gone),
+            Sel::Spot(k) => w.spots.get(k).is_some_and(|s| Self::spot_stands(w, s)),
         };
         if !ok {
             self.sel = Sel::None;
@@ -622,7 +642,8 @@ impl Game {
             Lesson::Weigh => "PIP WILL GO. BUFO WANTS MORE.",
             Lesson::Raise => "RAISE IT, IF BUFO IS WORTH IT.",
             Lesson::Cave => "THE CHORUS LOG CAN BUILD AN IRONCAP CAVE, UNDER THE CLIFFS.",
-            Lesson::Wait => "IT WAITS FOR 20 DEW AND 4 FUNGIWOOD. NEWTS WILL CARRY THEM.",
+            // The test `the_lesson_quotes_the_caves_price` keeps this in step with data.rs.
+            Lesson::Wait => "IT WAITS FOR 60 DEW AND 4 FUNGIWOOD. NEWTS WILL CARRY THEM.",
             Lesson::SfGoal if since < 70 => "THE STARS ARE FALLING. KEEP TWELVE IN THE STAR POND.",
             Lesson::SfGoal => "YOU ARE THE ELDER. YOU CANNOT ORDER ANYONE.",
             Lesson::SfFetch => "A STAR FELL FAR OUT, BY THE REEDS. OFFER DEW TO FETCH IT.",
@@ -808,14 +829,13 @@ impl Game {
                 return;
             }
         }
-        // The build menu: click a building's name to choose it.
+        // The build menu: click a building's row to choose it.
         if let Mode::BuildMenu(src) = self.mode {
             let opts = World::buildable(self.world.b(src).kind);
-            let (wx, wy, ww) = (80, 20, 240);
-            let h = 14 + opts.len().max(1) as i32 * 29 + 6;
+            let (wx, wy, ww, h) = Self::build_menu_box(opts.len());
             if x >= wx && x < wx + ww && y >= wy && y < wy + h {
-                let row = (y - wy - 14) / 29;
-                if y >= wy + 14 && (row as usize) < opts.len() {
+                let row = (y - wy - BM_TOP) / BM_ROW;
+                if y >= wy + BM_TOP && (row as usize) < opts.len() {
                     self.sfx |= sfx::CLICK;
                     self.act(Act::Choose(opts[row as usize]));
                 }
@@ -968,6 +988,9 @@ impl Game {
         }
         if let Some(g) = w.ground.iter().position(|g| !g.gone && g.pos == sq) {
             return Sel::Ground(g);
+        }
+        if let Some(k) = w.spots.iter().position(|s| s.pos == sq && Self::spot_stands(w, s)) {
+            return Sel::Spot(k);
         }
         if let Some(b) = w.bld_at(sq) {
             return Sel::B(b);
@@ -1265,7 +1288,8 @@ impl Game {
                 self.set_scen(s);
             }
             Act::Pause => self.paused = !self.paused,
-            Act::Fast => self.fast = !self.fast,
+            // Each press goes a speed faster, and from the fastest back to the first.
+            Act::Fast => self.speed = (self.speed + 1) % SPEEDS.len(),
             Act::Magic => self.mode = if self.mode == Mode::Spells { Mode::Normal } else { Mode::Spells },
             Act::Screens => {
                 self.mode = match self.mode {
@@ -1780,7 +1804,7 @@ impl Game {
             draws.push(((b.pos.1 + b.fp.1) * SQ - 1, b.pos.0, 1, k as u32));
         }
         for (k, s) in w.spots.iter().enumerate() {
-            if self.seen(s.pos) && (s.owner == crate::world::WILD || w.bi(s.owner).is_some_and(|bi| !w.bs[bi].dead && !w.bs[bi].site)) {
+            if self.seen(s.pos) && Self::spot_stands(w, s) {
                 draws.push((s.pos.1 * SQ + 14, s.pos.0, 2, k as u32));
             }
         }
@@ -1986,6 +2010,17 @@ impl Game {
                         self.fb.pset(x + dx, y + dy, HILITE);
                         self.fb.pset(x + dx + if dx < 0 { 1 } else { -1 }, y + dy, HILITE);
                         self.fb.pset(x + dx, y + dy + if dy < 0 { 1 } else { -1 }, HILITE);
+                    }
+                }
+            }
+            Sel::Spot(k) => {
+                // Corner marks round its square, as a creature's.
+                if let Some(sp) = self.world.spots.get(k) {
+                    let (x, y, n) = (sp.pos.0 * SQ - cx, sp.pos.1 * SQ - cy, SQ - 1);
+                    for (dx, dy) in [(0, 0), (n, 0), (0, n), (n, n)] {
+                        self.fb.pset(x + dx, y + dy, HILITE);
+                        self.fb.pset(x + dx + if dx == 0 { 1 } else { -1 }, y + dy, HILITE);
+                        self.fb.pset(x + dx, y + dy + if dy == 0 { 1 } else { -1 }, HILITE);
                     }
                 }
             }
@@ -2439,6 +2474,87 @@ impl Game {
         }
     }
 
+    /// Draw fact lines (from `flow_lines`), `lh` pixels apart. Returns how many it drew.
+    fn draw_facts(&mut self, groups: &[Vec<Seg>], x: i32, y: i32, w: i32, lh: i32, max: usize, col: u8) -> usize {
+        let lines = flow_lines(groups, w);
+        for (n, line) in lines.iter().take(max).enumerate() {
+            let ly = y + n as i32 * lh;
+            let mut lx = x;
+            for (gi, g) in line.iter().enumerate() {
+                if gi > 0 {
+                    self.fb.rect(lx + FACT_GAP / 2 - 1, ly + 2, 2, 2, TEXT_DIM);
+                    lx += FACT_GAP;
+                }
+                for (si, s) in g.iter().enumerate() {
+                    if si > 0 {
+                        lx += seg_gap(&g[si - 1], s);
+                    }
+                    match s {
+                        Seg::T(t) => {
+                            self.fb.text(t, lx, ly, col, 1);
+                            lx += text_w(t);
+                        }
+                        Seg::I(it) => {
+                            let ic = self.art.item(Self::item_look(*it)).clone();
+                            self.fb.blit(&ic, lx, ly - 1);
+                            lx += ic.w;
+                        }
+                    }
+                }
+            }
+        }
+        lines.len().min(max)
+    }
+
+    /// Amounts as icons and numbers ("[dew]60 [fungiwood]4"), each number red when `short` says
+    /// the Hold hasn't got it. Returns the width drawn.
+    fn draw_amounts(&mut self, x: i32, y: i32, amounts: &[(Item, String, bool)]) -> i32 {
+        let mut lx = x;
+        for (n, (it, s, short)) in amounts.iter().enumerate() {
+            if n > 0 {
+                lx += 6;
+            }
+            let ic = self.art.item(Self::item_look(*it)).clone();
+            self.fb.blit(&ic, lx, y - 1);
+            lx += ic.w + 1;
+            self.fb.text(s, lx, y, if *short { BAD } else { TEXT }, 1);
+            lx += text_w(s);
+        }
+        lx - x
+    }
+
+    fn amounts_w(amounts: &[(Item, String, bool)]) -> i32 {
+        amounts.iter().map(|(_, s, _)| 10 + text_w(s)).sum::<i32>() + 6 * (amounts.len() as i32 - 1).max(0)
+    }
+
+    /// A building's price, red where the Hold hasn't got it: dew against the free dew, other
+    /// things against what all the Hold's buildings hold.
+    fn price_amounts(&self, cost: &[(Item, i32)]) -> Vec<(Item, String, bool)> {
+        let w = &self.world;
+        cost.iter()
+            .map(|(it, n)| {
+                let have = if *it == Item::Dew { w.free_dew() } else { w.hold_blds().map(|b| b.has(*it)).sum::<i32>() };
+                (*it, format!("{n}"), have < *n)
+            })
+            .collect()
+    }
+
+    /// The one way dew is shown: the icon, what's free, and what's set aside in dim brackets.
+    fn draw_dew(&mut self, x: i32, y: i32) -> i32 {
+        let (free, held) = (self.world.free_dew(), self.world.held_dew());
+        let ic = self.art.item(ItemLook::Dew).clone();
+        self.fb.blit(&ic, x, y - 1);
+        let s = format!("{free}");
+        self.fb.text(&s, x + ic.w + 1, y, TEXT, 1);
+        let mut w = ic.w + 1 + text_w(&s);
+        if held > 0 {
+            let h = format!("({held})");
+            self.fb.text(&h, x + w + 4, y, TEXT_DIM, 1);
+            w += 4 + text_w(&h);
+        }
+        w
+    }
+
     fn window(&mut self, x: i32, y: i32, w: i32, h: i32, title: &str) {
         self.fb.bevel(x, y, w, h, PANEL, PANEL_HI, PANEL_LO);
         self.fb.text(title, x + 5, y + 4, KEY, 1);
@@ -2494,27 +2610,40 @@ impl Game {
         "NEWTS WILL CARRY IT".into()
     }
 
+    /// The build menu: one row a building, its name and price on top and its facts below.
+    /// Returns the window (x, y, w, h); row n starts at y + BM_TOP + n * BM_ROW.
+    fn build_menu_box(n: usize) -> (i32, i32, i32, i32) {
+        (8, 10, FB_W - 16, BM_TOP + n.max(1) as i32 * BM_ROW + 2)
+    }
+
     fn draw_build_menu(&mut self, src: Id) {
         let k = self.world.b(src).kind;
         let opts = World::buildable(k);
-        let (wx, wy, ww) = (80, 20, 240);
-        let h = 14 + opts.len().max(1) as i32 * 29 + 6;
+        let (wx, wy, ww, h) = Self::build_menu_box(opts.len());
         let title = format!("BUILD FROM THE {}", self.bname(src));
         self.window(wx, wy, ww, h, &title);
         if opts.is_empty() {
-            self.fb.text("NOTHING IS BUILT FROM HERE", wx + 6, wy + 18, TEXT_DIM, 1);
+            self.fb.text("NOTHING IS BUILT FROM HERE", wx + 6, wy + BM_TOP + 2, TEXT_DIM, 1);
         }
         for (n, o) in opts.iter().enumerate() {
-            let y = wy + 16 + n as i32 * 29;
+            let y = wy + BM_TOP + n as i32 * BM_ROW;
+            if n > 0 {
+                self.fb.rect(wx + 4, y - 2, ww - 8, 1, PANEL_LO);
+            }
             let block = self.world.build_blocker(src, *o);
             let name = bld(*o).name.trim_start_matches("THE ");
             let key = (b'1' + n as u8) as char;
-            self.fb.text(&format!("{key}"), wx + 6, y, KEY, 1);
-            self.fb.text(name, wx + 16, y, if block.is_none() { TEXT } else { TEXT_DIM }, 1);
-            self.fb.text(purpose(*o), wx + 16, y + 9, GOOD, 1);
-            let cost = bld(*o).cost.iter().map(|(i, n)| format!("{n} {}", item(*i).name)).collect::<Vec<_>>().join(", ");
-            let sub = block.unwrap_or(cost);
-            self.fb.text(&sub, wx + 16, y + 18, TEXT_DIM, 1);
+            self.fb.text(&format!("{key}"), wx + 6, y + 2, KEY, 1);
+            self.fb.text(name, wx + 16, y + 2, if block.is_none() { KEY } else { TEXT_DIM }, 1);
+            // Why it can't be built yet, beside the name; the price on the right.
+            if let Some(b) = &block {
+                self.fb.text(b, wx + 16 + text_w(name) + 8, y + 2, BAD, 1);
+            }
+            let price = self.price_amounts(bld(*o).cost);
+            let pw = Self::amounts_w(&price);
+            self.draw_amounts(wx + ww - 6 - pw, y + 2, &price);
+            let facts = bld_facts_in(*o, ww - 22, 2);
+            self.draw_facts(&facts, wx + 16, y + 13, ww - 22, 10, 2, TEXT);
         }
     }
 
@@ -2772,6 +2901,8 @@ impl Game {
                     }
                 }
             }
+            // A spot is only looked at: folk pick it of their own accord.
+            Sel::Spot(_) => {}
             Sel::Husk(_) | Sel::Ground(_) => {
                 if flag.is_some() {
                     v.push(("REWARD".into(), 'R', Act::FlagOf, true));
@@ -2859,7 +2990,7 @@ impl Game {
         for b in &bts {
             self.draw_button(b);
         }
-        if self.fast {
+        if self.speed > 0 {
             self.fb.frame(284, 257, 13, 13, KEY);
         }
         self.buttons = bts;
@@ -2867,17 +2998,18 @@ impl Game {
         self.draw_minimap();
         self.draw_pings();
         let w = &self.world;
-        // The dew the Elder can spend; the Hall's panel shows what's set aside.
-        let dew = w.free_dew();
         let night = is_night(w.t);
         // Starfall starts at night: night n is followed by day n.
         let n = if w.scen == Scen::Starfall && !night { w.t / DAY } else { w.t / DAY + 1 };
         let s = format!("{} {}", if night { "NIGHT" } else { "DAY" }, n);
-        let ic = self.art.item(ItemLook::Dew).clone();
-        self.fb.text(&s, 300, 290, TEXT_DIM, 1);
-        let x = 300 + text_w(&s) + 6;
-        self.fb.blit(&ic, x, 289);
-        self.fb.text(&format!("{dew}"), x + ic.w + 1, 290, TEXT, 1);
+        // Under the minimap: the day and the speed (when it isn't 1X), then the dew, free and
+        // (set aside), as everywhere.
+        self.fb.text(&s, 300, 281, TEXT_DIM, 1);
+        if self.speed > 0 {
+            let sp = format!("{}X", SPEEDS[self.speed]);
+            self.fb.text(&sp, FB_W - 3 - text_w(&sp), 281, KEY, 1);
+        }
+        self.draw_dew(300, 290);
     }
 
     /// Where a map square is on the minimap.
@@ -3047,20 +3179,46 @@ impl Game {
                     let cap: i32 = houses.iter().map(|h| h.1).sum();
                     self.fb.text(&format!("{n}/{cap} HOME"), x + 66, y + 8, TEXT_DIM, 1);
                 }
-                let status = if bb.site {
-                    let cost = bld(bb.kind).cost;
+                // Progress towards a price, the one way: a label, then each thing as its icon
+                // and "have/need".
+                let progress = |label: String, need: &[(Item, i32)], at: &crate::world::Building| -> (String, Vec<(Item, String, bool)>) {
+                    (label, need.iter().map(|(i, n)| (*i, format!("{}/{n}", at.has(*i).min(*n)), false)).collect())
+                };
+                let mut shown: Option<(String, Vec<(Item, String, bool)>)> = None;
+                if bb.site {
                     let src = bb.src.and_then(|s| w.bi(s)).map(|k| w.bs[k].clone());
-                    match src {
-                        Some(s) => {
-                            let missing: Vec<String> = cost.iter().filter(|(i, n)| s.has(*i) < *n).map(|(i, n)| format!("{} {}", n - s.has(*i), item(*i).name)).collect();
-                            if missing.is_empty() {
-                                "ITS MATERIALS ARE THERE".into()
-                            } else {
-                                format!("WAITING FOR {}", missing.join(", "))
-                            }
-                        }
-                        None => "WAITING".into(),
+                    if let Some(s) = src {
+                        // This site's own share, after the sites placed before it.
+                        let bi = w.bi(b).unwrap();
+                        let amounts: Vec<(Item, String, bool)> = w.site_shares(false).iter().filter(|x| x.0 == bi).map(|x| (x.1, format!("{}/{}", x.2, x.3), false)).collect();
+                        let ahead = w.bs.iter().filter(|o| o.site && !o.dead && o.src == bb.src && o.id < bb.id).count();
+                        let _ = s;
+                        let label = match ahead {
+                            0 => "MATERIALS".to_string(),
+                            1 => "1 SITE AHEAD OF IT".to_string(),
+                            n => format!("{n} SITES AHEAD OF IT"),
+                        };
+                        shown = Some((label, amounts));
                     }
+                } else if let (None, Some(k), Team::Hold, true) = (bb.hatching, bb.hatch_res, bb.team, bb.auto_hatch) {
+                    let label = format!("NEXT {}", kind(k).name.trim_start_matches("THE "));
+                    shown = Some(progress(label, &crate::world::econ::hatch_cost(k), &bb));
+                }
+                if let Some((label, amounts)) = shown {
+                    self.fb.text(&label, x, y + 18, TEXT_DIM, 1);
+                    self.draw_amounts(x, y + 28, &amounts);
+                    return;
+                }
+                if bb.kind == BKind::Hall && !bb.site {
+                    // The Hall's dew as the bar shows it, then the rest of its stock.
+                    let rest: Vec<String> = bb.stock.iter().filter(|s| s.1 > 0 && s.0 != Item::Dew).take(4).map(|(i, n)| format!("{n} {}", w.item_name(*i))).collect();
+                    let rest = rest.join(", ");
+                    self.draw_dew(x, y + 18);
+                    self.wrap(&rest, x, y + 28, 21, 2, TEXT);
+                    return;
+                }
+                let status = if bb.site {
+                    "WAITING".to_string()
                 } else if bb.grown == 0 && bb.hp < bb.max_hp && bb.team == Team::Hold {
                     format!("BEING DUG UP: {}%", 100 * bb.hp / bb.max_hp)
                 } else if w.starfall() && bb.kind == BKind::StarPond {
@@ -3073,26 +3231,26 @@ impl Game {
                     let n = w.cs.iter().filter(|c| c.home == Some(b) && c.alive() && dist(c.pos, bb.centre()) <= 3).count();
                     format!("{n} AT HOME")
                 } else {
-                    let held = if bb.kind == BKind::Hall { w.held_dew() } else { 0 };
-                    let st: Vec<String> = bb
-                        .stock
-                        .iter()
-                        .filter(|s| s.1 > 0)
-                        .take(4)
-                        .map(|(i, n)| if *i == Item::Dew && held > 0 { format!("{n} DEW ({held} SET ASIDE)") } else { format!("{n} {}", w.item_name(*i)) })
-                        .collect();
+                    let st: Vec<String> = bb.stock.iter().filter(|s| s.1 > 0).take(4).map(|(i, n)| format!("{n} {}", w.item_name(*i))).collect();
                     if st.is_empty() {
-                        purpose(bb.kind).into()
-                    } else {
-                        st.join(", ")
+                        // Nothing in stock: what the building is, as the build menu says it.
+                        let facts = bld_facts_in(bb.kind, 128, 3);
+                        self.draw_facts(&facts, x, y + 18, 128, 10, 3, TEXT);
+                        return;
                     }
+                    st.join(", ")
                 };
                 self.wrap(&status, x, y + 18, 21, 3, TEXT);
             }
             Sel::Flag(f) => {
                 if let Some(fl) = w.flag(f).cloned() {
-                    self.fb.text(&format!("{} REWARD", fl.kind.name()), x, y, KEY, 1);
-                    self.fb.text(&format!("{} DEW SET ASIDE", fl.dew), x, y + 10, TEXT, 1);
+                    let title = format!("{} REWARD", fl.kind.name());
+                    self.fb.text(&title, x, y, KEY, 1);
+                    // Its dew, as the build menu shows prices.
+                    let ic = self.art.item(ItemLook::Dew).clone();
+                    let tx = x + text_w(&title) + 6;
+                    self.fb.blit(&ic, tx, y - 1);
+                    self.fb.text(&format!("{}", fl.dew), tx + ic.w + 1, y, TEXT, 1);
                     let taken = fl.takers.iter().filter_map(|t| w.ci(*t)).map(|k| w.cs[k].name.clone()).collect::<Vec<_>>().join(", ");
                     // Who took it, and why the others pass (document 07).
                     let why = w.candidate_summary(f).split(", ").filter(|p| !p.ends_with("TAKEN")).collect::<Vec<_>>().join(", ");
@@ -3102,7 +3260,7 @@ impl Game {
                         (false, false) => format!("TAKEN BY {taken}. {why}"),
                     };
                     let s = if s.is_empty() { "NOBODY HAS SEEN IT YET".into() } else { s };
-                    self.wrap(&s, x, y + 20, 21, 3, TEXT_DIM);
+                    self.wrap(&s, x, y + 12, 21, 4, TEXT_DIM);
                     // What each hero wants, for the lesson's Bufo and the like.
                     let _ = Answer::Taken;
                 }
@@ -3110,14 +3268,71 @@ impl Game {
             Sel::Husk(h) => {
                 if let Some(hk) = w.husks.iter().find(|x| x.id == h).cloned() {
                     self.fb.text(&format!("{}'S HUSK", hk.was.name), x, y, KEY, 1);
-                    let s = if hk.home {
-                        format!("AT THE STAR POND. REGROWING COSTS {} DEW.", 10 * hk.was.level)
+                    let cost = crate::data::REGROW_PER_LEVEL * hk.was.level;
+                    let left = (crate::data::HUSK_TICKS + hk.was.level as u32 * 300 + hk.since).saturating_sub(w.t);
+                    let regrow = w.star_pond_bld().is_some_and(|sp| w.b(sp).regrow);
+                    let s = if hk.home && regrow {
+                        format!("AT THE STAR POND. REGROWING COSTS {cost} DEW.")
+                    } else if hk.home {
+                        format!("REGROW:Y AT THE POND REGROWS IT: {cost} DEW. RESTS IN {}", clock(left))
                     } else {
-                        let left = (crate::data::HUSK_TICKS + hk.was.level as u32 * 300 + hk.since).saturating_sub(w.t);
                         format!("CARRY IT TO THE STAR POND WITHIN {}", clock(left))
                     };
                     self.wrap(&s, x, y + 12, 21, 3, TEXT);
                 }
+            }
+            Sel::Spot(k) => {
+                let Some(sp) = w.spots.get(k).cloned() else { return };
+                let info = spot(sp.kind);
+                let name = spot_name(sp.kind);
+                let wild = sp.owner == crate::world::WILD;
+                let title = if wild {
+                    format!("WILD {name}")
+                } else if sp.bonus {
+                    name.to_string()
+                } else {
+                    format!("{name} BED")
+                };
+                // What it's doing now.
+                let mut lines: Vec<String> = Vec::new();
+                lines.push(match sp.state {
+                    0 => "EMPTY. CAECILIANS PLANT IT.".into(),
+                    1 => {
+                        let pct = 100 * sp.progress / info.ripen.max(1);
+                        let tended = if sp.tender.is_some() { " TENDED," } else { "" };
+                        match w.spot_why_not(&sp) {
+                            None => format!("GROWING,{tended} {pct}%."),
+                            Some(why) => format!("{pct}% GROWN.{tended} {why}."),
+                        }
+                    }
+                    2 => match sp.claim.and_then(|c| w.ci(c)) {
+                        Some(c) => format!("RIPE. {} IS PICKING IT.", w.cs[c].name),
+                        None if sp.kind == SpotKind::Fern && !w.map.damp(sp.pos.0, sp.pos.1) => "RIPE. ON OPEN GROUND IT DRIES AT NOON.".into(),
+                        None => "RIPE.".into(),
+                    },
+                    _ => format!("PICKED. BACK IN {}.", clock(sp.gone_until.saturating_sub(w.t))),
+                });
+                // Who picks it, and for whom.
+                let who = match info.skill {
+                    Skill::Gathering => "NEWTS",
+                    _ => "CAECILIANS",
+                };
+                let picking = sp.state == 2 && sp.claim.is_some();
+                lines.push(if picking {
+                    String::new()
+                } else if !wild {
+                    format!("{who} OF THE {} PICK IT.", bld(w.b(sp.owner).kind).name.trim_start_matches("THE "))
+                } else if w.spot_open(&sp) {
+                    format!("{who} PICK IT: IT'S IN REACH.")
+                } else {
+                    format!("OUT OF REACH: BUILD WITHIN {}.", crate::world::WILD_REACH)
+                });
+                let text = lines.join(" ");
+                // The title, then what a pick gives, as prices are shown.
+                let left = (info.n - sp.drained).max(0);
+                self.fb.text(&title, x, y, KEY, 1);
+                self.draw_amounts(x, y + 10, &[(info.gives, format!("{left} A PICK"), false)]);
+                self.wrap(&text, x, y + 20, 21, 3, TEXT);
             }
             Sel::Ground(g) => {
                 if let Some(gr) = w.ground.get(g).cloned() {
@@ -3162,29 +3377,115 @@ impl Game {
 }
 
 /// What a building is for, in a line (for the build menu and the panel).
-pub fn purpose(k: BKind) -> &'static str {
-    use BKind::*;
-    match k {
-        Hall => "THE ELDER'S POOL. NEWTS LIVE HERE.",
-        Burrow => "CAECILIANS, WHO GROW FUNGUS",
-        TwigLoft => "TREE FROGS: WOODEN SHOVELS, SLINGS",
-        MorelCave => "GROWS MORELS, FOR FUNGIWOOD",
-        FairyRing => "TOADSTOOLS, FOR SPOTTED CAPS",
-        ChorusLog => "THE CHORUS TOAD. LEADS TO IRON",
-        EmberLog => "SALAMANDERS: IRON SHOVELS",
-        IroncapCave => "GROWS IRONCAPS, FOR CAP INGOTS",
-        ToadHall => "TOAD HEROES. SLINGS AND SPEARS",
-        ShellForge => "PLATES FOR THE BULLFROGS",
-        Cauldron => "VENOMWOOD SPEARS AND SHOVELS",
-        StarPond => "AXOLOTL MAGES. REGROWS THE FALLEN",
-        NewtHouse => "FOUR MORE NEWTS, TWO MORE FERNS",
-        SpawningPool => "BULLFROGS AND GOLIATH FROGS",
-        DaotsGrotto => "DAOT: VENOMIRON, STAR PEARLS",
-        OlmsCave => "THE OLM, OLDEST OF ALL",
-        WatchStump => "A NEWT SLINGS AT RAIDERS. REFUGE",
-        FernBed => "THREE FERNS FOR DEW. DAMP GROUND",
-        _ => "",
+/// A piece of a fact line: words, or an item's icon.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Seg {
+    T(String),
+    I(Item),
+}
+
+/// What a building is, as plain facts read from data.rs, each led by a verb: who it houses, what
+/// grows by it, what it makes and casts, what else it does, and where it goes. Each inner list
+/// stays on one line. Made things are named beside their icons when `w` pixels allow `lines`
+/// lines; otherwise they're icons only.
+pub fn bld_facts_in(k: BKind, w: i32, lines: usize) -> Vec<Vec<Seg>> {
+    let named = bld_facts(k, true);
+    if flow_lines(&named, w).len() <= lines {
+        named
+    } else {
+        bld_facts(k, false)
     }
+}
+
+pub fn bld_facts(k: BKind, named: bool) -> Vec<Vec<Seg>> {
+    use Seg::*;
+    let info = bld(k);
+    let mut v: Vec<Vec<Seg>> = Vec::new();
+    for (kd, n) in info.houses {
+        v.push(vec![T(format!("HOUSES {}", count_of(*n, kind(*kd).name)))]);
+    }
+    for (s, n) in info.spots {
+        v.push(vec![T(format!("GROWS {}", count_of(*n, spot_name(*s)))), I(spot(*s).gives)]);
+    }
+    if let Some((s, n)) = info.plot {
+        v.push(vec![T(format!("PLANTS {}", count_of(n, spot_name(s)))), I(spot(s).gives)]);
+    }
+    if !info.makes.is_empty() {
+        let mut g = vec![T("MAKES".into())];
+        for i in info.makes {
+            g.push(I(*i));
+            if named {
+                g.push(T(item(*i).name.into()));
+            }
+        }
+        v.push(g);
+    }
+    for s in SPELLS.iter().filter(|s| spell(**s).from == k) {
+        v.push(vec![T(format!("CASTS {}", spell(*s).name))]);
+    }
+    // What data.rs can't say: the few buildings with a job of their own.
+    let own: &[&str] = match k {
+        BKind::ChorusLog => &["CALLS HEROES HOME"],
+        BKind::StarPond => &["REGROWS FALLEN HEROES"],
+        BKind::WatchStump => &["SLINGS AT RAIDERS", "A REFUGE"],
+        BKind::Hall => &["A REFUGE"],
+        _ => &[],
+    };
+    v.extend(own.iter().map(|s| vec![T(s.to_string())]));
+    match info.place {
+        Place::Rock => v.push(vec![T("UNDER CLIFFS".into())]),
+        Place::Pond => v.push(vec![T("ON THE DEEP POND".into())]),
+        Place::Anywhere if k == BKind::FernBed => v.push(vec![T("ON DAMP GROUND".into())]),
+        Place::Anywhere => {}
+    }
+    v
+}
+
+/// The gap between two pieces of a fact: an icon sits close to the name after it.
+fn seg_gap(a: &Seg, b: &Seg) -> i32 {
+    match (a, b) {
+        (Seg::I(_), Seg::T(_)) => 2,
+        (Seg::I(_), Seg::I(_)) => 2,
+        _ => 5,
+    }
+}
+
+/// How wide a fact group draws: words are 6 pixels a letter, icons 9, and the gaps.
+fn group_w(g: &[Seg]) -> i32 {
+    let mut w = 0;
+    for (n, s) in g.iter().enumerate() {
+        if n > 0 {
+            w += seg_gap(&g[n - 1], s);
+        }
+        w += match s {
+            Seg::T(t) => text_w(t),
+            Seg::I(_) => 9,
+        };
+    }
+    w
+}
+
+/// The space between facts on a line, with a dot in its middle.
+const FACT_GAP: i32 = 11;
+
+/// Lay fact groups into lines of at most `w` pixels, `FACT_GAP` apart.
+pub fn flow_lines(groups: &[Vec<Seg>], w: i32) -> Vec<Vec<Vec<Seg>>> {
+    let mut lines: Vec<Vec<Vec<Seg>>> = Vec::new();
+    let mut cur: Vec<Vec<Seg>> = Vec::new();
+    let mut used = 0;
+    for g in groups {
+        let gw = group_w(g);
+        if !cur.is_empty() && used + FACT_GAP + gw > w {
+            lines.push(std::mem::take(&mut cur));
+            used = 0;
+        }
+        used += if cur.is_empty() { gw } else { FACT_GAP + gw };
+        cur.push(g.clone());
+    }
+    if !cur.is_empty() {
+        lines.push(cur);
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -3317,6 +3618,60 @@ mod tests {
         g.push(In::Up(0, 150, y));
         frames(&mut g, 1);
         assert_eq!(g.mode, Mode::Place(chorus, BKind::IroncapCave));
+    }
+
+    /// Every building's facts fit the build menu's two lines, so none is cut off.
+    #[test]
+    fn every_buildings_facts_fit_the_build_menu() {
+        let (_, _, ww, h) = Game::build_menu_box(6);
+        assert!(10 + h <= VIEW_H, "six rows fit above the panel");
+        for k in HOLD_BUILDINGS {
+            let lines = flow_lines(&bld_facts(k, false), ww - 22);
+            assert!(lines.len() <= 2, "{}: {} lines", bld(k).name, lines.len());
+        }
+    }
+
+    /// A click on a fern selects it, and its panel says what it is and what a pick gives.
+    #[test]
+    fn a_resource_spot_can_be_selected() {
+        let mut g = Game::new(3);
+        g.push(In::Char('s'));
+        frames(&mut g, 2);
+        g.lesson = Lesson::Done;
+        g.world.lesson = false;
+        let hall = g.world.hall().unwrap();
+        let k = g.world.spots.iter().position(|s| s.owner == hall).expect("the Hall's ferns");
+        let at = g.world.spots[k].pos;
+        g.centre_on(at);
+        frames(&mut g, 1);
+        click_world(&mut g, at);
+        assert_eq!(g.sel, Sel::Spot(k));
+        assert!(g.buttons.iter().all(|b| b.act != Act::Reward), "a spot has nothing to reward");
+    }
+
+    /// The speed button goes 1X, 2X, 4X, 8X and back, and the world runs that many ticks a frame.
+    #[test]
+    fn four_speeds_cycle_and_run_the_world_faster() {
+        let mut g = Game::new(3);
+        g.push(In::Char('s'));
+        frames(&mut g, 2);
+        for want in [2u32, 4, 8, 1] {
+            g.act(Act::Fast);
+            assert_eq!(SPEEDS[g.speed], want);
+            let t = g.world.t;
+            frames(&mut g, 3);
+            assert_eq!(g.world.t - t, 3 * want);
+        }
+    }
+
+    /// The guided start names the Ironcap Cave's real price, whatever data.rs says it is.
+    #[test]
+    fn the_lesson_quotes_the_caves_price() {
+        let mut g = Game::new(3);
+        g.lesson = Lesson::Wait;
+        let cost: Vec<String> = bld(BKind::IroncapCave).cost.iter().map(|(it, n)| format!("{n} {}", item(*it).name)).collect();
+        let line = g.lesson_line().unwrap();
+        assert!(line.contains(&cost.join(" AND ")), "{line} vs {cost:?}");
     }
 
     /// A top line too long for the screen goes on two lines that each fit (document 07's

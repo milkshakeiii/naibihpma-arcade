@@ -24,19 +24,14 @@ impl World {
             let pos = s.pos;
             let info = spot(s.kind);
             let open = !self.map.damp(pos.0, pos.1) && !self.raining_at(pos);
-            let cursed = self.map.cursed(pos.0, pos.1);
-            let night = is_night(t);
+            let _ = (rain, dry_spell);
+            let grows = self.spot_why_not(&self.spots[si]).is_none();
             let s = &mut self.spots[si];
             if s.state == 3 && t >= s.gone_until {
                 s.state = 1;
                 s.progress = 0;
             }
-            if s.state == 1 && !cursed {
-                // A spot ripens only while its ground is damp (New), and puffballs only at night.
-                let grows = match info.when {
-                    When::Night => night,
-                    When::Damp => rain || !open || night,
-                } && !(dry_spell && open && s.kind == SpotKind::Fern);
+            if s.state == 1 {
                 if grows {
                     s.progress += if s.tender.is_some() { 15 * TEND_PCT / 100 } else { 15 };
                     if s.progress >= info.ripen {
@@ -56,6 +51,24 @@ impl World {
                     s.progress = 0;
                 }
             }
+        }
+    }
+
+    /// Why a spot isn't ripening just now, or None if it is: a spot ripens only while its ground
+    /// is damp (rain, damp ground or night; document 01), puffballs only at night, no fern on
+    /// open ground in a dry spell, and nothing on Gorf's cursed ground.
+    pub fn spot_why_not(&self, s: &Spot) -> Option<&'static str> {
+        let pos = s.pos;
+        let open = !self.map.damp(pos.0, pos.1) && !self.raining_at(pos);
+        let night = is_night(self.t);
+        if self.map.cursed(pos.0, pos.1) {
+            return Some("GORF'S CURSE STOPS IT");
+        }
+        match spot(s.kind).when {
+            When::Night if !night => Some("IT GROWS ONLY AT NIGHT"),
+            When::Damp if !(self.weather.rain || !open || night) => Some("IT GROWS WHEN DAMP: RAIN, DAMP GROUND OR NIGHT"),
+            _ if self.weather.dry && open && s.kind == SpotKind::Fern => Some("THE DRY SPELL STOPS IT"),
+            _ => None,
         }
     }
 
@@ -127,6 +140,27 @@ impl World {
     /// What a carrier should take where: the first unmet want, then spare dew to the Hall.
     pub(crate) fn find_delivery(&self, i: usize) -> Option<Task> {
         let pos = self.cs[i].pos;
+        // Building sites are served in the order they were placed: for each item, only the
+        // building the earliest short site is built from may be brought that item for its sites.
+        // Everything else (hatching, stock levels) keeps its turn as before; putting all sites
+        // first starved hatching and gear, and the scripted Elder won 0 of 10.
+        let shares = self.site_shares(true);
+        let mut first: Vec<(Item, Id)> = Vec::new();
+        let mut site_short: Vec<((Id, Item), i32)> = Vec::new();
+        for &(bi, item, share, cost) in &shares {
+            let short = cost - share;
+            let Some(src) = self.bs[bi].src.filter(|s| self.bi(*s).is_some_and(|si| self.bs[si].done())) else { continue };
+            if short <= 0 {
+                continue;
+            }
+            if !first.iter().any(|f| f.0 == item) {
+                first.push((item, src));
+            }
+            match site_short.iter_mut().find(|e| e.0 == (src, item)) {
+                Some(e) => e.1 += short,
+                None => site_short.push(((src, item), short)),
+            }
+        }
         let mut order: Vec<&Building> = self
             .bs
             .iter()
@@ -136,7 +170,11 @@ impl World {
         for dst in order {
             let items: Vec<Item> = dst.keeps.iter().map(|k| k.0).chain(dst.res.iter().map(|r| r.0)).collect();
             for item in items {
-                let w = self.want(dst, item);
+                let mut w = self.want(dst, item);
+                // What its sites lack waits until they're first in line for this item.
+                if !first.iter().any(|f| f.0 == item && f.1 == dst.id) {
+                    w -= site_short.iter().find(|e| e.0 == (dst.id, item)).map_or(0, |e| e.1);
+                }
                 if w <= 0 {
                     continue;
                 }
@@ -524,9 +562,52 @@ impl World {
         false
     }
 
+    /// Each waiting site's share of what it needs, item by item: (site index, item, share, cost).
+    /// A site's materials gather in the building it's built from, and that stock goes to the
+    /// sites built from there in the order they were placed. A later site gets only what the
+    /// earlier ones don't need (Henry, 2026-11-29: not spread across them). With `coming`, what
+    /// carriers are already bringing counts too, which is how carriers know what's still wanted.
+    /// Other set-asides at the building (a hatching, a regrowing, a carrier's pickup) come first.
+    pub fn site_shares(&self, coming: bool) -> Vec<(usize, Item, i32, i32)> {
+        let mut sites: Vec<usize> = (0..self.bs.len()).filter(|&bi| self.bs[bi].site && !self.bs[bi].dead && self.bs[bi].team == Team::Hold).collect();
+        sites.sort_by_key(|&bi| self.bs[bi].id);
+        let mut pools: Vec<((Id, Item), i32)> = Vec::new();
+        let mut out = Vec::new();
+        for bi in sites {
+            let Some(src) = self.bs[bi].src else { continue };
+            let Some(si) = self.bi(src) else { continue };
+            for &(it, n) in bld(self.bs[bi].kind).cost {
+                let p = match pools.iter().position(|e| e.0 == (src, it)) {
+                    Some(p) => p,
+                    None => {
+                        let s = &self.bs[si];
+                        // What sites set aside here; the rest of the set-aside isn't theirs.
+                        let for_sites: i32 = self
+                            .bs
+                            .iter()
+                            .filter(|b| b.site && !b.dead && b.src == Some(src))
+                            .map(|b| bld(b.kind).cost.iter().filter(|c| c.0 == it).map(|c| c.1).sum::<i32>())
+                            .sum();
+                        let others = (s.reserved(it) - for_sites).max(0);
+                        let extra = if coming { s.coming(it) } else { 0 };
+                        pools.push(((src, it), s.has(it) + extra - others));
+                        pools.len() - 1
+                    }
+                };
+                let share = pools[p].1.clamp(0, n);
+                pools[p].1 -= share;
+                out.push((bi, it, share, n));
+            }
+        }
+        out
+    }
+
     /// Sites gather their cost at the building they're built from; buildings hatch.
     pub(crate) fn sites_and_hatching(&mut self) {
         let t = self.t;
+        // A site is ready when its share of every item is all of it (see `site_shares`).
+        let shares = self.site_shares(false);
+        let ready = |bi: usize| shares.iter().filter(|s| s.0 == bi).all(|s| s.2 >= s.3);
         for bi in 0..self.bs.len() {
             let b = &self.bs[bi];
             if b.dead {
@@ -541,7 +622,7 @@ impl World {
                     continue;
                 }
                 let cost = bld(self.bs[bi].kind).cost;
-                if cost.iter().all(|(it, n)| self.bs[si].has(*it) >= *n) {
+                if ready(bi) && cost.iter().all(|(it, n)| self.bs[si].has(*it) >= *n) {
                     for (it, n) in cost {
                         self.bs[si].add(*it, -n);
                         self.bs[si].reserve(*it, -n);
@@ -640,7 +721,7 @@ pub fn hatch_cost(k: Kind) -> Vec<(Item, i32)> {
         _ => vec![],
     };
     if kind(k).role == Role::Hero {
-        v.push((Item::Dew, HATCH_PURSE));
+        v.push((Item::Dew, HATCH_PRICE + HATCH_PURSE));
     }
     v
 }

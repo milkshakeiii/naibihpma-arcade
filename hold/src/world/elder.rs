@@ -224,14 +224,10 @@ impl World {
         self.hall().map_or(0, |h| self.b(h).reserved(Item::Dew).min(self.b(h).has(Item::Dew)).max(0))
     }
 
-    /// Why the Elder can't spend `need` dew, in one line that fits the screen.
+    /// Why the Elder can't spend `need` dew. One plain line: the bar shows what's free and, in
+    /// brackets, what's set aside, so the refusal needn't explain it each time.
     pub fn short_of_dew(&self, need: i32) -> String {
-        let (free, held) = (self.free_dew(), self.held_dew());
-        if held > 0 {
-            format!("ONLY {free} DEW IS FREE. {held} IS SET ASIDE FOR SITES AND CARRIERS.")
-        } else {
-            format!("NOT ENOUGH DEW IN THE HALL: {free} OF {need}.")
-        }
+        format!("NOT ENOUGH DEW: {need} NEEDED")
     }
 
     pub fn post_reward(&mut self, kind: RKind, target: RTarget, dew: i32) -> Result<Id, String> {
@@ -737,6 +733,67 @@ mod tests {
         assert!(paid >= 4, "only {paid} of {} fetches were paid", seeds.len());
     }
 
+    /// Sites built from the same building take its stock in the order they were placed: a later,
+    /// cheaper site doesn't finish first on what an earlier one is waiting for, and the panel's
+    /// shares add up to what's there, not the whole stock for each.
+    #[test]
+    fn sites_take_their_materials_in_the_order_placed() {
+        let mut w = World::new(1);
+        let hall = w.hall().unwrap();
+        let hc = w.b(hall).centre();
+        let fw = w.b(hall).has(Item::Fungiwood);
+        let dew = w.b(hall).has(Item::Dew);
+        w.b_mut(hall).add(Item::Fungiwood, -fw);
+        w.b_mut(hall).add(Item::Dew, 50 - dew);
+        // A Burrow (60 dew, 4 fungiwood), then a Twig Loft (30 dew).
+        let at = crate::bot::Bot::site_for(&w, BKind::Burrow, hc).unwrap();
+        let first = w.order_build(hall, BKind::Burrow, at).unwrap();
+        let at = crate::bot::Bot::site_for(&w, BKind::TwigLoft, hc).unwrap();
+        let second = w.order_build(hall, BKind::TwigLoft, at).unwrap();
+        let share = |w: &World, b: Id| w.site_shares(false).iter().filter(|s| s.0 == w.bi(b).unwrap() && s.1 == Item::Dew).map(|s| s.2).sum::<i32>();
+        assert_eq!(share(&w, first), 50, "the first site has all the dew there is");
+        assert_eq!(share(&w, second), 0, "the second waits its turn");
+        w.sites_and_hatching();
+        assert!(w.b(second).site, "the Twig Loft doesn't jump the queue, though 30 of the 50 would do");
+        // Enough for both: the Burrow goes first, and the Twig Loft has what's left.
+        w.b_mut(hall).add(Item::Dew, 40);
+        w.b_mut(hall).add(Item::Fungiwood, 4);
+        w.sites_and_hatching();
+        assert!(!w.b(first).site && !w.b(second).site);
+        assert_eq!(w.b(hall).has(Item::Dew), 0);
+    }
+
+    /// Carriers bring the earliest site's materials before a later site's, wherever they stand.
+    #[test]
+    fn carriers_serve_the_earliest_site_first() {
+        let mut w = World::new(1);
+        let hall = w.hall().unwrap();
+        let hc = w.b(hall).centre();
+        let chorus = w.find_bld(BKind::ChorusLog).unwrap();
+        let burrow = w.find_bld(BKind::Burrow).unwrap();
+        // An Ember Log from the Chorus Log, then a Morel Cave from the Burrow.
+        let at = crate::bot::Bot::site_for(&w, BKind::EmberLog, hc).unwrap();
+        w.order_build(chorus, BKind::EmberLog, at).unwrap();
+        let at = crate::bot::Bot::site_for(&w, BKind::MorelCave, hc).unwrap();
+        w.order_build(burrow, BKind::MorelCave, at).unwrap();
+        // Only the sites want anything: no stock levels at either, and no fungiwood to bring.
+        for b in [burrow, chorus] {
+            let keeps: Vec<Item> = w.b(b).keeps.iter().map(|k| k.0).collect();
+            for it in keeps {
+                w.set_keep(b, it, 0);
+            }
+        }
+        let fw = w.b(hall).has(Item::Fungiwood);
+        w.b_mut(hall).add(Item::Fungiwood, -fw);
+        // A newt standing at the Burrow's door still carries for the Ember Log first.
+        let i = w.cs.iter().position(|c| c.kind == Kind::Newt).unwrap();
+        w.cs[i].pos = w.b(burrow).door();
+        match w.find_delivery(i) {
+            Some(Task::Deliver { item: Item::Dew, dst, .. }) => assert_eq!(dst, chorus),
+            other => panic!("expected dew for the Chorus Log, got {other:?}"),
+        }
+    }
+
     /// A site sets its cost aside in the building it's built from, and gives it back if raiders
     /// destroy it. (It used to stay set aside, and out of the Elder's reach, for good.) Rewards
     /// can't spend what's set aside, and say so.
@@ -748,10 +805,11 @@ mod tests {
         assert_eq!(w.held_dew(), 0);
         let at = crate::bot::Bot::site_for(&w, BKind::Burrow, w.b(hall).centre()).expect("room for a burrow");
         let site = w.order_build(hall, BKind::Burrow, at).expect("order the site");
-        assert_eq!(w.held_dew(), 20, "the burrow's 20 dew is set aside");
-        assert_eq!(w.free_dew(), free - 20);
-        let e = w.post_reward(RKind::Explore, RTarget::Square((60, 30)), free - 10).unwrap_err();
-        assert!(e.contains("SET ASIDE"), "the refusal says why: {e}");
+        let price = bld(BKind::Burrow).cost.iter().find(|x| x.0 == Item::Dew).unwrap().1;
+        assert_eq!(w.held_dew(), price, "the burrow's {price} dew is set aside");
+        assert_eq!(w.free_dew(), free - price);
+        let e = w.post_reward(RKind::Explore, RTarget::Square((60, 30)), free - price / 2).unwrap_err();
+        assert!(e.starts_with("NOT ENOUGH DEW"), "the refusal is the plain one: {e}");
         let bi = w.bi(site).unwrap();
         w.damage_bld(bi, 1, None);
         assert!(w.b(site).dead);

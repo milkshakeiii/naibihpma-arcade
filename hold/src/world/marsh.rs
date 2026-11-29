@@ -379,6 +379,7 @@ impl World {
     fn husk_tick(&mut self) {
         let t = self.t;
         let sp = self.find_bld(BKind::StarPond).filter(|b| self.b(*b).done());
+        let mut next_regrow: Option<(usize, i32)> = None;
         for h in 0..self.husks.len() {
             if self.husks[h].gone {
                 continue;
@@ -406,13 +407,28 @@ impl World {
             // At the Star Pond the axolotls regrow it, a level lower, when you've paid.
             if self.husks[h].home {
                 let Some(sp) = sp else { continue };
-                let cost = 10 * self.husks[h].was.level;
+                let cost = REGROW_PER_LEVEL * self.husks[h].was.level;
                 let spi = self.bi(sp).unwrap();
-                // Regrowing is the Elder's choice: REGROW on the Star Pond (document 07).
+                // Regrowing is the Elder's choice: REGROW on the Star Pond (document 07). Without
+                // it the husk rests in the pond after a while, and its home hatches anew (until
+                // then the home keeps its place, in case the Elder changes their mind).
                 if !self.bs[spi].regrow {
+                    if t >= self.husks[h].since + life {
+                        self.husks[h].gone = true;
+                        let purse = std::mem::take(&mut self.husks[h].was.purse);
+                        self.bs[spi].add(Item::Dew, purse);
+                        let name = self.husks[h].was.name.clone();
+                        self.note(format!("{name} WAS LAID TO REST IN THE STAR POND."));
+                    }
                     continue;
                 }
-                if self.bs[spi].has(Item::Dew) >= cost && t >= self.husks[h].since + 500 {
+                // The dew set aside for the next one counts as this husk's, not another site's.
+                let others = self.bs[spi].reserved(Item::Dew) - self.bs[spi].regrow_res;
+                if self.bs[spi].has(Item::Dew) - others < cost || t < self.husks[h].since + 500 {
+                    if next_regrow.is_none() {
+                        next_regrow = Some((spi, cost));
+                    }
+                } else {
                     self.bs[spi].add(Item::Dew, -cost);
                     self.husks[h].gone = true;
                     let mut c = (*self.husks[h].was).clone();
@@ -436,14 +452,17 @@ impl World {
                     let name = c.name.clone();
                     self.cs.push(c);
                     self.say(format!("{name} HAS BEEN REGROWN AT THE STAR POND."));
-                } else {
-                    // Ask the Star Pond to keep the dew for it.
-                    let want = cost;
-                    let have = self.bs[spi].keep(Item::Dew);
-                    if have < want {
-                        self.bs[spi].set_keep(Item::Dew, want.min(limit(BKind::StarPond, Item::Dew)));
-                    }
                 }
+            }
+        }
+        // Set aside the next one's dew at the Star Pond, and only the next one's: a set-aside
+        // may pass the Pond's stock limit, so a high-level hero can still come back.
+        if let Some(spi) = sp.and_then(|sp| self.bi(sp)) {
+            let want = next_regrow.filter(|x| x.0 == spi).map_or(0, |x| x.1);
+            let d = want - self.bs[spi].regrow_res;
+            if d != 0 {
+                self.bs[spi].reserve(Item::Dew, d);
+                self.bs[spi].regrow_res = want;
             }
         }
     }
@@ -880,6 +899,68 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A full Toad Hall whose bold toad PIP has died at level 12, its husk laid at the Star Pond.
+    fn pip_at_the_pond() -> (World, Id, Id, usize) {
+        let mut w = World::new_in(1, Scen::Starfall);
+        let sp = w.find_bld(BKind::StarPond).unwrap();
+        let th = w.find_bld(BKind::ToadHall).unwrap();
+        while w.cs.iter().filter(|c| !c.dead && c.home == Some(th) && c.kind == Kind::Toad).count() < 5 {
+            w.spawn(Kind::Toad, th, Team::Hold);
+        }
+        let pip = w.cs.iter().position(|c| c.name == "PIP").unwrap();
+        w.cs[pip].level = 12;
+        w.die(pip, None);
+        let h = w.husks.len() - 1;
+        w.husks[h].pos = w.b(sp).door();
+        w.husks[h].home = true;
+        w.husks[h].since = w.t;
+        (w, sp, th, h)
+    }
+
+    fn step(w: &mut World, n: u32) {
+        for _ in 0..n {
+            w.t += 1;
+            w.husk_tick();
+            w.sites_and_hatching();
+        }
+    }
+
+    /// With REGROW off, a husk at the Star Pond used to keep its place at home for good, so its
+    /// home never hatched again and the Hold's heroes dwindled. Now it rests in the pond after a
+    /// while, and its home hatches a new one.
+    #[test]
+    fn without_regrow_a_husk_rests_and_its_home_hatches_anew() {
+        let (mut w, _, th, h) = pip_at_the_pond();
+        w.b_mut(th).add(Item::Dew, 500);
+        step(&mut w, 600);
+        assert!(w.b(th).hatching.is_none(), "while it may still be regrown, the husk keeps its place");
+        step(&mut w, HUSK_TICKS + 12 * 300);
+        assert!(w.husks[h].gone, "without REGROW it rests in the pond");
+        assert!(!w.cs.iter().any(|c| c.name == "PIP" && !c.dead), "and isn't regrown");
+        assert!(w.b(th).hatching.is_some(), "and the Toad Hall hatches a new toad");
+    }
+
+    /// With REGROW on, the Star Pond sets aside the next husk's price even past its stock limit
+    /// (a level-12 hero's 360 dew; the old stock level stopped at 250, so it waited for ever),
+    /// and lets it go once the hero is back.
+    #[test]
+    fn regrowing_sets_aside_its_price_even_past_the_ponds_limit() {
+        let (mut w, sp, _, _) = pip_at_the_pond();
+        w.toggle_regrow(sp);
+        let price = REGROW_PER_LEVEL * 12;
+        assert!(price > limit(BKind::StarPond, Item::Dew));
+        step(&mut w, 1);
+        assert_eq!(w.b(sp).regrow_res, price);
+        assert!(w.want(w.b(sp), Item::Dew) >= price - w.b(sp).has(Item::Dew), "the Pond asks for it");
+        let have = w.b(sp).has(Item::Dew);
+        w.b_mut(sp).add(Item::Dew, price - have);
+        step(&mut w, 600);
+        let pip = w.cs.iter().find(|c| c.name == "PIP" && !c.dead).expect("PIP is regrown");
+        assert_eq!(pip.level, 11);
+        assert_eq!(w.b(sp).has(Item::Dew), 0);
+        assert_eq!(w.b(sp).regrow_res, 0, "and the set-aside is let go");
+    }
 
     /// Snakes come in from the map's edges whatever the Hold has destroyed. (They used to stop
     /// for good once the crows' roost fell, because the roost was where they were made.)

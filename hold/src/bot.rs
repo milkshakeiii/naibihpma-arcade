@@ -53,6 +53,9 @@ pub const ORDER_ALT: [BKind; 11] = [
     BKind::DaotsGrotto,
 ];
 
+/// The dew the steady Elder keeps free for rewards when it builds.
+const KEEP_FOR_REWARDS: i32 = 60;
+
 pub const ORDER: [BKind; 11] = [
     BKind::MorelCave,
     BKind::IroncapCave,
@@ -120,6 +123,12 @@ impl Bot {
         best.map(|b| b.1)
     }
 
+    /// Whether the Hall can pay for a building and still keep `KEEP_FOR_REWARDS` free.
+    fn affords(w: &World, k: BKind) -> bool {
+        let dew = bld(k).cost.iter().filter(|x| x.0 == Item::Dew).map(|x| x.1).sum::<i32>();
+        w.free_dew() >= dew + KEEP_FOR_REWARDS
+    }
+
     pub fn step(&mut self, w: &mut World) {
         if self.style == Style::Idle || w.t % 150 != 0 {
             return;
@@ -148,7 +157,19 @@ impl Bot {
             let start = [BKind::Burrow, BKind::TwigLoft, BKind::ChorusLog, BKind::ToadHall];
             let order = if self.uses(Lever::Order) { ORDER } else { ORDER_ALT };
             let mut want: Vec<BKind> = start.to_vec();
-            want.extend(order.iter().take(self.next + 1));
+            // A building still waiting on an orb doesn't hold up the rest of the order (with dear
+            // buildings, the dew sat idle while the bot waited for a Sun Orb).
+            let mut upto = self.next + 1;
+            for (j, k) in order.iter().enumerate().skip(self.next) {
+                upto = j + 1;
+                let built = w.bs.iter().any(|b| b.kind == *k && !b.dead);
+                let waits = !built
+                    && bld(*k).src.and_then(|s| w.find_bld(s)).is_none_or(|src| w.build_blocker(src, *k).is_some_and(|why| why.starts_with("NEEDS") || why == "NOT BUILT YET"));
+                if !waits {
+                    break;
+                }
+            }
+            want.extend(order.iter().take(upto));
             for k in want {
                 // Starfall: a building that costs a star waits until the Pond can spare it, and
                 // the Olm (five stars) never comes.
@@ -164,6 +185,10 @@ impl Bot {
                 let Some(src) = bld(k).src.and_then(|s| w.find_bld(s)) else { continue };
                 if w.build_blocker(src, k).is_some() {
                     continue;
+                }
+                // Keep some dew back for rewards: a site sets its whole price aside at once.
+                if !Bot::affords(w, k) {
+                    break;
                 }
                 if let Some(p) = Bot::site_for(w, k, hc) {
                     if w.order_build(src, k, p).is_ok() {
@@ -300,7 +325,12 @@ impl Bot {
             if self.uses(Lever::Stumps) && self.style == Style::Steady && target_up {
                 let tc = w.b(a.target).centre();
                 let near = w.bs.iter().any(|b| !b.dead && b.kind == BKind::WatchStump && b.dist_to(tc) <= 8);
-                if !near {
+                // Only with cap ingots to hand or a cave to dig them: a stump site that can't get
+                // its ingots waits for ever, and holds up every other site.
+                let ingots: i32 = w.hold_blds().map(|b| b.has(Item::CapIngot)).sum();
+                let can = ingots >= 2 || w.has_done(BKind::IroncapCave);
+                let pending = w.bs.iter().any(|b| b.team == Team::Hold && !b.dead && b.site);
+                if !near && can && !pending {
                     if let (Some(hall), Some(p)) = (w.hall(), Bot::site_for(w, BKind::WatchStump, tc)) {
                         let _ = w.order_build(hall, BKind::WatchStump, p);
                     }
@@ -311,7 +341,7 @@ impl Bot {
             // Two fern beds, on damp ground near the Hall, once there's dew to spare.
             let beds = w.bs.iter().filter(|b| !b.dead && b.kind == BKind::FernBed).count();
             let pending = w.bs.iter().any(|b| b.team == Team::Hold && !b.dead && b.site);
-            if beds < 2 && free >= 40 && !pending {
+            if beds < 2 && Bot::affords(w, BKind::FernBed) && !pending {
                 if let Some(hall) = w.hall() {
                     let hc = w.b(hall).centre();
                     let mut spots: Vec<(i32, (i32, i32))> = Vec::new();

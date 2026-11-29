@@ -54,7 +54,8 @@ Every button also has a key, its yellow letter.
 | Go to where the news happened | click the top line | J (again for the news before) |
 | The Ancient Magic | the wand icon | F4, then 1 to 5 |
 | Heroes, folk, rewards, log | the screens icon | F5, F6, F7, F8 |
-| Pause, fast | the icons | P or Space, F3 |
+| Pause | the pause icon | P or Space |
+| Speed: 1X, 2X, 4X, 8X | the fast icon, a step faster each click, then back to 1X | F3 |
 | The menu (restart, hints) | right-click or Esc with nothing selected | Esc |
 | Scanlines | | F2 |
 | Playtest feedback | | F9 |
@@ -74,7 +75,7 @@ The rules were ported to Rust with the enemies in, and tuned with scripted Elder
   - Their call reaches 8 squares.
   - Raids are smaller (1 to 3 herons), and raiders fly home after two minutes.
 - **Hold buildings** have about two and a half times document 02's health, and demolition difficulty 15. Small raids were flattening them in seconds.
-- **Costs:** the Spawning Pool costs 150 dew and the Olm's Cave 120.
+- **Costs:** the Spawning Pool costs 150 dew and the Olm's Cave 120 (since raised: see "Prices" below).
 - **Snapping turtles** have 30 health and a +6 shell; Gorf's Hollow has 400 health.
 - **Enemies stop at level 6.** In RockCollector every block teaches, which made the turtles unbeatable.
 - **Wisps** drain a dew every 300 ticks.
@@ -142,7 +143,7 @@ Fixes after the first fresh-player test, for both scenarios:
 Starfall also gained a clock to dawn or dusk on its goal line, a note on the Star Pond's panel about what hatching spends, and stars named as stars throughout.
 
 Dew and leeches, in both scenarios:
-- **The bar shows the Hall's free dew,** what the Elder can spend. A building site sets its whole cost aside where it's built from until all of it is there, and newts on their way to fetch dew set theirs aside. The Hall's panel shows what's set aside ("30 DEW (20 SET ASIDE)"), and a refused reward, puddle or spell says so ("ONLY 10 DEW IS FREE. 20 IS SET ASIDE FOR SITES AND CARRIERS."). Puddles and spells now spend only free dew, as rewards always did.
+- **The bar shows the Hall's free dew,** what the Elder can spend. A building site sets its whole cost aside where it's built from until all of it is there, and newts on their way to fetch dew set theirs aside. The Hall's panel shows what's set aside ("30 DEW (20 SET ASIDE)"), and a refused reward, puddle or spell says so ("ONLY 10 DEW IS FREE. 20 IS SET ASIDE FOR SITES AND CARRIERS."). Puddles and spells now spend only free dew, as rewards always did. (Since replaced by one convention for showing dew: see "Reading the game".)
 - **Fixed: a site destroyed by raiders kept its dew set aside for the rest of the game.** It now gives it back.
 - **Heroes clear leech pools near the Hold by habit:** a toad, at 2% each time it chooses, and a bullfrog near its pool, at 10%, with at most two at a pool. A pool now stands five to eight minutes rather than until a goliath frog comes.
 - **A cleared pool keeps new ones away for 10 minutes,** as document 03 says. It was never set, so a new pool could appear within the minute. Document 03's goliath frogs filling pools for good isn't built yet.
@@ -161,7 +162,7 @@ Starfall with the scripted Elder (`cargo run --release --bin probe -- --starfall
 
 Built on 2026-11-29 to document 07's defaults, without the dawn report, as Henry decided. In both scenarios:
 - **Gorf's assaults replace the raid timetable.** Gorf declares one a day ahead when the Hold clears a nest, reaches 8, 12 or 16 buildings, or a hero reaches the Hollow's ground. If two days pass with none of those, he grows bold and sends one at the Hall. A dotted line runs from the nest to the named target, with the number of herons and a countdown. Afterwards a pennant (held) or a heron's feather (fell) stays on the map.
-- **Defence:** CALL HOME (C) has the Chorus Toad call every hero within 40 squares back, once per half-day. Watch stumps (from the Hall: 6 fungiwood, 2 cap ingots) hold a newt who slings at anything hostile within 5 squares, harder and with poison if the stump keeps a venomiron catapult. Raiders go for a stump first. Folk run to the nearest refuge: home, the Hall or a stump.
+- **Defence:** CALL HOME (C) has the Chorus Toad call every hero within 40 squares back, once per half-day. Watch stumps (from the Hall: 6 fungiwood and 2 cap ingots, and since "Prices" 45 dew) hold a newt who slings at anything hostile within 5 squares, harder and with poison if the stump keeps a venomiron catapult. Raiders go for a stump first. Folk run to the nearest refuge: home, the Hall or a stump.
 - **Signals:**
   - **News stays on the top line:** deaths of heroes, buildings lost, lairs destroyed, assaults, finds. Click it, or press J, to go there; J again steps back through earlier news. The minimap pings where each happened.
   - **Routine lines go only to the log:** rewards taken, level-ups, purchases, falling stars.
@@ -169,9 +170,9 @@ Built on 2026-11-29 to document 07's defaults, without the dawn report, as Henry
   - **The reward panel** keeps its reasons after someone takes it.
   - **The first scenario's goal line** shows nests cleared and the Hollow's health.
   - **The end card** names what decided the game.
-- **Spots:** fern beds (from the Hall, 10 dew, 3 ferns, on damp ground), and nine wild patches per map under the fog. Exploring finds them, and folk work them within 12 squares of a Hold building.
+- **Spots:** fern beds (from the Hall, 10 dew and since "Prices" 30, 3 ferns, on damp ground), and nine wild patches per map under the fog. Exploring finds them, and folk work them within 12 squares of a Hold building.
 - **The map** is 140 x 70, with the Hold in a wide clearing and the first nest 30 squares away. The minimap is one pixel for two squares.
-- **The Star Pond regrows the fallen only when its REGROW switch is on** (off at the start), for every hero, not only axolotls.
+- **The Star Pond regrows the fallen only when its REGROW switch is on** (off at the start), for every hero, not only axolotls. With it off, a husk at the Pond rests there after a while (see "Prices").
 
 Where the build differs from document 07, found while tuning:
 - **A blow on a lair gives 1 experience,** and the lair's worth, (difficulty − 9)² x 8, is shared among its attackers when it falls. Before, each blow gave the whole (difficulty − 9)², up to a level a blow, and random play won.
@@ -218,6 +219,114 @@ What that test still found, not yet acted on:
 - **Dew piles up** past 1,000 with nothing worth buying, in both tests. The scripted Elder runs short because it spends on rewards, but a new player doesn't.
 - **The nests are a "too weak" wall early,** and herons by the nests take heroes, so a newcomer made little progress in 27 minutes (1 and 4 of 7 nests cleared).
 - **The Star Pond's deep pond and the caves' rock are hard to find** on the bigger map.
+
+## Prices (after document 07)
+
+Henry asked on 2026-11-29 whether buildings cost enough and whether regrowing a hero costs dew. I measured ten games of each scenario with the steady scripted Elder, and the answer was no.
+- **Buildings:** a whole town's dew came to about 5 minutes of income (about 70 to 145 dew a minute), in games of 40 to 60 minutes. Six buildings cost no dew at all.
+- **Rewards aren't a sink.** Heroes spend their purses in the Hold's shops, and the takings go back to the Hall.
+- **Deaths were cheap.** A new hero cost 10 dew, about 7 seconds of income. Regrowing cost 10 dew a level.
+- **So dew piled up.** The Hall ended 17 of the 20 games with over 1,000, and up to 9,200.
+
+What changed, in both scenarios:
+- **Buildings cost three times the dew,** and every one has a dew price: Twig Loft, Ember Log, Newt House, Fern Bed and Fairy Ring 30; Watch Stump 45; Burrow, Morel Cave, Ironcap Cave, Shell Forge and Cauldron 60; Star Pond 75; Toad Hall 90; Chorus Log and Daot's Grotto 150; the Olm's Cave 360; the Spawning Pool 450. Other materials are unchanged.
+- **Hatching a hero costs 40 dew** besides its 10-dew purse, so 50 in all, waited for at its home. A home's panel shows the wait: "NEXT TOAD: 20/50 DEW". Folk still cost 5.
+- **Regrowing costs 30 dew a level,** set aside at the Star Pond one husk at a time. A set-aside may go past the Pond's stock limit, so a high-level hero can come back. The old stock level stopped at 250, and a hero above level 8 would have waited for good.
+- **The Hall starts with 200 dew,** not 100. The guided start's Ironcap Cave line quotes its real price, and a test keeps them in step.
+- **Fixed: a husk at the Star Pond with REGROW off stayed there for good.** Its home still counted it as alive, so no replacement ever hatched, and the Hold's heroes dwindled. REGROW is off at the start. With REGROW kept off, 7 to 15 husks waited at the Pond on four of five seeds, and 3 or 4 heroes were left at 45 minutes. A husk at the Pond now rests there after its usual time (3 minutes plus 20 seconds a level, from when it arrives), and its home hatches a new hero. Its panel says how long is left and what regrowing would cost. Two tests cover it.
+
+The scripted Elder had to change too, because it couldn't play under scarcity:
+- **It doesn't wait on a building it can't get yet,** such as the Star Pond without a Sun Orb, or a building whose source isn't built. It used to stop building altogether while the dew piled up.
+- **It keeps 60 dew free for rewards** when it orders a building. A site sets its whole price aside at once, so rewards stopped and the Hold fell.
+- **It orders a watch stump only with cap ingots to hand or an Ironcap Cave.** A stump site without ingots waited for ever and held up every other site.
+- With the old prices, these changes take the steady Elder from 10 to 7 of 10 won in the first scenario. Its other three games: one lost, two unfinished.
+
+Price levels tried, steady Elder, first scenario, ten seeds (buildings x the old dew, then the hero and regrow prices):
+
+| Prices | Won / lost / unfinished | Median free dew at 30 minutes |
+|---|---|---|
+| Old (x1, 0, 10 a level) | 7 / 1 / 2 | 1,056 |
+| x2, 30, 20 | 4 / 2 / 4 | 806 |
+| **x3, 40, 30 (chosen)** | **5 / 3 / 2** | **460** |
+| x4, 60, 30 | 1 / 4 / 5 | 39 |
+
+At x4 with 60 a hero the Hall is empty from the fifth minute, rewards stop, and replacing the dead costs more than every building together.
+
+Median free dew in the Hall at 10, 20, 30, 40 and 50 minutes, in the games still going:
+
+| Elder | Old prices | New prices |
+|---|---|---|
+| Steady, first scenario | 416, 917, 1,056, 687, 1,262 | 96, 355, 460, 112, 89 |
+| Slow (acts once a minute), first scenario | 308, 786, 1,404, 1,635, 1,691 | 91, 397, 753, 195, 86 |
+| Steady, Starfall | 446, 1,234, 2,028, 3,467, 5,010 | 102, 243, 352, 497, 1,860 |
+
+The decisions test at the new prices, won / lost / unfinished at 75 minutes, with document 07's results in brackets (those were the older bot at the old prices):
+
+| Elder | First scenario | Starfall |
+|---|---|---|
+| Steady | 5 / 3 / 2 (9 / 0 / 1) | 8 / 0 / 2 (8 / 0 / 2) |
+| Does nothing | 0 / 10 / 0 (0 / 10 / 0) | 0 / 8 / 2 (0 / 10 / 0) |
+| Random | 0 / 9 / 1 (2 / 3 / 5) | 2 / 3 / 5 (1 / 3 / 6) |
+| Heroes only | 0 / 10 / 0 (0 / 10 / 0) | 2 / 8 / 0 (2 / 6 / 2) |
+| Sprawl | 0 / 10 / 0 (0 / 10 / 0) | 6 / 4 / 0 (5 / 4 / 1) |
+| Steady without Guard | 0 / 9 / 1 (6 / 2 / 2) | 7 / 3 / 0 (10 / 0 / 0) |
+| Steady without CALL HOME | 3 / 2 / 5 (9 / 1 / 0) | 8 / 0 / 2 (10 / 0 / 0) |
+| Steady without stumps | 3 / 4 / 3 (9 / 0 / 1) | 7 / 1 / 2 (7 / 0 / 3) |
+| Steady without gear | 0 / 10 / 0 (4 / 1 / 5) | 3 / 6 / 1 (4 / 4 / 2) |
+
+- **Better:** in the first scenario every bad plan now loses or stalls, and taking away any one lever (Guard, CALL HOME, stumps, gear) costs the steady Elder games. Random play no longer wins there.
+- **Harder and longer:** the steady Elder wins only half the first scenario, at 40 to 74 minutes. Two of its three losses came after the hour, when Gorf's assaults had grown: the Hold grows more slowly, but Gorf's clock didn't slow with it.
+- **Not yet:** Starfall's Hall still fills after 40 minutes; it earns more and has less to buy. CALL HOME and stumps still change little there, and sprawling still wins 6 of 10.
+
+## Reading the game (after Henry's notes, 2026-11-29)
+
+Henry asked for these after playing the new prices:
+- **Resource spots can be selected.** Click a fern, morel, ironcap, toadstool or puffball. The panel gives:
+  - its name: wild, a building's, or a planted bed
+  - what a pick gives, as an icon and a number
+  - what it's doing: growing and how far, ripe, picked and when it's back, or empty
+  - if it isn't growing, why: not damp, not night, a dry spell, or Gorf's curse
+  - who picks it, and whether a wild patch is in the Hold's reach
+
+  The growth rules and the panel share one function, so the panel can't drift from the rules.
+- **The build menu states facts instead of selling.** Each building gets one row:
+  - its name, and what blocks it in red ("ONLY ONE", "NEEDS A SUN ORB")
+  - its price as icons and numbers, red where the Hold hasn't got enough (dew against the free dew)
+  - up to two lines of facts read from the game data, each led by a verb and separated by dots: HOUSES, GROWS, PLANTS, MAKES (icons, with names when they fit), CASTS, and the few jobs data can't say ("CALLS HEROES HOME", "REGROWS FALLEN HEROES", "SLINGS AT RAIDERS", "A REFUGE"), then where it goes ("UNDER CLIFFS", "ON THE DEEP POND", "ON DAMP GROUND")
+
+  A building with nothing in stock shows the same facts in its panel. The old one-line descriptions, such as "LEADS TO IRON", are gone. A test checks that every building's facts fit.
+- **Dew has one convention.** The bar and the Hall's panel show the dew icon, the free dew, and the dew set aside in dim brackets: "29 (45)". A one-off line explains the brackets the first time dew is set aside. Refusals just say "NOT ENOUGH DEW: 30 NEEDED". A reward's panel shows its dew as an icon and number beside its title.
+- **Progress towards a price has one convention.** A site shows "MATERIALS AT THE HALL", and a home waiting to hatch shows "NEXT TOAD". Under that label, each thing is an icon with have/need.
+- **Four speeds:** 1X, 2X, 4X and 8X. The fast icon and F3 step through them and back to 1X. The speed shows under the minimap, beside the day, when it isn't 1X.
+
+## Sites in order (Henry, 2026-11-29)
+
+Henry saw dew spread across building sites, and asked that it, and every other material, go to sites in the order they were placed.
+
+Before, a site's materials gathered in one shared pile at the building it's built from:
+- **Completion:** any site whose whole price was in that pile finished, so a later, cheaper site could jump the queue.
+- **Carriers** brought things to whichever building wanted something nearest to them, so sites built from different buildings filled side by side.
+- **The site panel** showed the whole pile against each site, so two waiting sites looked as if they each had it.
+
+Now:
+- **Each site has a share of the pile, item by item,** given out in the order the sites were placed. A later site gets only what the earlier ones don't need. A site finishes when its share is all of its price. Set-asides that aren't for sites (a hatching, a regrowing, a carrier's pickup) come before sites, as they did. The function is `World::site_shares`.
+- **Carriers keep their usual priorities** (buildings with something set aside first, nearest first, then stock levels). A building is brought a site's material only when its site is first in line for that material. Carriers that served sites ahead of everything else starved hatching and gear deliveries: the steady Elder then won 0 to 1 of 10.
+- **The site panel shows its own share** as icons with have/need. If other sites are ahead of it, the panel says so: "2 SITES AHEAD OF IT".
+- Two tests cover it: a later, cheaper site doesn't finish first, and a carrier standing by a later site's source still brings the earliest site's dew.
+
+The decisions test with the queue, won / lost / unfinished, with the run before it in brackets:
+
+| Elder | First scenario | Starfall |
+|---|---|---|
+| Steady | 6 / 3 / 1 (5 / 3 / 2), won at 37 to 74 minutes | 8 / 0 / 2 (8 / 0 / 2) |
+| Does nothing | 0 / 10 / 0 (0 / 10 / 0) | 0 / 8 / 2 (0 / 8 / 2) |
+| Random | 0 / 10 / 0 (0 / 9 / 1) | 2 / 1 / 7 (2 / 3 / 5) |
+| Heroes only | 0 / 10 / 0 (0 / 10 / 0) | 2 / 8 / 0 (2 / 8 / 0) |
+| Sprawl | 0 / 10 / 0 (0 / 10 / 0) | 5 / 5 / 0 (6 / 4 / 0) |
+| Steady without Guard | 0 / 7 / 3 (0 / 9 / 1) | 8 / 2 / 0 (7 / 3 / 0) |
+| Steady without CALL HOME | 3 / 2 / 5 (3 / 2 / 5) | 8 / 0 / 2 (8 / 0 / 2) |
+| Steady without stumps | 2 / 6 / 2 (3 / 4 / 3) | 6 / 1 / 3 (7 / 1 / 2) |
+| Steady without gear | 0 / 10 / 0 (0 / 10 / 0) | 3 / 6 / 1 (3 / 6 / 1) |
 
 ## Files
 
