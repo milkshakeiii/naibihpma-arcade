@@ -6,6 +6,7 @@ Look-and-feel rules for small Rust games on a 400x300 VGA renderer, kept faithfu
 - [`visual_and_rendering_principles.md`](visual_and_rendering_principles.md): the longer rationale and implementation notes behind those rules.
 - [`music_listening_notes.md`](music_listening_notes.md): a catalog of the five mastered albums (`s1`–`s5`) used for game music.
 - [`hold/`](hold/): Naibihpma Hold v1, a Majesty-like village of amphibians in *The Enchanted Forest of Naibihpma*, built from the five design documents in `hold/design/`, with the album as its soundtrack. The first five-minute demo is kept in `hold/demo-v0/`.
+- [`tools/nb-pixel/`](tools/nb-pixel/): `nb-pixel`, a CLI that generates and extracts ungarbled native-grid pixel sprites and full-bleed backgrounds from Gemini Nano Banana 2.1.
 - [`.claude/skills/game-design/`](.claude/skills/game-design/): the process Claude follows to design games for Henry and show them to him, with its tests.
 
 The prototypes that used to live here (Interstellar Forager, Star Pond, Chuteworks, Mise en Space, and the roguelike lab) were removed on 2026-11-07. They remain in this repository's history up to b9303e8, and the `chuteworks-prototype` and `starpond-underbrush-prototype` branches still carry their own copies.
