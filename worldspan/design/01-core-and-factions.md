@@ -9,6 +9,12 @@ Draft 2, 2026-11-29. A fresh reviewer read draft 1. This draft fixes what it fou
 - the default pace is now simultaneous turns;
 - four claimed interactions are corrected, because the rules couldn't produce them.
 
+**Henry's review, the same day:**
+- simultaneous turns, "better than gameplay becoming twitchy";
+- the guesses for Lost Wing and Background Music Radiation are fine;
+- destroying the Core is the win;
+- 6 to 7 pieces a faction is good for a start.
+
 Working title. A PvP tower-building strategy game inspired by *NetStorm: Islands at War* (1997), with one faction for each album of *Many Worlds*. Only the core rules and the factions are here. The first minute, the demo slice and the art come in later documents, after Henry has reviewed this one.
 
 Every number is a first draft for a simulation to tune. "Tile" is one 8x8 square of the logical screen.
@@ -207,8 +213,14 @@ The default is **simultaneous turns**. Both players see the whole state, with th
 - Against a bot, planning has no time limit. In PvP, the round starts when both players press ready; the players can agree a planning limit if they want one.
 
 **Fighting:**
-- All the plans appear at once, and the world runs for five seconds.
+- All the plans appear at once, and the world runs for five seconds, as a short clip of real time.
 - Streams flow, guns fire, bridges crack and crumble, and pieces fall.
+- **Towers fire at their own rates.** Your actions don't trigger shots. In one round:
+  - a needle that fires every 0.5 seconds fires about 10 times;
+  - a Line gun that fires every 3 seconds fires once or twice.
+- Reload time carries over from round to round, so slow guns and fast guns stay different.
+- Every round can be replayed, or watched at half speed, before you plan the next one. You can see which shot broke which bridge.
+- Five seconds is a first guess, for the simulation to test against 3 and 8 seconds.
 - Every number in this document is in game seconds, and game time passes only while fighting. So "four fight rounds" is 20 game seconds.
 
 **Clashes:** if both players planned something on the same tile, both pieces cancel, and both get their Light back. Reading where the rival will reach next is part of the game.
@@ -637,9 +649,9 @@ You asked for less writing on screen and more icons and clear feedback. These ru
 - 640x360 scales to exact integer multiples of common screens: 3× is 1920x1080 and 4× is 2560x1440.
 - Everything else in `AGENTS.md` stays: indexed palette, integer pixels, 15 FPS ticks, the hardware pointer and scanlines.
 
-## Questions only Henry can answer
+## Henry's answers (2026-11-29)
 
-1. **Lost Wing and Background Music Radiation:** what are they about? The site gives only titles for Lost Wing. For Radiation it gives one line, plus an itch.io bundle that lists a different set of tracks. I guessed both factions from the track titles, and your words would replace the guesses.
-2. **Pace:** simultaneous turns are the default: plan with the clock stopped, then watch five seconds of fighting. The other choice is real-time PvP like NetStorm and StarCraft 2, with the same rules and the clock always running. Which do you want? Draft 1 defaulted to real time. I changed it because placing and facing are thinking actions, and five-second rounds show cause and effect clearly.
-3. **Win:** destroy the Core, which is the default. Or keep something of NetStorm's sacrifice climax, such as a Core that, at 0 HP, must be claimed by a bridge that holds while a five-rune countdown fills.
-4. **Roster size:** 6 to 7 pieces a faction, 47 in all. Is that the right density, or should each faction be smaller and deeper?
+1. **Lost Wing and Background Music Radiation:** the guessed worlds stand.
+2. **Pace:** simultaneous turns, as described in rule 8. Real-time play isn't planned.
+3. **Win:** destroy the Core.
+4. **Roster size:** 6 to 7 pieces a faction is good for a start.
