@@ -295,6 +295,14 @@ impl World {
         }
     }
 
+    /// A Fetch on something lying on the ground is still under way while one of its takers is
+    /// carrying the thing home: picking it up takes it off the ground, but the reward isn't over.
+    fn fetch_in_hand(&self, f: &Flag) -> bool {
+        f.kind == RKind::Fetch
+            && matches!(f.target, RTarget::Ground(_))
+            && self.cs.iter().any(|c| c.alive() && c.carry.is_some() && matches!(c.task, Task::Reward { f: id } if id == f.id))
+    }
+
     pub(crate) fn flags_tick(&mut self) {
         if self.t % 15 != 0 {
             return;
@@ -335,7 +343,7 @@ impl World {
                     }
                 }
                 _ => {
-                    if self.target_pos(f.target).is_none() {
+                    if self.target_pos(f.target).is_none() && !self.fetch_in_hand(&f) {
                         // The target's gone some other way: the dew comes back.
                         self.flags[k].done = true;
                         if let Some(h) = self.hall() {
@@ -387,6 +395,14 @@ impl World {
             (RKind::Fetch, RTarget::Ground(g)) => {
                 self.cs[i].said = "FETCHING".into();
                 let hall = self.hall().unwrap_or(0);
+                // Carrying it already: take it home. Picking it up cleared its claim, so another
+                // taker mustn't claim it from the ground then, or this one would give up.
+                if self.cs[i].carry.is_some() {
+                    return self.do_pickup_pub(i, g, hall);
+                }
+                if self.ground[g].gone {
+                    return true;
+                }
                 if self.ground[g].claim.is_none() || self.ground[g].claim == Some(self.cs[i].id) {
                     self.ground[g].claim = Some(self.cs[i].id);
                     self.do_pickup_pub(i, g, hall)
@@ -604,5 +620,39 @@ impl World {
         self.perform(i);
         let after = std::mem::replace(&mut self.cs[i].task, keep);
         matches!(after, Task::Idle { until: 0 })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A Fetch reward on something lying out is paid to the hero who carries it home. (It used to
+    /// cancel itself, refunding the dew, the moment the hero picked the thing up.)
+    #[test]
+    fn a_fetch_on_a_lying_orb_pays_the_hero_who_brings_it() {
+        let seeds = [1u64, 2, 3, 4, 5, 6];
+        let mut paid = 0;
+        for seed in seeds {
+            let mut w = World::new(seed);
+            let p = w.free_near((places::HALL.0 + 12, places::HALL.1 - 14));
+            w.drop_item(p, Item::MeteorOrb, 1);
+            let g = w.ground.iter().position(|g| !g.gone && g.item == Item::MeteorOrb).unwrap();
+            let f = w.post_reward(RKind::Fetch, RTarget::Ground(g), 30).expect("post the reward");
+            let mut got = false;
+            for _ in 0..3000 {
+                w.tick();
+                got |= w.events.iter().any(|e| matches!(e, Ev::Paid(30)));
+                w.events.clear();
+                if w.flag(f).is_none_or(|x| x.done) {
+                    break;
+                }
+            }
+            if got {
+                paid += 1;
+                assert!(!w.ground.iter().any(|g| !g.gone && g.item == Item::MeteorOrb), "seed {seed}: the orb was paid for but left lying");
+            }
+        }
+        assert!(paid >= 4, "only {paid} of {} fetches were paid", seeds.len());
     }
 }

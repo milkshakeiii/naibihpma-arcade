@@ -132,15 +132,10 @@ impl World {
                 1 => (self.rng.r(2, 40), 0),
                 _ => (self.rng.r(2, 40), MH - 1),
             };
+            // Snakes belong to no lair: they keep coming whatever the Hold destroys.
             let p = self.free_near(edge);
-            if let Some(roost) = self.find_bld(BKind::CrowRoost) {
-                let s = self.spawn(Kind::Snake, roost, Team::Wild);
-                let c = self.c_mut(s);
-                c.home = None;
-                c.pos = p;
-                c.from = p;
-                self.hint(hint::SNAKE);
-            }
+            self.spawn_at(Kind::Snake, None, p, Team::Wild);
+            self.hint(hint::SNAKE);
         }
         // A Sun Orb at the Hall.
         if t % 60 == 0 {
@@ -437,5 +432,26 @@ impl World {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Snakes come in from the map's edges whatever the Hold has destroyed. (They used to stop
+    /// for good once the crows' roost fell, because the roost was where they were made.)
+    #[test]
+    fn snakes_keep_coming_after_the_roost_falls() {
+        let mut w = World::new(4);
+        let roost = w.find_bld(BKind::CrowRoost).expect("a roost");
+        w.b_mut(roost).dead = true;
+        let mut came = false;
+        while w.t < 16 * MINUTE {
+            w.tick();
+            w.events.clear();
+            came |= w.cs.iter().any(|c| c.kind == Kind::Snake);
+        }
+        assert!(came, "no snakes came once the roost was gone");
     }
 }

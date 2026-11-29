@@ -109,11 +109,13 @@ With the scripted Elder, which never casts a spell or digs a puddle:
 | `src/bin/probe.rs` | `cargo run --release --bin probe [seed] [-v]` plays the scenario headless and prints how it went |
 | `src/bin/snap.rs` | `cargo run --release --bin snap -- <scene> out.ppm` writes a 2x screenshot |
 | `src/bin/play.rs` | `cargo run --release --bin play -- moves.txt out.ppm` replays a script of clicks, keys and waits, and writes the screen where it ends. The fresh-player tests used it. |
-| `design/` | The five design documents, the Majesty research, and the economy simulation they were tuned with |
+| `design/` | The five design documents v1 was built from, document 06 (a second scenario, not built), the Majesty research, and the economy simulation they were tuned with |
 | `web/` | The WebAssembly exports, the page, and `main.js` (scaling, cursor, input, soundtrack, sound effects, feedback) |
 
 `cargo test --release` runs:
 - the terrain checks
 - the guided start, played with the mouse and keys
 - a pass over every key and button
+- a Fetch reward on something lying out is paid to the hero who brings it home (fixed 2026-11-28: it used to refund itself on pickup)
+- snakes keep coming after the crows' roost falls (fixed 2026-11-28: they used to stop)
 - the balance gate: a steady Elder keeps the Hall for 30 minutes on at least four of five seeds

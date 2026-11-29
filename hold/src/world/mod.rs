@@ -774,6 +774,12 @@ impl World {
     }
 
     pub fn spawn(&mut self, k: Kind, home: Id, team: Team) -> Id {
+        let pos = self.free_near(self.b(home).door());
+        self.spawn_at(k, Some(home), pos, team)
+    }
+
+    /// Make a creature at a square, with or without a home (a snake from the map's edge has none).
+    pub fn spawn_at(&mut self, k: Kind, home: Option<Id>, pos: (i32, i32), team: Team) -> Id {
         let id = self.new_id();
         let info = kind(k);
         let mut attrs = [0; 6];
@@ -781,8 +787,6 @@ impl World {
             *v = 8 + self.rng.r(1, 7) + info.attrs[a];
         }
         let name = self.pick_name(k);
-        let b = self.b(home);
-        let pos = self.free_near(b.door());
         let trait_ = match self.rng.r(0, 4) {
             0 => Trait::Bold,
             1 => Trait::Greedy,
@@ -809,7 +813,7 @@ impl World {
             gear: Vec::new(),
             purse: 0,
             trait_,
-            home: Some(home),
+            home,
             task: Task::Idle { until: 0 },
             busy: self.rng.r(0, 30),
             used: Vec::new(),
