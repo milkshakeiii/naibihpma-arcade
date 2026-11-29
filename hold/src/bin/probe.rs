@@ -4,7 +4,7 @@
 
 use hold::bot::{Bot, Style};
 use hold::data::*;
-use hold::world::{clock, World};
+use hold::world::{clock, Scen, World};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -16,20 +16,21 @@ fn main() {
     } else {
         Style::Steady
     };
+    let scen = if args.iter().any(|a| a == "--starfall") { Scen::Starfall } else { Scen::Hollow };
     let seeds: Vec<u64> = match args.get(1).and_then(|s| s.parse().ok()) {
         Some(s) => vec![s],
         None => (1..=5).collect(),
     };
     let mut rows = Vec::new();
     for seed in seeds {
-        let mut w = World::new(seed);
+        let mut w = World::new_in(seed, scen);
         w.keep_log = verbose;
         let mut bot = Bot::new(style);
         let limit = 75 * MINUTE;
-        while w.over.is_none() && w.t < limit {
+        while w.over.is_none() && w.played() < limit {
             bot.step(&mut w);
             w.tick();
-            if verbose && w.t % (5 * MINUTE) == 0 {
+            if verbose && w.played() % (5 * MINUTE) == 0 {
                 report(&w);
             }
             w.events.clear();
@@ -48,8 +49,8 @@ fn main() {
             }
         }
         let result = match w.over {
-            Some(true) => format!("WON at {}", clock(w.t)),
-            Some(false) => format!("LOST at {}", clock(w.t)),
+            Some(true) => format!("WON at {}", clock(w.played())),
+            Some(false) => format!("LOST at {}", clock(w.played())),
             None => "unfinished at 75:00".into(),
         };
         println!("seed {seed}: {result}; deaths {}, kills {}", w.stats.deaths, w.stats.kills);
@@ -91,9 +92,17 @@ fn report(w: &World) {
     let hold = w.hold_count();
     let nests = w.bs.iter().filter(|b| !b.dead && matches!(b.kind, BKind::Nest | BKind::LoneNest)).count();
     let heroes: Vec<String> = w.cs.iter().filter(|c| c.alive() && c.hero()).map(|c| format!("{}{}:{}", &c.name[..2.min(c.name.len())], c.level, c.purse)).collect();
+    let stars = if w.starfall() {
+        let lying = w.ground.iter().filter(|g| !g.gone && hold::world::is_orb(g.item)).count();
+        let held = |k: BKind| -> i32 { w.bs.iter().filter(|b| !b.dead && b.kind == k).map(|b| b.has(Item::SunOrb) + b.has(Item::ClargentOrb) + b.has(Item::MeteorOrb)).sum() };
+        let herons = w.cs.iter().filter(|c| c.alive() && c.orb.is_some()).count();
+        format!(" pond {} lying {lying} roost {} stones {} herons {herons} fallen {}", w.pond_stars(), held(BKind::CrowRoost), held(BKind::GorfStone), w.sky.fallen)
+    } else {
+        String::new()
+    };
     println!(
-        "{} dew {hall:4} buildings {hold:2} nests {nests} {:?}\n      heroes {}",
-        clock(w.t),
+        "{} dew {hall:4} buildings {hold:2} nests {nests}{stars} {:?}\n      heroes {}",
+        clock(w.played()),
         kinds.iter().map(|(k, n)| format!("{}{}", &format!("{k:?}")[..3], n)).collect::<Vec<_>>(),
         heroes.join(" ")
     );

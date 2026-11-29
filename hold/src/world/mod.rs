@@ -17,6 +17,69 @@ use crate::terrain::{dist, idx, on_map, places, Map, Tile, MH, MW};
 
 pub type Id = u32;
 
+/// Which scenario is being played.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Scen {
+    /// The first: break Gorf's Hollow (document 05).
+    Hollow,
+    /// The second: keep twelve falling stars in the Star Pond (document 06).
+    Starfall,
+}
+
+impl Scen {
+    pub fn name(self) -> &'static str {
+        match self {
+            Scen::Hollow => "THE HOLLOW",
+            Scen::Starfall => "STARFALL",
+        }
+    }
+    pub fn goal(self) -> &'static str {
+        match self {
+            Scen::Hollow => "BREAK GORF'S HOLLOW, FAR TO THE EAST.",
+            Scen::Starfall => "KEEP TWELVE FALLING STARS IN THE STAR POND.",
+        }
+    }
+}
+
+/// Stars that fall, in the second scenario.
+pub const STARS_A_NIGHT: [usize; 6] = [2, 4, 5, 6, 5, 4];
+pub const STARS_LATE: usize = 2;
+pub const STARS_TO_LIGHT: i32 = 12;
+/// Folk carry a star only this near a Hold building; heroes go farther.
+pub const FOLK_STAR_RANGE: i32 = 12;
+pub const TOAD_STAR_RANGE: i32 = 25;
+pub const DIVE_RANGE: i32 = 20;
+pub const DIVE_TICKS: i32 = 100;
+pub const LIGHTING_WISPS: i32 = 5;
+pub const ROOST_BACK: u32 = 10 * MINUTE;
+/// How long a cleared leech pool keeps new ones away (document 03).
+pub const LEECH_BACK: u32 = 10 * MINUTE;
+/// Heroes clear leech pools by habit: how far they look, and how near the Hold the pool must be.
+pub const LEECH_LOOK: i32 = 15;
+pub const LEECH_NEAR_HOLD: i32 = 12;
+/// The chance, each time it chooses what to do, that a toad or a bullfrog goes to clear one.
+/// A toad chooses often, so at 2% a pool stands five to eight minutes (without the habit, until
+/// a goliath frog comes, often half an hour).
+pub const LEECH_HABIT_TOAD: i32 = 2;
+pub const LEECH_HABIT_BULLFROG: i32 = 10;
+
+#[derive(Clone, Debug, Default)]
+pub struct Sky {
+    /// Tonight's stars still to fall: when, where, what, and whether straight into the Star Pond.
+    pub due: Vec<(u32, (i32, i32), Item, bool)>,
+    /// The night (its day index plus one) whose stars are planned.
+    pub planned: u32,
+    pub cloudy: bool,
+    /// The Lighting: the Star Pond is lit tonight.
+    pub lit: bool,
+    pub fallen: u32,
+    pub twelve_seen: bool,
+}
+
+pub fn is_orb(i: Item) -> bool {
+    matches!(i, Item::SunOrb | Item::ClargentOrb | Item::MeteorOrb)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Trait {
     Bold,
@@ -285,6 +348,10 @@ pub enum Ev {
     Hint(u8),
     /// A blow, for drawing: from, to (squares), and 0 melee, 1 sling, 2 lightning, 3 pond light.
     Shot((i32, i32), (i32, i32), u8),
+    /// A star fell here (seen: not on a cloudy night).
+    Star((i32, i32), Item),
+    /// A workshop finished making an item.
+    Made(Id, Item),
 }
 
 pub struct World {
@@ -318,6 +385,13 @@ pub struct World {
     pub stats: Stats,
     /// Keep the whole event log (for the probe), not just the last 60 lines.
     pub keep_log: bool,
+    pub scen: Scen,
+    /// The tick the scenario starts at (the second starts a minute after the first dusk).
+    pub t0: u32,
+    pub sky: Sky,
+    /// The kinds of item the Hold has had, from the start or since made, so the first of a new
+    /// kind is announced.
+    pub had: Vec<Item>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -540,11 +614,16 @@ impl Creature {
 }
 
 impl World {
+    /// The first scenario.
     pub fn new(seed: u64) -> World {
+        World::new_in(seed, Scen::Hollow)
+    }
+
+    pub fn new_in(seed: u64, scen: Scen) -> World {
         let mut w = World {
             t: 0,
             rng: Rng::new(seed),
-            map: Map::new(),
+            map: if scen == Scen::Starfall { Map::starfall() } else { Map::new() },
             cs: Vec::new(),
             bs: Vec::new(),
             spots: Vec::new(),
@@ -570,9 +649,189 @@ impl World {
             newest_bld: places::HALL,
             stats: Stats::default(),
             keep_log: false,
+            scen,
+            t0: 0,
+            sky: Sky::default(),
+            had: Vec::new(),
         };
-        w.setup();
+        match scen {
+            Scen::Hollow => w.setup(),
+            Scen::Starfall => w.setup_starfall(),
+        }
+        let stocked = w.bs.iter().filter(|b| b.team == Team::Hold).flat_map(|b| b.stock.iter().filter(|s| s.1 > 0).map(|s| s.0));
+        let worn = w.cs.iter().filter(|c| c.team == Team::Hold).flat_map(|c| c.gear.iter().map(|g| g.1));
+        for it in stocked.chain(worn).collect::<Vec<_>>() {
+            if !w.had.contains(&it) {
+                w.had.push(it);
+            }
+        }
         w
+    }
+
+    pub fn starfall(&self) -> bool {
+        self.scen == Scen::Starfall
+    }
+
+    /// Game time since the scenario began.
+    pub fn played(&self) -> u32 {
+        self.t.saturating_sub(self.t0)
+    }
+
+    /// The second scenario's start (document 06): the first night, a minute after dusk.
+    fn setup_starfall(&mut self) {
+        use crate::terrain::starfall::*;
+        self.t = DUSK + MINUTE;
+        self.t0 = self.t;
+        self.next_snake = self.t0 + SNAKE_FROM_MIN * MINUTE;
+        self.sky.planned = 0;
+        let hall = self.place_bld(BKind::Hall, HALL, true);
+        let burrow = self.place_bld(BKind::Burrow, BURROW, true);
+        let loft = self.place_bld(BKind::TwigLoft, TWIG_LOFT, true);
+        let chorus = self.place_bld(BKind::ChorusLog, CHORUS_LOG, true);
+        let toads = self.place_bld(BKind::ToadHall, TOAD_HALL, true);
+        let pond = self.place_bld(BKind::StarPond, STAR_POND, true);
+        {
+            let h = self.b_mut(hall);
+            h.add(Item::Dew, 100);
+            h.add(Item::Fungiwood, 6);
+            h.add(Item::CapIngot, 3);
+            h.add(Item::WoodenShovel, 4);
+        }
+        // No star is spent unless the Elder chooses: hatching at the Pond starts off.
+        self.b_mut(pond).auto_hatch = false;
+        for i in 0..8 {
+            let c = self.spawn(Kind::Newt, hall, Team::Hold);
+            if i == 0 {
+                self.c_mut(c).name = "TWEN".into();
+            }
+        }
+        for _ in 0..2 {
+            self.spawn(Kind::Caecilian, burrow, Team::Hold);
+            self.spawn(Kind::TreeFrog, loft, Team::Hold);
+        }
+        self.spawn(Kind::ChorusToad, chorus, Team::Hold);
+        for (name, tr) in [("PIP", Trait::Bold), ("BUFO", Trait::Timid)] {
+            let c = self.spawn(Kind::Toad, toads, Team::Hold);
+            let c = self.c_mut(c);
+            c.name = name.into();
+            c.trait_ = tr;
+            c.gear.push((Slot::Sling, Item::Slingshot));
+            c.purse = 10;
+        }
+        let x = self.spawn(Kind::Axolotl, pond, Team::Hold);
+        {
+            let x = self.c_mut(x);
+            x.name = "XOLO".into();
+            x.trait_ = Trait::Steady;
+            x.purse = 10;
+        }
+        for s in self.spots.iter_mut() {
+            if s.owner == hall {
+                s.state = 2;
+            }
+        }
+        // The lairs: the herons hatch carrying nothing here, since the sky is the only source.
+        let raids = |m: &[u32], n: &[i32], t0: u32| -> Vec<(u32, i32)> { m.iter().zip(n).map(|(m, n)| (t0 + m * MINUTE, *n)).collect() };
+        let south = self.place_bld(BKind::Nest, SOUTH_NEST, true);
+        self.fill_lair(south, 3);
+        self.b_mut(south).waves = raids(&[4, 16, 28, 40], &[1, 1, 2, 2], self.t0);
+        let north = self.place_bld(BKind::Nest, NORTH_NEST, true);
+        self.fill_lair(north, 4);
+        self.b_mut(north).waves = raids(&[10, 22, 34], &[1, 2, 2], self.t0);
+        for p in ISLAND_NESTS {
+            let n = self.place_bld(BKind::Nest, p, true);
+            self.fill_lair(n, 4);
+            self.b_mut(n).waves = raids(&[15, 21, 27, 33], &[1, 2, 2, 2], self.t0);
+        }
+        let roost = self.place_bld(BKind::CrowRoost, ROOST, true);
+        self.fill_lair(roost, 2);
+        self.place_bld(BKind::GorfStone, OLD_STONE, true);
+        // The cliffs, where caves go, start explored, as in the first scenario.
+        for y in 0..11 {
+            for x in 0..32 {
+                self.map.explored[idx(x, y)] = true;
+            }
+        }
+        self.newest_bld = HALL;
+        self.reveal_all_near();
+    }
+
+    pub fn star_pond(&self) -> Option<Id> {
+        self.find_bld(BKind::StarPond)
+    }
+
+    /// Stars in the Star Pond: the second scenario's count.
+    pub fn pond_stars(&self) -> i32 {
+        self.star_pond().map_or(0, |p| {
+            let b = self.b(p);
+            b.has(Item::SunOrb) + b.has(Item::ClargentOrb) + b.has(Item::MeteorOrb)
+        })
+    }
+
+    /// A star lying in deep water has sunk: only a diver can bring it up.
+    pub fn sunk(&self, p: (i32, i32)) -> bool {
+        self.starfall() && self.map.at(p.0, p.1) == Tile::Deep
+    }
+
+    pub fn near_hold(&self, p: (i32, i32), r: i32) -> bool {
+        self.hold_blds().any(|b| b.dist_to(p) <= r)
+    }
+
+    /// An item's name as the player sees it: in Starfall the orbs are stars.
+    pub fn item_name(&self, it: Item) -> &'static str {
+        if self.starfall() {
+            match it {
+                Item::SunOrb => return "SUN STAR",
+                Item::ClargentOrb => return "CLARGENT STAR",
+                Item::MeteorOrb => return "METEOR STAR",
+                _ => {}
+            }
+        }
+        item(it).name
+    }
+
+    /// Where a carried orb goes: the Star Pond in the second scenario, the Hall in the first.
+    pub fn orb_home(&self) -> Id {
+        if self.starfall() {
+            if let Some(p) = self.star_pond() {
+                return p;
+            }
+        }
+        self.hall().unwrap_or(0)
+    }
+
+    /// Drop a star from the sky (or the lesson). Returns its place on the ground, if it lies there.
+    pub fn drop_star(&mut self, p: (i32, i32), it: Item, into_pond: bool) -> Option<usize> {
+        let seen = !self.sky.cloudy;
+        self.sky.fallen += 1;
+        let name = match it {
+            Item::SunOrb => "SUN",
+            Item::ClargentOrb => "CLARGENT",
+            _ => "METEOR",
+        };
+        if into_pond {
+            if let Some(sp) = self.star_pond() {
+                let c = self.b(sp).centre();
+                self.b_mut(sp).add(it, 1);
+                if seen {
+                    self.events.push(Ev::Star(c, it));
+                }
+                self.say(format!("A {name} STAR FELL STRAIGHT INTO THE STAR POND."));
+                return None;
+            }
+        }
+        self.drop_item(p, it, 1);
+        let g = self.ground.iter().position(|g| !g.gone && g.pos == p && g.item == it);
+        if seen {
+            self.map.reveal(p, 2);
+            self.events.push(Ev::Star(p, it));
+            if self.map.at(p.0, p.1) == Tile::Deep {
+                self.say(format!("A {name} STAR FELL. IT SANK IN THE WATER."));
+            } else {
+                self.say(format!("A {name} STAR FELL."));
+            }
+        }
+        g
     }
 
     fn new_id(&mut self) -> Id {
@@ -712,6 +971,15 @@ impl World {
                 }
             }
         }
+        // Starfall: no building keeps a star until the Elder raises its level (document 06), so
+        // nothing is spent from the Star Pond unasked.
+        if self.scen == Scen::Starfall && info.team == Team::Hold {
+            for o in [Item::SunOrb, Item::ClargentOrb, Item::MeteorOrb] {
+                if b.keep(o) > 0 {
+                    b.set_keep(o, 0);
+                }
+            }
+        }
         for y in pos.1..pos.1 + info.fp.1 {
             for x in pos.0..pos.0 + info.fp.0 {
                 if on_map(x, y) {
@@ -842,7 +1110,9 @@ impl World {
             c.skills[Skill::Enchanting as usize] = 8.0;
         }
         // What an enemy carries is rolled when it hatches, so a dream can see it (document 03).
+        // In Starfall the sky is the only source of stars, so nothing hatches carrying one.
         match k {
+            _ if self.scen == Scen::Starfall => {}
             Kind::Heron => {
                 c.orb = match self.rng.r(0, 6) {
                     0 => Some(Item::SunOrb),
@@ -956,6 +1226,9 @@ impl World {
         if !self.lesson {
             self.weather_tick();
             self.marsh_tick();
+            if self.scen == Scen::Starfall {
+                self.starfall_tick();
+            }
         }
         self.sites_and_hatching();
         self.flags_tick();
@@ -989,7 +1262,7 @@ impl World {
             self.over = Some(false);
             self.events.push(Ev::Lost);
             self.say("THE HALL HAS FALLEN.");
-        } else if !self.bs.iter().any(|b| b.kind == BKind::GorfHollow && !b.dead) {
+        } else if self.scen == Scen::Hollow && !self.bs.iter().any(|b| b.kind == BKind::GorfHollow && !b.dead) {
             self.over = Some(true);
             self.events.push(Ev::Won);
             self.say("GORF'S HOLLOW IS BROKEN. THE MARSH IS FREE.");
@@ -1044,6 +1317,22 @@ impl World {
     /// Take one step toward `to` (within `adj`); true when there.
     pub fn approach(&mut self, i: usize, to: (i32, i32), adj: i32) -> bool {
         let (pos, flies) = (self.cs[i].pos, self.cs[i].info().flies);
+        // A walker can end up on a building's square (a goal next to a door may be one). From
+        // deep inside a building every neighbour is blocked, so step out to open ground first.
+        if !flies && dist(pos, to) > adj && self.map.blocks_walk(pos.0, pos.1) {
+            let n = self.free_near(pos);
+            if n != pos {
+                let ticks = self.cs[i].move_ticks();
+                let c = &mut self.cs[i];
+                c.from = c.pos;
+                c.pos = n;
+                c.step_t = 0;
+                c.step_len = ticks;
+                c.busy = ticks * 10;
+                c.path.clear();
+                return false;
+            }
+        }
         if dist(pos, to) <= adj {
             self.cs[i].path.clear();
             // Arrived, but someone who got here first is standing on this square: take a free

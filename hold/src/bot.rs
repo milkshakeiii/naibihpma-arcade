@@ -3,7 +3,7 @@
 
 use crate::data::*;
 use crate::terrain::{dist, places, MH, MW};
-use crate::world::{RKind, RTarget, Task, World};
+use crate::world::{is_night, is_orb, RKind, RTarget, Task, World, STARS_TO_LIGHT};
 #[allow(unused_imports)]
 use crate::data::MINUTE;
 
@@ -88,6 +88,11 @@ impl Bot {
             let mut want: Vec<BKind> = start.to_vec();
             want.extend(ORDER.iter().take(self.next + 1));
             for k in want {
+                // Starfall: a building that costs a star waits until the Pond can spare it, and
+                // the Olm (five stars) never comes.
+                if w.starfall() && (k == BKind::OlmsCave || k == BKind::SpawningPool && w.pond_stars() < 7) {
+                    continue;
+                }
                 if w.bs.iter().any(|b| b.kind == k && !b.dead) {
                     if ORDER.get(self.next) == Some(&k) {
                         self.next += 1;
@@ -111,6 +116,9 @@ impl Bot {
         if self.style == Style::NoRewards {
             return;
         }
+        if w.starfall() {
+            self.starfall(w);
+        }
         // Rewards: the raiders first, then the nearest lairs it has seen, a few at a time.
         let open = w.flags.iter().filter(|f| !f.done).count();
         let raider = w.cs.iter().filter(|c| c.alive() && c.team == Team::Gorf && c.wave && w.hold_blds().any(|b| b.dist_to(c.pos) <= 12)).map(|c| c.id).next();
@@ -132,7 +140,7 @@ impl Bot {
         // Nothing left in sight: send someone to look further east.
         let seen_lairs = lairs.iter().filter(|(_, b)| w.b(*b).kind != BKind::GorfHollow).count();
         let heroes_now = w.cs.iter().filter(|c| c.alive() && c.hero()).count();
-        if seen_lairs < 2 && heroes_now >= 5 && w.t > 12 * MINUTE && !w.flags.iter().any(|f| !f.done && f.kind == RKind::Explore) && dew >= 40 {
+        if seen_lairs < 2 && heroes_now >= 5 && w.played() > 12 * MINUTE && !w.flags.iter().any(|f| !f.done && f.kind == RKind::Explore) && dew >= 40 {
             let mut east = 0;
             for y in 0..MH {
                 for x in 0..MW {
@@ -144,9 +152,12 @@ impl Bot {
             let p = ((east + 8).min(MW - 2), 21);
             let _ = w.post_reward(RKind::Explore, RTarget::Square(p), 30);
         }
+        if w.starfall() {
+            return;
+        }
         // The road to Gorf: once the Hold is strong, rewards on the turtles, then the Hollow.
         let heroes = w.cs.iter().filter(|c| c.alive() && c.hero()).count();
-        if heroes >= 8 && w.t > 30 * MINUTE && dew >= 80 {
+        if heroes >= 8 && w.played() > 30 * MINUTE && dew >= 80 {
             if let Some(t) = w.cs.iter().filter(|c| c.alive() && c.kind == Kind::Turtle).map(|c| c.id).next() {
                 if !w.flags.iter().any(|f| !f.done && f.target == RTarget::Creature(t)) && w.flags.iter().filter(|f| !f.done).count() < MAX_REWARDS {
                     let _ = w.post_reward(RKind::Attack, RTarget::Creature(t), 80);
@@ -162,7 +173,7 @@ impl Bot {
                 }
                 let is_hollow = w.b(*b).kind == BKind::GorfHollow;
                 let turtles = w.cs.iter().filter(|c| c.alive() && c.kind == Kind::Turtle).count();
-                if is_hollow && (heroes < 8 || w.t < 30 * MINUTE) {
+                if is_hollow && (heroes < 8 || w.played() < 30 * MINUTE) {
                     continue;
                 }
                 let _ = turtles;
@@ -195,6 +206,71 @@ impl Bot {
         }
         let _ = (places::HALL, Task::Sleep);
     }
+
+    /// Starfall (document 06): rewards on the stars the heroes won't go for, on the roost and the
+    /// stones holding stars, a second axolotl, and a guard on the Pond the night it's lit.
+    fn starfall(&mut self, w: &mut World) {
+        let Some(sp) = w.star_pond() else { return };
+        let open = |w: &World| w.flags.iter().filter(|f| !f.done).count();
+        let posted = |w: &World, t: RTarget| w.flags.iter().any(|f| !f.done && f.target == t);
+        // One more diver while the Pond has Sun stars to spare.
+        let axolotls = w.cs.iter().filter(|c| c.alive() && c.kind == Kind::Axolotl).count();
+        let want_hatch = axolotls < 2 && w.b(sp).has(Item::SunOrb) >= 2 && w.pond_stars() < STARS_TO_LIGHT;
+        if w.b(sp).auto_hatch != want_hatch {
+            w.toggle_auto_hatch(sp);
+        }
+        // The Lighting: keep heroes at the Pond.
+        if w.sky.lit && !posted(w, RTarget::Bldg(sp)) && open(w) < MAX_REWARDS {
+            let _ = w.post_reward(RKind::Guard, RTarget::Bldg(sp), 40);
+        }
+        // Stars far out at night, or sunk far from a diver.
+        let night = is_night(w.t);
+        let stars: Vec<(usize, bool)> = w
+            .ground
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| !g.gone && is_orb(g.item) && g.claim.is_none())
+            .filter(|(_, g)| w.map.explored[crate::terrain::idx(g.pos.0, g.pos.1)] || night && !w.sky.cloudy)
+            .map(|(k, g)| (k, w.sunk(g.pos)))
+            .collect();
+        let star_flags = w.flags.iter().filter(|f| !f.done && matches!(f.target, RTarget::Ground(_))).count();
+        let sunk_flags = w.flags.iter().filter(|f| !f.done && matches!(f.target, RTarget::Ground(g) if w.ground.get(g).is_some_and(|x| w.sunk(x.pos)))).count();
+        for (g, sunk) in stars {
+            if star_flags >= 3 || open(w) >= MAX_REWARDS {
+                break;
+            }
+            if sunk && sunk_flags >= axolotls {
+                continue;
+            }
+            let p = w.ground[g].pos;
+            let far = if sunk {
+                !w.cs.iter().any(|c| c.alive() && c.kind == Kind::Axolotl && dist(c.pos, p) <= 20)
+            } else {
+                night && !w.cs.iter().any(|c| c.alive() && c.kind == Kind::Toad && dist(c.pos, p) <= 25)
+            };
+            if far && !posted(w, RTarget::Ground(g)) {
+                let _ = w.post_reward(RKind::Fetch, RTarget::Ground(g), 25);
+                break;
+            }
+        }
+        // The roost and the stones keep what they took, and glow at night: rewards on them.
+        {
+            let banks: Vec<u32> = w
+                .bs
+                .iter()
+                .filter(|b| !b.dead && matches!(b.kind, BKind::CrowRoost | BKind::GorfStone))
+                .filter(|b| b.stock.iter().filter(|(it, _)| is_orb(*it)).map(|(_, n)| n).sum::<i32>() >= 1)
+                .filter(|b| w.map.explored[crate::terrain::idx(b.centre().0, b.centre().1)] || night && !w.sky.cloudy)
+                .map(|b| b.id)
+                .collect();
+            for b in banks {
+                if open(w) < MAX_REWARDS && !posted(w, RTarget::Bldg(b)) && w.hall().is_some_and(|h| w.b(h).has(Item::Dew) >= 80) {
+                    let _ = w.post_reward(RKind::Attack, RTarget::Bldg(b), 50);
+                    break;
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -219,6 +295,86 @@ mod tests {
             }
         }
         assert!(alive >= 4, "only {alive} of 5 seeds kept the Hall for 30 minutes");
+    }
+
+    /// Starfall's gate: a steady Elder lights the Star Pond within 60 minutes on most seeds, and
+    /// one who never posts a reward doesn't (document 06).
+    #[test]
+    fn a_steady_elder_lights_the_star_pond() {
+        use crate::world::Scen;
+        let run = |seed: u64, style: Style| -> Option<bool> {
+            let mut w = World::new_in(seed, Scen::Starfall);
+            let mut bot = Bot::new(style);
+            while w.over.is_none() && w.played() < 60 * MINUTE {
+                bot.step(&mut w);
+                w.tick();
+                w.events.clear();
+            }
+            w.over
+        };
+        let lit = [1, 2, 3, 4, 5].iter().filter(|s| run(**s, Style::Steady) == Some(true)).count();
+        assert!(lit >= 4, "only {lit} of 5 seeds lit the Pond in an hour");
+        let idle = [1, 2].iter().filter(|s| run(**s, Style::NoRewards) == Some(true)).count();
+        assert_eq!(idle, 0, "an Elder who posts no rewards lit the Pond");
+    }
+
+    /// Every item a workshop finishes is an event the game can draw, and the first of each new
+    /// kind is told once in the log; kinds the Hold starts with aren't told.
+    #[test]
+    fn finished_items_are_shown_and_new_kinds_announced_once() {
+        use crate::world::Ev;
+        let mut w = World::new(1);
+        let mut bot = Bot::new(Style::Steady);
+        let (mut made, mut told): (Vec<Item>, Vec<String>) = (Vec::new(), Vec::new());
+        while w.over.is_none() && w.t < 40 * MINUTE {
+            bot.step(&mut w);
+            w.tick();
+            for e in w.events.drain(..) {
+                match e {
+                    Ev::Made(_, it) => made.push(it),
+                    Ev::Say(s) if s.contains("MADE THE HOLD'S FIRST") => told.push(s),
+                    _ => {}
+                }
+            }
+        }
+        assert!(made.contains(&Item::WoodenShovel), "no wooden shovel was made");
+        assert!(!told.iter().any(|s| s.contains("WOODEN SHOVEL")), "the Hold starts with wooden shovels");
+        let new: Vec<Item> = made.iter().copied().filter(|it| !matches!(it, Item::WoodenShovel | Item::Slingshot)).collect();
+        assert!(!new.is_empty(), "nothing new was made in 40 minutes: {made:?}");
+        for it in &new {
+            let n = told.iter().filter(|s| s.ends_with(&format!("FIRST {}.", item(*it).name))).count();
+            assert_eq!(n, 1, "{} was told {n} times: {told:?}", item(*it).name);
+        }
+    }
+
+    /// Heroes clear leech pools near the Hold now and then with no reward on them (the scripted
+    /// Elder never posts one there), and a cleared pool keeps new ones away for ten minutes
+    /// (document 03).
+    #[test]
+    fn heroes_clear_leech_pools_and_they_stay_away_a_while() {
+        use crate::world::LEECH_BACK;
+        let mut cleared = 0;
+        for seed in [1, 2, 3] {
+            let mut w = World::new(seed);
+            let mut bot = Bot::new(Style::Steady);
+            let mut seen: Vec<usize> = Vec::new();
+            while w.over.is_none() && w.t < 30 * MINUTE {
+                bot.step(&mut w);
+                w.tick();
+                w.events.clear();
+                let last_cleared = w.bs.iter().filter(|b| b.kind == BKind::LeechPool && b.dead).map(|b| b.back_at - LEECH_BACK).max();
+                for b in w.bs.iter().filter(|b| b.kind == BKind::LeechPool && !b.dead) {
+                    if !seen.contains(&(b.id as usize)) {
+                        seen.push(b.id as usize);
+                        if let Some(c) = last_cleared {
+                            assert!(w.t >= c + LEECH_BACK, "seed {seed}: a pool came back {} ticks after one was cleared", w.t - c);
+                        }
+                    }
+                }
+            }
+            cleared += w.bs.iter().filter(|b| b.kind == BKind::LeechPool && b.dead).count();
+        }
+        assert!(cleared >= 3, "only {cleared} leech pools cleared in three half-hour games");
     }
 
     /// With nobody posting rewards, nothing ever crashes over a long game.

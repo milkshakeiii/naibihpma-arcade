@@ -13,7 +13,7 @@ use crate::fb::{Fb, FB_W};
 use crate::terrain::{dist, idx, on_map, Tile, MH, MW, SQ};
 use crate::world::elder::Answer;
 use crate::world::marsh::hint;
-use crate::world::{clock, day_tick, is_night, Ev, Id, RKind, RTarget, Task, World};
+use crate::world::{clock, day_tick, is_night, is_orb, Ev, Id, RKind, RTarget, Scen, Task, World, STARS_TO_LIGHT};
 
 pub const K_TAB: u8 = 1;
 pub const K_ENTER: u8 = 2;
@@ -56,7 +56,13 @@ pub mod sfx {
     pub const LEVEL: u32 = 8192;
     pub const BOLT: u32 = 16384;
     pub const NOPE: u32 = 32768;
+    pub const STAR: u32 = 65536;
+    pub const MADE: u32 = 131072;
 }
+
+/// How long a finished item's icon rises from its workshop, and holds, in frames.
+const MADE_RISE: u32 = 12;
+const MADE_HOLD: u32 = 8;
 
 #[derive(Clone, Copy, Debug)]
 pub enum In {
@@ -143,6 +149,7 @@ enum Act {
     Again,
     Start,
     FlagOf,
+    Scenario,
 }
 
 #[derive(Clone, Debug)]
@@ -167,6 +174,13 @@ pub enum Lesson {
     Raise,
     Cave,
     Wait,
+    // Starfall's (document 06).
+    SfGoal,
+    SfFetch,
+    SfNight,
+    SfDive,
+    SfDiver,
+    SfAlone,
     Done,
 }
 
@@ -205,6 +219,14 @@ pub struct Game {
     dew_hint: bool,
     /// W, A, S, D held.
     held: [bool; 4],
+    /// Which scenario the title has chosen.
+    pub scen: Scen,
+    /// Stars falling: where they land, what they are, and when (for the streak).
+    streaks: Vec<((i32, i32), Item, u32)>,
+    /// The guided start's two stars, on the ground.
+    lesson_g: [Option<usize>; 2],
+    /// Items just made: where the icon rises from (map pixels), what it is, and when.
+    mades: Vec<((i32, i32), Item, u32)>,
 }
 
 fn text_w(s: &str) -> i32 {
@@ -247,6 +269,10 @@ impl Game {
             shots: Vec::new(),
             dew_hint: false,
             held: [false; 4],
+            scen: Scen::Hollow,
+            streaks: Vec::new(),
+            lesson_g: [None, None],
+            mades: Vec::new(),
         };
         g.centre_on_hall();
         g.draw();
@@ -255,23 +281,45 @@ impl Game {
 
     fn restart(&mut self, lesson: bool) {
         self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-        self.world = World::new(self.seed);
+        self.world = World::new_in(self.seed, self.scen);
+        self.streaks.clear();
+        self.shots.clear();
+        self.mades.clear();
+        self.lesson_g = [None, None];
         self.sel = Sel::None;
         self.mode = Mode::Normal;
         self.paused = false;
         self.fast = false;
         self.line = None;
         self.message = None;
-        self.lesson = if lesson { Lesson::Elder } else { Lesson::Done };
+        self.lesson = if lesson { self.first_lesson() } else { Lesson::Done };
         self.world.lesson = lesson;
         self.lesson_t = 0;
         self.screen = Screen::Play;
         self.centre_on_hall();
     }
 
+    fn first_lesson(&self) -> Lesson {
+        if self.scen == Scen::Starfall {
+            Lesson::SfGoal
+        } else {
+            Lesson::Elder
+        }
+    }
+
+    /// Choose the scenario (on the title screen): a fresh world for it.
+    pub fn set_scen(&mut self, s: Scen) {
+        if self.world.scen != s || self.scen != s {
+            self.scen = s;
+            self.world = World::new_in(self.seed, s);
+            self.lesson_g = [None, None];
+            self.centre_on_hall();
+        }
+    }
+
     pub fn start(&mut self, lesson: bool) {
         self.screen = Screen::Play;
-        self.lesson = if lesson { Lesson::Elder } else { Lesson::Done };
+        self.lesson = if lesson { self.first_lesson() } else { Lesson::Done };
         self.world.lesson = lesson;
         self.lesson_t = 0;
         self.centre_on_hall();
@@ -300,6 +348,12 @@ impl Game {
             let c = self.world.b(h).centre();
             self.centre_on(c);
         }
+    }
+
+    /// Centre the view on a square (for screenshots and tests).
+    pub fn look_at(&mut self, sq: (i32, i32)) {
+        self.cam_goal = None;
+        self.centre_on(sq);
     }
 
     fn centre_on(&mut self, sq: (i32, i32)) {
@@ -346,7 +400,7 @@ impl Game {
             self.lesson_step();
             if self.lesson == Lesson::Done && self.hints_on && !self.dew_hint {
                 if let Some(h) = self.world.hall() {
-                    if self.world.b(h).has(Item::Dew) == 0 && self.world.t > 2 * MINUTE {
+                    if self.world.b(h).has(Item::Dew) == 0 && self.world.played() > 2 * MINUTE {
                         self.dew_hint = true;
                         self.say("THE HALL'S DEW GOES TO BUILDING AND HATCHING. HATCH:N SAVES IT.");
                     }
@@ -387,6 +441,24 @@ impl Game {
                         self.shots.push((a, b, k, self.tick));
                     }
                 }
+                Ev::Star(p, it) => {
+                    self.streaks.push((p, it, self.tick));
+                    self.sfx |= sfx::STAR;
+                }
+                Ev::Made(b, it) => {
+                    if let Some(bi) = self.world.bi(b) {
+                        // From the middle of the workshop's front, just above the maker's head.
+                        let bb = &self.world.bs[bi];
+                        let p = (bb.pos.0 * SQ + bb.fp.0 * SQ / 2, (bb.pos.1 + bb.fp.1) * SQ);
+                        let (cx, cy) = self.cam;
+                        if p.0 >= cx && p.0 < cx + FB_W && p.1 >= cy && p.1 < cy + VIEW_H + SQ {
+                            self.sfx |= sfx::MADE;
+                        }
+                        if self.mades.len() < 20 {
+                            self.mades.push((p, it, self.tick));
+                        }
+                    }
+                }
                 Ev::Hint(h) => {
                     if self.hints_on && self.lesson == Lesson::Done {
                         let s = match h {
@@ -396,6 +468,12 @@ impl Game {
                             hint::SNAKE => Some("A SNAKE. NEWT POISON WILL NOT STOP IT."),
                             hint::SUN_ORB => Some("A SUN ORB. THE STAR POND CAN BE RAISED."),
                             hint::STONE => Some("GORF'S STONE. ITS CURSE WILL SPREAD."),
+                            hint::WISP_STAR => Some("A WISP IS TAKING A STAR TO GORF'S STONE. A REWARD ON THE STONE WINS IT BACK."),
+                            hint::CROW_STAR => Some("CROWS TAKE WHAT'S LEFT LYING. THEIR ROOST KEEPS IT."),
+                            hint::HERON_STAR => Some("A HERON SWALLOWED A STAR. KILL IT TO GET IT BACK."),
+                            hint::STAR_SPENT => Some("EVERY STAR SPENT LEAVES THE POND. SEE ITS STOCK."),
+                            hint::TWELVE => Some("TWELVE. THE POND WILL LIGHT AT DUSK. KEEP THEM ALL NIGHT."),
+                            hint::DAWN => Some("DAWN. HERONS HUNT BY DAY: NIGHT IS SAFER FOR FETCHING."),
                             _ => None,
                         };
                         if let Some(s) = s {
@@ -489,8 +567,49 @@ impl Game {
             Lesson::Raise => "RAISE IT, IF BUFO IS WORTH IT.",
             Lesson::Cave => "THE CHORUS LOG CAN BUILD AN IRONCAP CAVE, UNDER THE CLIFFS.",
             Lesson::Wait => "IT WAITS FOR 20 DEW AND 4 FUNGIWOOD. NEWTS WILL CARRY THEM.",
+            Lesson::SfGoal if since < 70 => "THE STARS ARE FALLING. KEEP TWELVE IN THE STAR POND.",
+            Lesson::SfGoal => "YOU ARE THE ELDER. YOU CANNOT ORDER ANYONE.",
+            Lesson::SfFetch => "A STAR FELL FAR OUT, BY THE REEDS. OFFER DEW TO FETCH IT.",
+            Lesson::SfNight => "AT NIGHT THE HERONS ROOST ON THEIR NESTS. A TOAD WILL GO.",
+            Lesson::SfDive => "THAT ONE SANK. ONLY AXOLOTLS DIVE. OFFER DEW FOR IT TOO.",
+            Lesson::SfDiver => "ONLY XOLO CAN DIVE. PRESS MORE IF XOLO WANTS MORE.",
+            Lesson::SfAlone => "NEAR STARS THEY FETCH ALONE. BY DAY, THE HERONS HUNT.",
             Lesson::Done => return None,
         })
+    }
+
+    fn next_lesson(l: Lesson) -> Lesson {
+        match l {
+            Lesson::Elder => Lesson::Offer,
+            Lesson::Offer => Lesson::Weigh,
+            Lesson::Weigh => Lesson::Raise,
+            Lesson::Raise => Lesson::Cave,
+            Lesson::Cave => Lesson::Wait,
+            Lesson::SfGoal => Lesson::SfFetch,
+            Lesson::SfFetch => Lesson::SfNight,
+            Lesson::SfNight => Lesson::SfDive,
+            Lesson::SfDive => Lesson::SfDiver,
+            Lesson::SfDiver => Lesson::SfAlone,
+            _ => Lesson::Done,
+        }
+    }
+
+    /// A Fetch reward on the guided start's star `k`, if one is posted.
+    fn lesson_flag(&self, k: usize) -> Option<Id> {
+        let g = self.lesson_g[k]?;
+        self.world.flags.iter().find(|f| !f.done && f.kind == RKind::Fetch && f.target == RTarget::Ground(g)).map(|f| f.id)
+    }
+
+    /// Drop the guided start's star `k`, and show it.
+    fn lesson_drop(&mut self, k: usize) {
+        if self.lesson_g[k].is_some() {
+            return;
+        }
+        let p = crate::terrain::starfall::LESSON_STARS[k];
+        let it = if k == 0 { Item::SunOrb } else { Item::MeteorOrb };
+        self.lesson_g[k] = self.world.drop_star(p, it, false);
+        self.take_events();
+        self.pan_to(p);
     }
 
     fn lesson_step(&mut self) {
@@ -504,7 +623,24 @@ impl Game {
         let since = t - self.lesson_t;
         let nest = self.lesson_nest();
         let flag = nest.and_then(|n| self.world.flags.iter().find(|f| !f.done && f.target == RTarget::Bldg(n)).map(|f| f.id));
+        let taken = |g: &Game, k: usize| g.lesson_flag(k).and_then(|f| g.world.flag(f)).is_some_and(|f| !f.takers.is_empty());
         let next = match self.lesson {
+            Lesson::SfGoal => since > 140,
+            Lesson::SfFetch => {
+                if since == 1 {
+                    self.lesson_drop(0);
+                }
+                self.lesson_flag(0).is_some() || since > 1350
+            }
+            Lesson::SfNight => (taken(self, 0) && since > 45) || since > 200,
+            Lesson::SfDive => {
+                if since == 1 {
+                    self.lesson_drop(1);
+                }
+                self.lesson_flag(1).is_some() || since > 1350
+            }
+            Lesson::SfDiver => (taken(self, 1) && since > 60) || since > 600,
+            Lesson::SfAlone => since > 150,
             Lesson::Elder => since > 140,
             Lesson::Offer => {
                 if since == 1 {
@@ -543,18 +679,11 @@ impl Game {
             Lesson::Done => false,
         };
         if next {
-            self.lesson = match self.lesson {
-                Lesson::Elder => Lesson::Offer,
-                Lesson::Offer => Lesson::Weigh,
-                Lesson::Weigh => Lesson::Raise,
-                Lesson::Raise => Lesson::Cave,
-                Lesson::Cave => Lesson::Wait,
-                _ => Lesson::Done,
-            };
+            self.lesson = Self::next_lesson(self.lesson);
             self.lesson_t = t;
             if self.lesson == Lesson::Done {
                 self.world.lesson = false;
-                self.say("THE MARSH WAKES. HERONS AND WORSE WILL COME.");
+                self.say(if self.scen == Scen::Starfall { "THE MARSH WAKES. MORE STARS WILL FALL TONIGHT." } else { "THE MARSH WAKES. HERONS AND WORSE WILL COME." });
             }
         }
     }
@@ -628,9 +757,9 @@ impl Game {
         }
         // The spell list: click a spell to choose it.
         if self.mode == Mode::Spells {
-            let (wx, wy, ww) = (20, 140, 360);
-            if x >= wx && x < wx + ww && y >= wy && y < wy + 68 {
-                let row = (y - wy - 14) / 10;
+            let (wx, wy, ww) = (20, 122, 360);
+            if x >= wx && x < wx + ww && y >= wy && y < wy + 14 + 5 * 18 + 4 {
+                let row = (y - wy - 14) / 18;
                 if y >= wy + 14 && (0..5).contains(&row) {
                     self.sfx |= sfx::CLICK;
                     self.act(Act::Spell(SPELLS[row as usize]));
@@ -722,6 +851,19 @@ impl Game {
         }
     }
 
+    /// Where a reward's flag stands, in map pixels: on a creature it follows the creature as
+    /// drawn, between squares, rather than the square it's stepping to.
+    fn flag_at(&self, t: RTarget) -> Option<(i32, i32)> {
+        let w = &self.world;
+        if let RTarget::Creature(c) = t {
+            let k = w.ci(c).filter(|&k| w.cs[k].alive())?;
+            let (x, y) = w.cs[k].px();
+            return Some((x + 10, y - 14));
+        }
+        let p = w.target_pos(t)?;
+        Some((p.0 * SQ + 10, p.1 * SQ - 14))
+    }
+
     /// What's under the pointer: a creature, a reward flag, a husk, an item, then a building.
     fn pick_at(&self, sq: (i32, i32), px: (i32, i32)) -> Sel {
         let w = &self.world;
@@ -730,9 +872,7 @@ impl Game {
         }
         // Flags sit on their targets: a click on the flag itself selects the reward.
         for f in w.flags.iter().filter(|f| !f.done) {
-            if let Some(p) = w.target_pos(f.target) {
-                let fx = p.0 * SQ + 10;
-                let fy = p.1 * SQ - 14;
+            if let Some((fx, fy)) = self.flag_at(f.target) {
                 if px.0 >= fx && px.0 < fx + 8 && px.1 >= fy && px.1 < fy + 12 {
                     return Sel::Flag(f.id);
                 }
@@ -842,14 +982,14 @@ impl Game {
             K_TAB => self.tab(shift),
             K_ENTER if self.lesson != Lesson::Done && self.cursor_sq.is_none() && matches!(self.mode, Mode::Normal) => {
                 self.lesson_t = 0;
-                self.lesson = match self.lesson {
-                    Lesson::Elder => Lesson::Offer,
-                    Lesson::Offer => Lesson::Weigh,
-                    Lesson::Weigh => Lesson::Raise,
-                    Lesson::Raise => Lesson::Cave,
-                    Lesson::Cave => Lesson::Wait,
-                    _ => Lesson::Done,
-                };
+                // Skipping a step that drops a star still drops it.
+                if self.lesson == Lesson::SfFetch {
+                    self.lesson_drop(0);
+                }
+                if self.lesson == Lesson::SfDive {
+                    self.lesson_drop(1);
+                }
+                self.lesson = Self::next_lesson(self.lesson);
                 if self.lesson == Lesson::Done {
                     self.world.lesson = false;
                 }
@@ -1032,6 +1172,10 @@ impl Game {
             Act::Restart => self.restart(false),
             Act::Resume => self.mode = Mode::Normal,
             Act::Hints => self.hints_on = !self.hints_on,
+            Act::Scenario => {
+                let s = if self.scen == Scen::Starfall { Scen::Hollow } else { Scen::Starfall };
+                self.set_scen(s);
+            }
             Act::Pause => self.paused = !self.paused,
             Act::Fast => self.fast = !self.fast,
             Act::Magic => self.mode = if self.mode == Mode::Spells { Mode::Normal } else { Mode::Spells },
@@ -1058,6 +1202,10 @@ impl Game {
                         }
                         self.mode = Mode::Normal;
                     }
+                }
+                Err(e) if e == "NOT ENOUGH DEW" => {
+                    let s = self.world.short_of_dew(spell(s).cost);
+                    self.nope(s);
                 }
                 Err(e) => self.nope(e),
             },
@@ -1248,6 +1396,15 @@ impl Game {
     }
 
     fn pick_info_row(&mut self, info: Info, row: usize) {
+        // The hero and folk lists start with a header line.
+        let row = if matches!(info, Info::Heroes | Info::Folk) {
+            match row.checked_sub(1) {
+                Some(r) => r,
+                None => return,
+            }
+        } else {
+            row
+        };
         let ids: Vec<Id> = match info {
             Info::Heroes => self.world.cs.iter().filter(|c| c.alive() && c.hero() && c.team == Team::Hold).map(|c| c.id).collect(),
             Info::Folk => self.world.cs.iter().filter(|c| c.alive() && c.folk() && c.team == Team::Hold).map(|c| c.id).collect(),
@@ -1593,27 +1750,25 @@ impl Game {
                     self.fb.blit(s, h.pos.0 * SQ + 8 - s.w / 2 - cx, h.pos.1 * SQ + 15 - s.h - cy);
                 }
                 4 => {
-                    let g = &self.world.ground[id as usize];
+                    let g = self.world.ground[id as usize].clone();
                     let s = self.art.item(Self::item_look(g.item));
-                    self.fb.blit(s, g.pos.0 * SQ + 4 - cx, g.pos.1 * SQ + 6 - cy);
+                    let (gx, gy) = (g.pos.0 * SQ + 4 - cx, g.pos.1 * SQ + 6 - cy);
+                    let (sw, sh) = (s.w, s.h);
+                    self.fb.blit(s, gx, gy);
+                    if self.world.starfall() && is_orb(g.item) {
+                        if self.world.sunk(g.pos) {
+                            // Under the water: the deep shows through, every other pixel.
+                            self.fb.checker(gx, gy, sw, sh, DEEP1);
+                        }
+                        if is_night(self.world.t) {
+                            self.star_glow(gx + sw / 2, gy + sh / 2, g.item);
+                        }
+                    }
                 }
                 _ => self.draw_creature(id as usize),
             }
         }
         let w = &self.world;
-        // Reward flags on their targets.
-        for f in w.flags.iter().filter(|f| !f.done) {
-            if let Some(p) = w.target_pos(f.target) {
-                let (fx, fy) = (p.0 * SQ + 10 - cx, p.1 * SQ - 14 - cy);
-                let s = self.art.flag();
-                self.fb.blit(s, fx, fy);
-                let t = format!("{}", f.dew);
-                self.fb.text_shadow(&t, fx + 9, fy, KEY, 1);
-                if self.sel == Sel::Flag(f.id) {
-                    self.fb.frame_dotted(fx - 2, fy - 2, s.w + 4 + text_w(&t) + 2, s.h + 4, HILITE);
-                }
-            }
-        }
         // Blows: a pebble in flight, a spark where it lands, lightning, a ring of pond light.
         let tick = self.tick;
         self.shots.retain(|s| tick < s.3 + 8);
@@ -1663,6 +1818,13 @@ impl Game {
                 }
             }
         }
+        // Items just made rise a pixel a frame from their workshop's front, then hold.
+        self.mades.retain(|m| tick < m.2 + MADE_RISE + MADE_HOLD);
+        for &(p, it, born) in self.mades.clone().iter() {
+            let rise = ((tick - born).min(MADE_RISE)) as i32;
+            let s = self.art.item(Self::item_look(it)).clone();
+            self.fb.blit(&s, p.0 - s.w / 2 - cx, p.1 - s.h - 8 - rise - cy);
+        }
         // Fog: seen-but-not-now is dithered; never seen is black.
         for sy in y0..=(y0 + VIEW_H / SQ + 1) {
             for sx in x0..=(x0 + FB_W / SQ + 1) {
@@ -1678,6 +1840,23 @@ impl Game {
                 }
             }
         }
+        // Reward flags on their targets, over the fog so their numbers stay readable.
+        for f in self.world.flags.clone().iter().filter(|f| !f.done) {
+            if let Some((fx, fy)) = self.flag_at(f.target) {
+                let (fx, fy) = (fx - cx, fy - cy);
+                let s = self.art.flag();
+                self.fb.blit(s, fx, fy);
+                let t = format!("{}", f.dew);
+                self.fb.text_shadow(&t, fx + 9, fy, KEY, 1);
+                if self.sel == Sel::Flag(f.id) {
+                    self.fb.frame_dotted(fx - 2, fy - 2, s.w + 4 + text_w(&t) + 2, s.h + 4, HILITE);
+                }
+            }
+        }
+        if self.world.starfall() {
+            self.draw_star_things();
+        }
+        let w = &self.world;
         // The selection, drawn over the fog so its dots are never hidden by the fog's dither.
         match self.sel {
             Sel::B(b) => {
@@ -1755,6 +1934,149 @@ impl Game {
         }
     }
 
+    /// A star's colour: Sun yellow, Clargent pale blue, Meteor copper.
+    fn star_col(it: Item) -> u8 {
+        match it {
+            Item::SunOrb => KEY,
+            Item::ClargentOrb => DEW,
+            _ => COPPER1,
+        }
+    }
+
+    /// The glow round a lying star at night: four points, still (no flashing).
+    fn star_glow(&mut self, x: i32, y: i32, it: Item) {
+        let c = Self::star_col(it);
+        for (dx, dy) in [(0, -4), (0, 4), (-4, 0), (4, 0)] {
+            self.fb.pset(x + dx, y + dy, STAR);
+        }
+        for (dx, dy) in [(-2, -2), (2, -2), (-2, 2), (2, 2)] {
+            self.fb.pset(x + dx, y + dy, c);
+        }
+    }
+
+    /// Starfall's things drawn over the fog: stars glowing out in the dark, falling streaks, the
+    /// lit Pond, and the stones holding stars.
+    fn draw_star_things(&mut self) {
+        let (cx, cy) = self.cam;
+        let night = is_night(self.world.t);
+        let cloudy = self.world.sky.cloudy;
+        // A star lying out glows through the dark at night, even over ground never seen.
+        if night && !cloudy {
+            let stars: Vec<((i32, i32), Item)> = self.world.ground.iter().filter(|g| !g.gone && is_orb(g.item)).map(|g| (g.pos, g.item)).collect();
+            for (p, it) in stars {
+                if !self.world.visible(p) {
+                    let (x, y) = (p.0 * SQ + 8 - cx, p.1 * SQ + 9 - cy);
+                    if (-8..FB_W + 8).contains(&x) && (-8..VIEW_H + 8).contains(&y) {
+                        self.fb.rect(x - 1, y - 1, 3, 3, Self::star_col(it));
+                        self.fb.pset(x, y, STAR);
+                        self.star_glow(x, y, it);
+                    }
+                }
+            }
+        }
+        // Falling streaks: from up and to the left down to where each lands, then a flash.
+        let tick = self.tick;
+        self.streaks.retain(|s| tick < s.2 + 12);
+        for &(p, it, born) in self.streaks.clone().iter() {
+            let age = (tick - born) as i32;
+            let (bx, by) = (p.0 * SQ + 8 - cx, p.1 * SQ + 9 - cy);
+            let (ax, ay) = (bx - 120, by - 90);
+            if age < 8 {
+                let head = (ax + (bx - ax) * (age + 1) / 8, ay + (by - ay) * (age + 1) / 8);
+                let tail = (ax + (bx - ax) * age.saturating_sub(3).max(0) / 8, ay + (by - ay) * age.saturating_sub(3).max(0) / 8);
+                self.fb.line(tail.0, tail.1, head.0, head.1, Self::star_col(it));
+                self.fb.pset(head.0, head.1, STAR);
+            } else {
+                let r = age - 7;
+                for (dx, dy) in [(0, -1), (0, 1), (-1, 0), (1, 0)] {
+                    self.fb.pset(bx + dx * r * 2, by + dy * r * 2, STAR);
+                }
+            }
+        }
+        // The lit Pond: a ring of stars round it, turning slowly.
+        if let Some(sp) = self.world.star_pond() {
+            let b = self.world.b(sp).clone();
+            let (x0, y0) = (b.pos.0 * SQ - cx, b.pos.1 * SQ - cy);
+            let (w, h) = (b.fp.0 * SQ, b.fp.1 * SQ);
+            if self.world.sky.lit {
+                // Twelve points on a ring round the Pond, half of them bright at a time.
+                let (mx, my) = (x0 + w / 2, y0 + h / 2);
+                let (rx, ry) = (w / 2 + 10, h / 2 + 8);
+                let ring = [(0, -6), (3, -5), (5, -3), (6, 0), (5, 3), (3, 5), (0, 6), (-3, 5), (-5, 3), (-6, 0), (-5, -3), (-3, -5)];
+                let phase = (self.tick / 10) as usize % 2;
+                for (k, (dx, dy)) in ring.iter().enumerate() {
+                    let (px, py) = (mx + dx * rx / 6, my + dy * ry / 6);
+                    let c = if k % 2 == phase { STAR } else { KEY };
+                    self.fb.pset(px, py, c);
+                    if k % 2 == phase {
+                        for (ex, ey) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                            self.fb.pset(px + ex, py + ey, KEY);
+                        }
+                    }
+                }
+            }
+        }
+        // A stone or the roost holding stars glows through the dark too, so the Elder can find it.
+        if night && !cloudy {
+            let banks: Vec<((i32, i32), Item)> = self
+                .world
+                .bs
+                .iter()
+                .filter(|b| !b.dead && matches!(b.kind, BKind::GorfStone | BKind::CrowRoost) && !self.world.visible(b.centre()))
+                .filter_map(|b| [Item::SunOrb, Item::ClargentOrb, Item::MeteorOrb].into_iter().find(|o| b.has(*o) > 0).map(|o| (b.centre(), o)))
+                .collect();
+            for (p, it) in banks {
+                let (x, y) = (p.0 * SQ + 8 - cx, p.1 * SQ + 4 - cy);
+                if (-8..FB_W + 8).contains(&x) && (-8..VIEW_H + 8).contains(&y) {
+                    self.fb.rect(x - 1, y - 1, 3, 3, Self::star_col(it));
+                    self.fb.pset(x, y, STAR);
+                    self.star_glow(x, y, it);
+                }
+            }
+        }
+        // A Gorf's Stone holding stars shows them as points above it.
+        let stones: Vec<((i32, i32), i32)> = self
+            .world
+            .bs
+            .iter()
+            .filter(|b| !b.dead && matches!(b.kind, BKind::GorfStone | BKind::CrowRoost) && self.seen(b.centre()))
+            .map(|b| (b.pos, b.has(Item::SunOrb) + b.has(Item::ClargentOrb) + b.has(Item::MeteorOrb)))
+            .filter(|s| s.1 > 0)
+            .collect();
+        for (p, n) in stones {
+            for k in 0..n.min(6) {
+                self.fb.pset(p.0 * SQ - cx + 2 + k * 3, p.1 * SQ - cy - 4, STAR);
+            }
+        }
+    }
+
+    /// The goal line (Starfall): what counts, and where the Hold knows the others are.
+    fn draw_goal_line(&mut self) {
+        let w = &self.world;
+        let n = w.pond_stars();
+        let lit = if w.sky.lit { "  LIT: KEEP THEM TILL DAWN" } else { "" };
+        let dt = day_tick(w.t);
+        let when = if is_night(w.t) { format!("  DAWN IN {}", clock(DAY - dt)) } else { format!("  DUSK IN {}", clock(DUSK - dt)) };
+        let top = format!("POND {n}/{STARS_TO_LIGHT}{lit}{when}");
+        let known = |p: (i32, i32)| w.map.explored[idx(p.0, p.1)];
+        let carried = w.cs.iter().filter(|c| c.alive() && c.team == Team::Hold && c.carry.is_some_and(|x| is_orb(x.0))).count();
+        let sunk = w.ground.iter().filter(|g| !g.gone && is_orb(g.item) && w.sunk(g.pos) && known(g.pos)).count();
+        let lying = w.ground.iter().filter(|g| !g.gone && is_orb(g.item) && !w.sunk(g.pos) && (known(g.pos) || is_night(w.t) && !w.sky.cloudy)).count();
+        let held = |k: BKind| -> i32 { w.bs.iter().filter(|b| !b.dead && b.kind == k && known(b.centre())).map(|b| b.has(Item::SunOrb) + b.has(Item::ClargentOrb) + b.has(Item::MeteorOrb)).sum() };
+        let (roost, stones) = (held(BKind::CrowRoost), held(BKind::GorfStone));
+        let mut parts = Vec::new();
+        for (name, v) in [("LYING", lying as i32), ("CARRIED", carried as i32), ("SUNK", sunk as i32), ("ROOST", roost), ("STONES", stones)] {
+            if v > 0 {
+                parts.push(format!("{name} {v}"));
+            }
+        }
+        let y = 18;
+        self.fb.text_shadow(&top, 4, y, if n >= STARS_TO_LIGHT { GOOD } else { KEY }, 1);
+        if !parts.is_empty() {
+            self.fb.text_shadow(&parts.join("  "), 4, y + 9, TEXT, 1);
+        }
+    }
+
     fn draw_bld(&mut self, k: usize) {
         let (cx, cy) = self.cam;
         let b = self.world.bs[k].clone();
@@ -1812,6 +2134,10 @@ impl Game {
     }
 
     fn draw_overlays(&mut self) {
+        let window_open = matches!(self.mode, Mode::Info(_) | Mode::BuildMenu(_) | Mode::Stock(_) | Mode::Menu | Mode::Feedback | Mode::Note);
+        if self.world.starfall() && !window_open {
+            self.draw_goal_line();
+        }
         // The event line (or the lesson), above the panel.
         let lesson = self.lesson_line();
         let line = lesson.map(|s| s.to_string()).or_else(|| self.line.as_ref().filter(|l| self.tick < l.1).map(|l| l.0.clone()));
@@ -1833,7 +2159,7 @@ impl Game {
                 self.fb.text_centered(&m, FB_W / 2, 104, WARN, 1);
             }
         }
-        if self.paused && !matches!(self.mode, Mode::Menu) {
+        if self.paused && !matches!(self.mode, Mode::Menu | Mode::Info(_)) {
             self.fb.bevel(FB_W / 2 - 30, 18, 60, 13, PANEL, PANEL_HI, PANEL_LO);
             self.fb.text_centered("PAUSED", FB_W / 2, 21, KEY, 1);
         }
@@ -1854,6 +2180,7 @@ impl Game {
             _ => None,
         };
         if let Some(h) = hint {
+            self.fb.rect(0, VIEW_H - 13, FB_W, 13, SHADE);
             self.fb.text_shadow(&h, 4, VIEW_H - 11, KEY, 1);
         }
     }
@@ -1878,7 +2205,7 @@ impl Game {
             }
             let ic = self.art.item(Self::item_look(*it));
             self.fb.blit(ic, wx + 6, y);
-            self.fb.text(item(*it).name, wx + 16, y + 1, TEXT, 1);
+            self.fb.text(self.world.item_name(*it), wx + 16, y + 1, TEXT, 1);
             let t = format!("{}/{}", bb.has(*it), bb.keep(*it));
             self.fb.text(&t, wx + ww - 8 - text_w(&t), y + 1, if bb.has(*it) < bb.keep(*it) { WARN } else { TEXT }, 1);
         }
@@ -1938,10 +2265,10 @@ impl Game {
     }
 
     fn draw_spells(&mut self) {
-        let (wx, wy, ww) = (20, 140, 360);
-        self.window(wx, wy, ww, 14 + 5 * 10 + 4, "THE ANCIENT MAGIC (1-5)");
+        let (wx, wy, ww) = (20, 122, 360);
+        self.window(wx, wy, ww, 14 + 5 * 18 + 4, "THE ANCIENT MAGIC (1-5)");
         for (n, s) in SPELLS.iter().enumerate() {
-            let y = wy + 15 + n as i32 * 10;
+            let y = wy + 15 + n as i32 * 18;
             let state = self.world.spell_state(*s);
             let si = spell(*s);
             let ic = self.art.ui(match s {
@@ -1954,6 +2281,14 @@ impl Game {
             let _ = ic;
             self.fb.text(&format!("{}", n + 1), wx + 6, y, KEY, 1);
             self.fb.text(si.name, wx + 16, y, if state.is_ok() { TEXT } else { TEXT_DIM }, 1);
+            let what = match s {
+                Spell::RainCall => "RAIN ON A PLACE: NO DRYING",
+                Spell::OldSong => "BOLSTERS HEROES AT THE LOG",
+                Spell::Starlight => "SHOWS A PLACE, AND CARRIERS",
+                Spell::LeyLight => "LIFTS GORF'S CURSE THERE",
+                Spell::DeepCalling => "WAKES THE OLM",
+            };
+            self.fb.text(what, wx + 16, y + 8, TEXT_DIM, 1);
             let right = match state {
                 Ok(()) => format!("{} DEW", si.cost),
                 Err(e) => e,
@@ -1996,6 +2331,7 @@ impl Game {
         let mut lines: Vec<String> = Vec::new();
         match info {
             Info::Heroes | Info::Folk => {
+                lines.push(format!("{:<11} {:<11} {:<3} {:<7} {} {}", "NAME", "KIND", "LVL", "NATURE", if info == Info::Heroes { "PURSE" } else { "     " }, "DOING"));
                 for c in w.cs.iter().filter(|c| c.alive() && c.team == Team::Hold && (c.hero() == (info == Info::Heroes))) {
                     let purse = if c.hero() { format!("{:>4}", c.purse) } else { "    ".into() };
                     let mut s = format!("{:<11} {:<11} L{:<2} {:<7} {} {}", c.name, c.info().name, c.level, c.trait_.name(), purse, w.doing(c));
@@ -2010,16 +2346,18 @@ impl Game {
                         RTarget::Bldg(b) => bld(w.b(b).kind).name.to_string(),
                         RTarget::Square(p) => format!("SQUARE {},{}", p.0, p.1),
                         RTarget::Husk(_) => "A HUSK".into(),
-                        RTarget::Ground(g) => item(w.ground[g].item).name.to_string(),
+                        RTarget::Ground(g) => w.item_name(w.ground[g].item).to_string(),
                     };
-                    let mut s = format!("{:<8} {:<18} {:>4} DEW  {}", f.kind.name(), what, f.dew, w.candidate_summary(f.id));
+                    let mut what = what;
+                    what.truncate(14);
+                    let mut s = format!("{:<7} {:<14} {:>3} {}", f.kind.name(), what, f.dew, w.candidate_summary(f.id));
                     s.truncate(64);
                     lines.push(s);
                 }
             }
             Info::Log => {
                 for (t, s) in w.log.iter().rev() {
-                    let mut l = format!("{:>6} {}", clock(*t), s);
+                    let mut l = format!("{:>6} {}", clock(t.saturating_sub(w.t0)), s);
                     l.truncate(64);
                     lines.push(l);
                 }
@@ -2040,7 +2378,8 @@ impl Game {
         self.fb.blit(&hall, 200 - hall.w / 2, 170 - hall.h);
         self.fb.text_centered("NAIBIHPMA HOLD", 200, 60, KEY, 3);
         self.fb.text_centered("THE ENCHANTED FOREST OF NAIBIHPMA", 200, 92, TEXT, 1);
-        self.fb.text_centered("YOU ARE THE ELDER. THE HOLD DECIDES FOR ITSELF.", 200, 200, TEXT_DIM, 1);
+        self.fb.text_centered("YOU ARE THE ELDER. THE HOLD DECIDES FOR ITSELF.", 200, 186, TEXT_DIM, 1);
+        self.fb.text_centered(&format!("{}: {}", self.scen.name(), self.scen.goal()), 200, 200, KEY, 1);
         self.buttons_for_screen();
         let bts = self.buttons.clone();
         for b in bts {
@@ -2051,10 +2390,11 @@ impl Game {
     fn draw_end(&mut self) {
         self.fb.rect(0, 0, FB_W, 300, NIGHT);
         let won = self.world.over == Some(true);
-        self.fb.text_centered(if won { "THE MARSH IS FREE" } else { "THE HALL HAS FALLEN" }, 200, 70, if won { GOOD } else { BAD }, 2);
+        let won_text = if self.world.scen == Scen::Starfall { "THE STAR POND IS LIT" } else { "THE MARSH IS FREE" };
+        self.fb.text_centered(if won { won_text } else { "THE HALL HAS FALLEN" }, 200, 70, if won { GOOD } else { BAD }, 2);
         let w = &self.world;
         let lines = [
-            format!("TIME {}", clock(w.t)),
+            format!("TIME {}", clock(w.played())),
             format!("FALLEN {}   ENEMIES DEFEATED {}", w.stats.deaths, w.stats.kills),
             format!("BUILDINGS {}", w.hold_count()),
         ];
@@ -2072,9 +2412,11 @@ impl Game {
         let mut v = Vec::new();
         match self.screen {
             Screen::Title => {
-                v.push(Button { label: "START".into(), key: 'S', x: 160, y: 220, w: 80, h: 15, act: Act::Start, enabled: true, icon: None });
+                v.push(Button { label: "START".into(), key: 'S', x: 152, y: 220, w: 96, h: 15, act: Act::Start, enabled: true, icon: None });
+                let ml = format!("MAP: {}", if self.scen == Scen::Starfall { "STARFALL" } else { "HOLLOW" });
+                v.push(Button { label: ml, key: 'M', x: 152, y: 238, w: 96, h: 15, act: Act::Scenario, enabled: true, icon: None });
                 let hl = if self.hints_on { "HINTS ON" } else { "HINTS OFF" };
-                v.push(Button { label: hl.into(), key: 'H', x: 160, y: 240, w: 80, h: 15, act: Act::Hints, enabled: true, icon: None });
+                v.push(Button { label: hl.into(), key: 'H', x: 152, y: 256, w: 96, h: 15, act: Act::Hints, enabled: true, icon: None });
             }
             Screen::End => {
                 v.push(Button { label: "AGAIN".into(), key: 'A', x: 160, y: 200, w: 80, h: 15, act: Act::Again, enabled: true, icon: None });
@@ -2171,7 +2513,7 @@ impl Game {
                 if flag.is_some() {
                     v.push(("REWARD".into(), 'R', Act::FlagOf, true));
                 } else {
-                    v.push(("FETCH IT".into(), 'R', Act::Reward, true));
+                    v.push(("REWARD".into(), 'R', Act::Reward, true));
                 }
             }
             Sel::B(b) => {
@@ -2253,9 +2595,12 @@ impl Game {
         // The minimap and the status line.
         self.draw_minimap();
         let w = &self.world;
-        let dew = w.hall().map_or(0, |h| w.b(h).has(Item::Dew));
+        // The dew the Elder can spend; the Hall's panel shows what's set aside.
+        let dew = w.free_dew();
         let night = is_night(w.t);
-        let s = format!("{} {}", if night { "NIGHT" } else { "DAY" }, w.t / DAY + 1);
+        // Starfall starts at night: night n is followed by day n.
+        let n = if w.scen == Scen::Starfall && !night { w.t / DAY } else { w.t / DAY + 1 };
+        let s = format!("{} {}", if night { "NIGHT" } else { "DAY" }, n);
         let ic = self.art.item(ItemLook::Dew).clone();
         self.fb.text(&s, 300, 290, TEXT_DIM, 1);
         let x = 300 + text_w(&s) + 6;
@@ -2301,6 +2646,23 @@ impl Game {
         for p in foes {
             self.fb.pset(mx + p.0, my + p.1, WARN);
         }
+        if w.starfall() {
+            let glow = is_night(w.t) && !w.sky.cloudy;
+            let stars: Vec<((i32, i32), Item)> = w.ground.iter().filter(|g| !g.gone && is_orb(g.item) && (glow || w.map.explored[idx(g.pos.0, g.pos.1)])).map(|g| (g.pos, g.item)).collect();
+            for (p, it) in stars {
+                self.fb.pset(mx + p.0, my + p.1, Self::star_col(it));
+            }
+            let banks: Vec<(i32, i32)> = w
+                .bs
+                .iter()
+                .filter(|b| !b.dead && matches!(b.kind, BKind::GorfStone | BKind::CrowRoost) && (glow || w.map.explored[idx(b.centre().0, b.centre().1)]))
+                .filter(|b| b.has(Item::SunOrb) + b.has(Item::ClargentOrb) + b.has(Item::MeteorOrb) > 0)
+                .map(|b| b.centre())
+                .collect();
+            for p in banks {
+                self.fb.pset(mx + p.0, my + p.1 - 2, STAR);
+            }
+        }
         let (vx, vy) = (mx + self.cam.0 / SQ, my + self.cam.1 / SQ);
         self.fb.frame(vx, vy, FB_W / SQ, VIEW_H / SQ, TEXT);
     }
@@ -2310,7 +2672,11 @@ impl Game {
         let w = &self.world;
         match self.sel {
             Sel::None => {
-                let lines = ["GOAL: BREAK GORF'S", "HOLLOW, FAR EAST.", "CLICK THINGS, OR TAB.", "F5 HEROES F7 REWARDS", "F4 ANCIENT MAGIC"];
+                let lines = if w.scen == Scen::Starfall {
+                    ["GOAL: KEEP TWELVE", "STARS IN THE POND.", "CLICK A STAR: FETCH.", "F5 HEROES F7 REWARDS", "F4 ANCIENT MAGIC"]
+                } else {
+                    ["GOAL: BREAK GORF'S", "HOLLOW, FAR EAST.", "CLICK THINGS, OR TAB.", "F5 HEROES F7 REWARDS", "F4 ANCIENT MAGIC"]
+                };
                 for (n, l) in lines.iter().enumerate() {
                     self.fb.text(l, x, y + n as i32 * 10, if n < 2 { KEY } else { TEXT_DIM }, 1);
                 }
@@ -2351,7 +2717,7 @@ impl Game {
                 }
                 let mut doing = w.doing(&cr);
                 if let Some(o) = cr.orb.filter(|_| w.cs.iter().any(|h| h.dreamt == Some(crate::world::Vision::Orb(cr.id)))) {
-                    doing = format!("CARRIES A {}", item(o).name);
+                    doing = format!("CARRIES {}", with_a(item(o).name));
                 }
                 self.wrap(&doing, x, y + 34, 21, 2, TEXT);
             }
@@ -2383,13 +2749,24 @@ impl Game {
                     }
                 } else if bb.grown == 0 && bb.hp < bb.max_hp && bb.team == Team::Hold {
                     format!("BEING DUG UP: {}%", 100 * bb.hp / bb.max_hp)
-                } else if let Some((k, ready)) = bb.hatching {
-                    format!("HATCHING A {} ({})", kind(k).name, clock(ready.saturating_sub(w.t)))
+                } else if w.starfall() && bb.kind == BKind::StarPond {
+                    let hatch = if bb.auto_hatch { "HATCH:Y SPENDS A SUN STAR PER AXOLOTL." } else { "HATCH:N KEEPS THEM. HATCH:Y SPENDS ONE PER AXOLOTL." };
+                    format!("{}/{} STARS. {hatch}", w.pond_stars(), STARS_TO_LIGHT)
+                } else if let (Some((k, ready)), Team::Hold) = (bb.hatching, bb.team) {
+                    let a = if matches!(kind(k).name.chars().next(), Some('A' | 'E' | 'I' | 'O' | 'U')) { "AN" } else { "A" };
+                    format!("HATCHING {a} {} ({})", kind(k).name, clock(ready.saturating_sub(w.t)))
                 } else if bb.team != Team::Hold {
                     let n = w.cs.iter().filter(|c| c.home == Some(b) && c.alive() && dist(c.pos, bb.centre()) <= 3).count();
                     format!("{n} AT HOME")
                 } else {
-                    let st: Vec<String> = bb.stock.iter().filter(|s| s.1 > 0).take(4).map(|(i, n)| format!("{n} {}", item(*i).name)).collect();
+                    let held = if bb.kind == BKind::Hall { w.held_dew() } else { 0 };
+                    let st: Vec<String> = bb
+                        .stock
+                        .iter()
+                        .filter(|s| s.1 > 0)
+                        .take(4)
+                        .map(|(i, n)| if *i == Item::Dew && held > 0 { format!("{n} DEW ({held} SET ASIDE)") } else { format!("{n} {}", w.item_name(*i)) })
+                        .collect();
                     if st.is_empty() {
                         purpose(bb.kind).into()
                     } else {
@@ -2424,8 +2801,19 @@ impl Game {
             }
             Sel::Ground(g) => {
                 if let Some(gr) = w.ground.get(g).cloned() {
-                    self.fb.text(&format!("{} {}", gr.n, item(gr.item).name), x, y, KEY, 1);
-                    self.wrap("LYING ON THE GROUND. FOLK CARRY WHAT'S WANTED.", x, y + 12, 21, 3, TEXT_DIM);
+                    self.fb.text(&format!("{} {}", gr.n, w.item_name(gr.item)), x, y, KEY, 1);
+                    let note = if w.starfall() && is_orb(gr.item) {
+                        if w.sunk(gr.pos) {
+                            "SUNK IN DEEP WATER. ONLY AN AXOLOTL CAN DIVE FOR IT."
+                        } else if w.near_hold(gr.pos, crate::world::FOLK_STAR_RANGE) {
+                            "NEAR THE HOLD: NEWTS WILL CARRY IT TO THE STAR POND."
+                        } else {
+                            "FAR OUT. TOADS FETCH STARS AT NIGHT, OR OFFER DEW."
+                        }
+                    } else {
+                        "LYING ON THE GROUND. FOLK CARRY WHAT'S WANTED."
+                    };
+                    self.wrap(note, x, y + 12, 21, 3, TEXT_DIM);
                 }
             }
         }
@@ -2537,6 +2925,57 @@ mod tests {
         frames(&mut g, 200);
         assert_eq!(g.lesson, Lesson::Done);
         assert!(!g.world.lesson);
+    }
+
+    /// Starfall's guided start (document 06), with the mouse: choose the map, fetch a star, then a
+    /// sunk one, which only the axolotl takes.
+    #[test]
+    fn starfalls_guided_start_plays_with_the_mouse() {
+        let mut g = Game::new(7);
+        g.push(In::Char('m'));
+        frames(&mut g, 1);
+        assert_eq!(g.scen, Scen::Starfall);
+        g.push(In::Char('s'));
+        frames(&mut g, 2);
+        assert_eq!(g.screen, Screen::Play);
+        assert!(g.world.starfall());
+        frames(&mut g, 160);
+        assert_eq!(g.lesson, Lesson::SfFetch);
+        frames(&mut g, 2);
+        let g0 = g.lesson_g[0].expect("the lesson's first star fell");
+        let p = g.world.ground[g0].pos;
+        g.centre_on(p);
+        click_world(&mut g, p);
+        assert_eq!(g.sel, Sel::Ground(g0));
+        g.push(In::Char('r'));
+        frames(&mut g, 2);
+        assert!(g.lesson_flag(0).is_some(), "a reward on the star");
+        frames(&mut g, 260);
+        assert!(matches!(g.lesson, Lesson::SfDive), "lesson at {:?}", g.lesson);
+        frames(&mut g, 2);
+        let g1 = g.lesson_g[1].expect("the lesson's second star fell");
+        let p = g.world.ground[g1].pos;
+        assert!(g.world.sunk(p));
+        g.centre_on(p);
+        click_world(&mut g, p);
+        g.push(In::Char('r'));
+        frames(&mut g, 2);
+        let f = g.lesson_flag(1).expect("a reward on the sunk star");
+        let toad = g.world.cs.iter().position(|c| c.name == "PIP").unwrap();
+        assert_eq!(g.world.asking(toad, g.world.flag(f).unwrap()), Answer::CantDive);
+        // Xolo wants a little more than the first offer: raise it.
+        g.sel = Sel::Flag(f);
+        frames(&mut g, 1);
+        g.push(In::Char('m'));
+        frames(&mut g, 300);
+        let xolo = g.world.cs.iter().find(|c| c.name == "XOLO").unwrap().id;
+        assert!(g.world.flag(f).is_none_or(|x| x.takers.contains(&xolo)), "Xolo takes the dive");
+        frames(&mut g, 400);
+        assert_eq!(g.lesson, Lesson::Done);
+        assert!(!g.world.lesson);
+        // The stars come home to the Pond.
+        frames(&mut g, 1500);
+        assert!(g.world.pond_stars() >= 1, "no star reached the Pond");
     }
 
     #[test]

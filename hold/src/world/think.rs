@@ -176,7 +176,7 @@ impl World {
             let range = if k == Kind::ChorusToad { 40 } else { 20 };
             let armed = k == Kind::ChorusToad || self.cs[i].has_ability(Ability::ShovelBlow) && self.cs[i].has_shovel().is_some();
             if let Some(home) = self.home_door(i).filter(|_| armed) {
-                if let Some(e) = self.enemy_near_point(home, range, self.cs[i].team).filter(|e| self.c(*e).wave || self.c(*e).kind == Kind::Snake) {
+                if let Some(e) = self.enemy_near_point(home, range, self.cs[i].team).filter(|e| self.c(*e).wave || self.c(*e).kind == Kind::Snake || self.wisp_worth_striking(self.c(*e))) {
                     if self.danger(i) <= self.cs[i].enc() {
                         self.cs[i].said = "DEFENDING HOME".into();
                         return Task::Fight { t: e };
@@ -299,10 +299,19 @@ impl World {
             .map(|o| o.id)
     }
 
+    /// Starfall: a wisp carrying a star, or hanging at the Star Pond, is worth striking even for
+    /// folk (document 06). Otherwise wisps are left alone unless there's a reward on them.
+    pub(crate) fn wisp_worth_striking(&self, o: &Creature) -> bool {
+        self.scen == Scen::Starfall
+            && o.kind == Kind::Wisp
+            && !o.name.starts_with("SPIRIT OF ")
+            && (o.carry.is_some_and(|c| is_orb(c.0)) || self.star_pond().is_some_and(|p| self.b(p).dist_to(o.pos) <= 3))
+    }
+
     pub(crate) fn enemy_near_point(&self, p: (i32, i32), range: i32, team: Team) -> Option<Id> {
         self.cs
             .iter()
-            .filter(|o| o.alive() && o.team != team && o.team != Team::Wild && dist(o.pos, p) <= range && o.kind != Kind::Wisp && !(o.kind == Kind::Gorf && o.inside.is_some()))
+            .filter(|o| o.alive() && o.team != team && o.team != Team::Wild && dist(o.pos, p) <= range && (o.kind != Kind::Wisp || team == Team::Hold && self.wisp_worth_striking(o)) && !(o.kind == Kind::Gorf && o.inside.is_some()))
             .chain(self.cs.iter().filter(|o| o.alive() && o.team == Team::Wild && o.kind == Kind::Snake && dist(o.pos, p) <= range))
             .min_by_key(|o| dist(o.pos, p))
             .map(|o| o.id)
@@ -357,7 +366,7 @@ impl World {
         if self.chance(buy_chance) {
             if let Some(task) = self.equip_task(i, true) {
                 if let Task::Equip { item: it, .. } = task {
-                    self.cs[i].said = format!("BUYING A {}", item(it).name);
+                    self.cs[i].said = format!("BUYING {}", with_a(item(it).name));
                 }
                 return task;
             }
@@ -366,7 +375,7 @@ impl World {
 
         if let Some(e) = self.nearest_enemy(i, 7) {
             if self.odds_ok(i, e) && self.level_ok(i, e) {
-                self.cs[i].said = format!("FIGHTING A {}", self.c(e).info().name);
+                self.cs[i].said = format!("FIGHTING {}", with_a(self.c(e).info().name));
                 return Task::Fight { t: e };
             }
         }
@@ -420,6 +429,22 @@ impl World {
             return Task::Reward { f };
         }
         // Kind habits, by chance (document 01's draft table).
+        // Starfall: heroes fetch stars by habit, so rewards are for the ones they won't go for
+        // (document 06). They wait while the guided start is teaching the rewards.
+        if self.scen == Scen::Starfall && !self.lesson {
+            if k == Kind::Toad && is_night(t) && self.chance(60) {
+                if let Some(g) = self.star_to_fetch(i, TOAD_STAR_RANGE) {
+                    self.cs[i].said = "GOING FOR A STAR".into();
+                    return Task::PickUp { g, dst: self.orb_home() };
+                }
+            }
+            if matches!(k, Kind::Axolotl | Kind::Olm) && self.chance(85) {
+                if let Some(g) = self.sunk_star_near(i, DIVE_RANGE) {
+                    self.cs[i].said = "DIVING FOR A STAR".into();
+                    return Task::PickUp { g, dst: self.orb_home() };
+                }
+            }
+        }
         match k {
             Kind::Toad => {
                 if self.chance(85) {
@@ -433,7 +458,8 @@ impl World {
                 if self.chance(70) {
                     if let Some(g) = self.ground_to_fetch(i, 15) {
                         self.cs[i].said = "CARRYING SOMETHING HOME".into();
-                        return Task::PickUp { g, dst: self.hall().unwrap_or(0) };
+                        let dst = if is_orb(self.ground[g].item) { self.orb_home() } else { self.hall().unwrap_or(0) };
+                        return Task::PickUp { g, dst };
                     }
                 }
                 if self.chance(70) {
@@ -442,8 +468,14 @@ impl World {
                         return Task::Raid { b };
                     }
                 }
+                if self.chance(LEECH_HABIT_TOAD) {
+                    if let Some(b) = self.leech_pool_near(self.cs[i].pos, LEECH_LOOK) {
+                        self.cs[i].said = "CLEARING LEECHES".into();
+                        return Task::Raid { b };
+                    }
+                }
                 if is_night(t) && self.chance(50) {
-                    self.cs[i].said = "EATING MOTHS UNDER THE GLOWING LOGS".into();
+                    self.cs[i].said = "EATING MOTHS AT NIGHT".into();
                     return Task::Moths { until: t + 400 };
                 }
                 // Young toads tag along behind an older one from their hall.
@@ -475,6 +507,12 @@ impl World {
                     if let Some(e) = self.enemy_near_point(home, 8, Team::Hold) {
                         self.cs[i].said = "HOLDING ITS GROUND".into();
                         return Task::Fight { t: e };
+                    }
+                    if self.chance(LEECH_HABIT_BULLFROG) {
+                        if let Some(b) = self.leech_pool_near(home, LEECH_LOOK) {
+                            self.cs[i].said = "CLEARING LEECHES".into();
+                            return Task::Raid { b };
+                        }
                     }
                     if is_night(t) && self.chance(40) {
                         self.cs[i].said = "CALLING FROM THE POOL".into();
@@ -531,7 +569,8 @@ impl World {
             }
         }
         if let Some(g) = self.ground_to_fetch(i, 10) {
-            return Task::PickUp { g, dst: self.hall().unwrap_or(0) };
+            let dst = if is_orb(self.ground[g].item) { self.orb_home() } else { self.hall().unwrap_or(0) };
+            return Task::PickUp { g, dst };
         }
         if let Some(t) = self.rest_task(i) {
             self.cs[i].said = "RESTING".into();
@@ -589,13 +628,77 @@ impl World {
             .map(|b| b.id)
     }
 
+    /// A leech pool near the Hold and within `r` of a point, that fewer than two are already
+    /// clearing. Heroes clear these by habit, a little at a time.
+    fn leech_pool_near(&self, p: (i32, i32), r: i32) -> Option<Id> {
+        self.bs
+            .iter()
+            .filter(|b| !b.dead && b.kind == BKind::LeechPool && b.dist_to(p) <= r)
+            .filter(|b| self.hold_blds().any(|h| !h.site && h.dist_to(b.centre()) <= LEECH_NEAR_HOLD))
+            .filter(|b| self.cs.iter().filter(|c| c.alive() && matches!(c.task, Task::Raid { b: x } if x == b.id)).count() < 2)
+            .min_by_key(|b| b.dist_to(p))
+            .map(|b| b.id)
+    }
+
     fn ground_to_fetch(&self, i: usize, r: i32) -> Option<usize> {
         let p = self.cs[i].pos;
+        let diver = self.can_dive(i);
         self.ground
             .iter()
             .enumerate()
             .filter(|(_, g)| !g.gone && g.claim.is_none() && (g.item == Item::Dew || item(g.item).orb) && dist(g.pos, p) <= r)
-            .filter(|(_, g)| self.bld_at(g.pos).is_none())
+            .filter(|(_, g)| self.bld_at(g.pos).is_none() && (diver || !self.sunk(g.pos)))
+            .min_by_key(|(_, g)| dist(g.pos, p))
+            .map(|(gi, _)| gi)
+    }
+
+    /// Starfall: a stone or roost that takes in a star glows, and the Hold sees where it is.
+    fn star_banked(&mut self, bi: usize, it: Item) {
+        if self.scen == Scen::Starfall && is_orb(it) {
+            let c = self.bs[bi].centre();
+            self.map.reveal(c, 1);
+        }
+    }
+
+    pub(crate) fn can_dive(&self, i: usize) -> bool {
+        matches!(self.cs[i].kind, Kind::Axolotl | Kind::Olm)
+    }
+
+    /// A star lying out (not sunk) within `r`, for a toad's night habit. At night they glow, so a
+    /// toad sees them from anywhere in range.
+    fn star_to_fetch(&self, i: usize, r: i32) -> Option<usize> {
+        let p = self.cs[i].pos;
+        self.ground
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| !g.gone && g.claim.is_none() && is_orb(g.item) && dist(g.pos, p) <= r && !self.sunk(g.pos) && self.bld_at(g.pos).is_none())
+            .filter(|(_, g)| !self.by_a_nest(g.pos))
+            .min_by_key(|(_, g)| dist(g.pos, p))
+            .map(|(gi, _)| gi)
+    }
+
+    /// Close enough to a heron nest that its roosting herons would defend it.
+    fn by_a_nest(&self, p: (i32, i32)) -> bool {
+        self.bs.iter().any(|b| !b.dead && matches!(b.kind, BKind::Nest | BKind::LoneNest) && dist(b.door(), p) <= 6)
+    }
+
+    /// A sunk star within `r`, for an axolotl's habit.
+    fn sunk_star_near(&self, i: usize, r: i32) -> Option<usize> {
+        let p = self.cs[i].pos;
+        self.ground
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| !g.gone && g.claim.is_none() && is_orb(g.item) && dist(g.pos, p) <= r && self.sunk(g.pos))
+            .min_by_key(|(_, g)| dist(g.pos, p))
+            .map(|(gi, _)| gi)
+    }
+
+    /// A star lying out that a thief can reach: not sunk, not at a building, not being carried.
+    fn star_for_thief(&self, p: (i32, i32), r: i32) -> Option<usize> {
+        self.ground
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| !g.gone && g.claim.is_none() && is_orb(g.item) && dist(g.pos, p) <= r && !self.sunk(g.pos) && self.bld_at(g.pos).is_none())
             .min_by_key(|(_, g)| dist(g.pos, p))
             .map(|(gi, _)| gi)
     }
@@ -645,12 +748,14 @@ impl World {
                 self.cs[i].said = "WATCHING ITS NEST".into();
                 let home = home.unwrap_or(self.cs[i].pos);
                 // A raid is in and out: after two minutes, or badly hurt, a raider flies home.
-                if self.cs[i].wave && (t >= self.cs[i].wave_until || self.cs[i].hp() * 3 < self.cs[i].max_hp()) {
+                // Starfall: raiders go home at dusk, so the night is the herons' roost (document 06).
+                if self.cs[i].wave && (t >= self.cs[i].wave_until || self.cs[i].hp() * 3 < self.cs[i].max_hp() || night && self.scen == Scen::Starfall) {
                     self.cs[i].wave = false;
                     return Task::Roost;
                 }
                 if self.cs[i].wave {
                     if let Some(e) = self.nearest_enemy(i, 6) {
+                        self.cs[i].said = "RAIDING THE HOLD".into();
                         return Task::Hunt { t: e };
                     }
                     let p = self.cs[i].pos;
@@ -668,9 +773,16 @@ impl World {
                 if self.cs[i].dmg > 0 && self.chance(50) {
                     return Task::Roost;
                 }
-                if night {
+                if night || self.scen == Scen::Starfall && self.raining_at(home) {
                     self.cs[i].said = "ROOSTING".into();
                     return Task::Roost;
+                }
+                // Starfall: a heron that sees a lying star swallows it, as birds swallow grit.
+                if self.scen == Scen::Starfall && self.cs[i].orb.is_none() {
+                    if let Some(g) = self.star_for_thief(self.cs[i].pos, HERON_LOOK) {
+                        self.cs[i].said = "GOING FOR A STAR".into();
+                        return Task::Steal { g: Some(g), h: None };
+                    }
                 }
                 // By day all but two brooders fly out to hunt folk within 12 of the nest.
                 let lair = self.cs[i].home;
@@ -729,7 +841,7 @@ impl World {
                     .ground
                     .iter()
                     .enumerate()
-                    .filter(|(_, g)| !g.gone && g.claim.is_none() && t >= g.since + CROW_ITEM_AGE && self.bld_at(g.pos).is_none())
+                    .filter(|(_, g)| !g.gone && g.claim.is_none() && t >= g.since + CROW_ITEM_AGE && self.bld_at(g.pos).is_none() && !self.sunk(g.pos))
                     .min_by_key(|(_, g)| dist(g.pos, p))
                     .map(|(gi, _)| gi);
                 if let Some(g) = g {
@@ -751,9 +863,30 @@ impl World {
                     return Task::Gone;
                 }
                 let p = self.cs[i].pos;
+                // Starfall: a wisp with a star takes it home to its stone; in rain it stays there.
+                if self.scen == Scen::Starfall {
+                    let home_c = self.cs[i].home.and_then(|h| self.bi(h)).map(|bi| self.bs[bi].centre()).unwrap_or(p);
+                    if self.cs[i].carry.is_some() || self.raining_at(home_c) {
+                        self.cs[i].said = if self.cs[i].carry.is_some() { "TAKING A STAR TO GORF'S STONE".into() } else { "KEPT IN BY THE RAIN".into() };
+                        return Task::Roost;
+                    }
+                }
                 // The bullfrog's call draws wisps from 20 squares.
                 if let Some(b) = self.cs.iter().find(|o| o.alive() && o.kind == Kind::Bullfrog && o.said.starts_with("CALLING") && dist(o.pos, p) <= 20).map(|o| o.id) {
                     return Task::Hunt { t: b };
+                }
+                if self.scen == Scen::Starfall {
+                    // The Lighting: every wisp goes for the Star Pond itself.
+                    if self.sky.lit {
+                        if let Some(sp) = self.star_pond() {
+                            self.cs[i].said = "COMING FOR THE STAR POND".into();
+                            return Task::Drain { b: Some(sp), s: None, until: t + DAY };
+                        }
+                    }
+                    if let Some(g) = self.star_for_thief(p, 30) {
+                        self.cs[i].said = "GOING FOR A STAR".into();
+                        return Task::Steal { g: Some(g), h: None };
+                    }
                 }
                 let fern = self.spots.iter().enumerate().filter(|(_, s)| s.kind == SpotKind::Fern && s.state == 2 && s.drained < spot(SpotKind::Fern).n && dist(s.pos, p) <= 30).min_by_key(|(_, s)| dist(s.pos, p)).map(|(si, _)| si);
                 let bld_dew = self.bs.iter().filter(|b| b.team == Team::Hold && b.done() && b.has(Item::Dew) > 0 && b.dist_to(p) <= 30).min_by_key(|b| b.dist_to(p)).map(|b| b.id);
@@ -960,6 +1093,7 @@ impl World {
                         c.busy = cd * 10;
                         if let Some((it, n)) = c.carry.take() {
                             self.bs[bi].add(it, n);
+                            self.star_banked(bi, it);
                         }
                     }
                     self.cs[i].busy = self.cs[i].busy.max(200);
@@ -981,6 +1115,11 @@ impl World {
             Task::Gone => {
                 if let Some(d) = self.home_door(i) {
                     if self.approach(i, d, 1) {
+                        // What it carried goes into its stone.
+                        if let (Some((it, n)), Some(bi)) = (self.cs[i].carry.take(), self.cs[i].home.and_then(|h| self.bi(h))) {
+                            self.bs[bi].add(it, n);
+                            self.star_banked(bi, it);
+                        }
                         self.cs[i].dead = true;
                     }
                     false
@@ -1026,7 +1165,7 @@ impl World {
         c.busy = 100;
         if pay {
             let name = c.name.clone();
-            self.say(format!("{name} BOUGHT A {}.", item(it).name));
+            self.say(format!("{name} BOUGHT {}.", with_a(item(it).name)));
             self.stats.note(&format!("first {} bought", item(it).name), self.t);
         }
         true
@@ -1221,7 +1360,17 @@ impl World {
                 return true;
             }
             let p = self.ground[g].pos;
+            // A sunk star: only a diver can bring it up, and diving takes a while.
+            let sunk = self.sunk(p);
+            if sunk && !self.can_dive(i) {
+                return true;
+            }
             if !self.approach(i, p, 0) {
+                return false;
+            }
+            if sunk && self.cs[i].said != "DIVING" {
+                self.cs[i].said = "DIVING".into();
+                self.cs[i].busy = DIVE_TICKS * 10;
                 return false;
             }
             let gr = &mut self.ground[g];
@@ -1260,7 +1409,29 @@ impl World {
             }
             let gr = &mut self.ground[g];
             gr.gone = true;
-            self.cs[i].carry = Some((gr.item, gr.n));
+            gr.claim = None;
+            let (it, n) = (gr.item, gr.n);
+            if self.scen == Scen::Starfall && is_orb(it) {
+                match self.cs[i].kind {
+                    // A heron swallows it, and keeps it until it's killed.
+                    Kind::Heron => {
+                        self.cs[i].orb = Some(it);
+                        self.say("A HERON SWALLOWED A STAR.");
+                        self.hint(super::marsh::hint::HERON_STAR);
+                        return true;
+                    }
+                    Kind::Wisp => {
+                        self.say("A WISP IS TAKING A STAR TO GORF'S STONE.");
+                        self.hint(super::marsh::hint::WISP_STAR);
+                    }
+                    Kind::Crow => {
+                        self.say("A CROW TOOK A STAR TO ITS ROOST.");
+                        self.hint(super::marsh::hint::CROW_STAR);
+                    }
+                    _ => {}
+                }
+            }
+            self.cs[i].carry = Some((it, n));
             return true;
         }
         if let Some(h) = h {
@@ -1280,6 +1451,31 @@ impl World {
     fn do_drain(&mut self, i: usize, b: Option<Id>, s: Option<usize>, until: u32) -> bool {
         if !is_night(self.t) || self.t >= until {
             return true;
+        }
+        // The Lighting (document 06): a wisp hangs at the Star Pond, then takes a star home.
+        if let (Some(b), true) = (b, self.scen == Scen::Starfall) {
+            if self.bi(b).is_some_and(|bi| self.bs[bi].kind == BKind::StarPond) {
+                let Some(bi) = self.bi(b) else { return true };
+                if self.bs[bi].dead || !self.sky.lit {
+                    return true;
+                }
+                let door = self.bs[bi].door();
+                if !self.approach(i, door, 1) {
+                    return false;
+                }
+                if self.cs[i].said != "HANGING AT THE STAR POND" {
+                    self.cs[i].said = "HANGING AT THE STAR POND".into();
+                    self.cs[i].busy = WISP_DRAIN_EVERY as i32 * 10;
+                    return false;
+                }
+                let star = [Item::SunOrb, Item::ClargentOrb, Item::MeteorOrb].into_iter().filter(|o| self.bs[bi].has(*o) > 0).max_by_key(|o| self.bs[bi].has(*o));
+                if let Some(o) = star {
+                    self.bs[bi].add(o, -1);
+                    self.cs[i].carry = Some((o, 1));
+                    self.say("A WISP TOOK A STAR FROM THE STAR POND!");
+                }
+                return true;
+            }
         }
         let p = match (b, s) {
             (_, Some(s)) => {

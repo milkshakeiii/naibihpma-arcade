@@ -259,6 +259,8 @@ function sfx(bits) {
   if (bits & 8192) [784, 988].forEach((f, i) => tone(f, i * 0.07, 0.15, 0.03));        // level up
   if (bits & 16384) tone(1400, 0, 0.06, 0.012, 'sine', 900);                           // toad bolt
   if (bits & 32768) tone(150, 0, 0.1, 0.03, 'square');                                 // can't
+  if (bits & 65536) { tone(2093, 0, 0.5, 0.012, 'sine', 1568); tone(3136, 0.1, 0.6, 0.008, 'sine'); } // a star falls
+  if (bits & 131072) { thump(0, 0.02); tone(1319, 0.03, 0.09, 0.012); }               // an item is made
 }
 
 // --- the 15 FPS loop -----------------------------------------------------------------------

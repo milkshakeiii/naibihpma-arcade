@@ -2,6 +2,8 @@
 
 Draft 1, 2026-11-28. Written after v1, so every claim about the rules is checked against v1's code (`hold/src`), not only documents 01 to 05. A fresh reviewer then checked it again and corrected several claims. Where v1 and the documents differ, it says so.
 
+**Built the same day** at Henry's request, to this document's defaults, since its open choices hadn't been answered. `hold/README.md` ("Starfall") lists where the build differs from this document and the balance it reached.
+
 **The scenario: "Starfall at the Star Pond."**
 - **The goal:** light the Star Pond: twelve stars in it, kept there from dusk to dawn.
 - **You lose** if the Hall falls, as in the first.

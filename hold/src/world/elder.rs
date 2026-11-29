@@ -14,11 +14,14 @@ pub enum Answer {
     Hurt,
     Asleep,
     Taken,
+    /// A sunk star, and this hero can't dive (Starfall).
+    CantDive,
 }
 
 impl Answer {
     pub fn text(self) -> String {
         match self {
+            Answer::CantDive => "CAN'T DIVE".into(),
             Answer::Wants(n) => format!("WANTS {n}"),
             Answer::TooDry => "TOO DRY".into(),
             Answer::TooWeak => "TOO WEAK".into(),
@@ -75,6 +78,15 @@ impl World {
         let c = &self.cs[i];
         if f.takers.contains(&c.id) {
             return Answer::Taken;
+        }
+        // Starfall: one hero carries a star; a second taker would only walk along.
+        if self.scen == Scen::Starfall && f.kind == RKind::Fetch && !f.takers.is_empty() {
+            return Answer::Taken;
+        }
+        if let (RKind::Fetch, RTarget::Ground(g)) = (f.kind, f.target) {
+            if self.ground.get(g).is_some_and(|x| !x.gone && self.sunk(x.pos)) && !self.can_dive(i) {
+                return Answer::CantDive;
+            }
         }
         if matches!(c.task, Task::Sleep) || c.stacks(Cond::Dreaming) >= 1.0 {
             return Answer::Asleep;
@@ -155,7 +167,13 @@ impl World {
                 counts.push((key, 1));
             }
         }
-        counts.iter().map(|(k, n)| format!("{n} {k}")).collect::<Vec<_>>().join(", ")
+        // Say what the cheapest of them wants, so the Elder knows how far to raise it.
+        let least = self.candidates(f).iter().filter_map(|(_, a)| if let Answer::Wants(n) = a { Some(*n) } else { None }).filter(|n| *n > fl.dew).min();
+        counts
+            .iter()
+            .map(|(k, n)| if k == "WANT MORE" { format!("{n} WANT MORE (FROM {})", least.unwrap_or(0)) } else { format!("{n} {k}") })
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     pub(crate) fn best_reward(&self, i: usize) -> Option<Id> {
@@ -173,9 +191,30 @@ impl World {
         best.map(|b| b.1)
     }
 
-    pub fn post_reward(&mut self, kind: RKind, target: RTarget, dew: i32) -> Result<Id, &'static str> {
+    /// The Hall's dew the Elder can spend: what isn't set aside for building sites and for
+    /// carriers on their way to fetch it.
+    pub fn free_dew(&self) -> i32 {
+        self.hall().map_or(0, |h| (self.b(h).has(Item::Dew) - self.b(h).reserved(Item::Dew)).max(0))
+    }
+
+    /// The Hall's dew that's set aside.
+    pub fn held_dew(&self) -> i32 {
+        self.hall().map_or(0, |h| self.b(h).reserved(Item::Dew).min(self.b(h).has(Item::Dew)).max(0))
+    }
+
+    /// Why the Elder can't spend `need` dew, in one line that fits the screen.
+    pub fn short_of_dew(&self, need: i32) -> String {
+        let (free, held) = (self.free_dew(), self.held_dew());
+        if held > 0 {
+            format!("ONLY {free} DEW IS FREE. {held} IS SET ASIDE FOR SITES AND CARRIERS.")
+        } else {
+            format!("NOT ENOUGH DEW IN THE HALL: {free} OF {need}.")
+        }
+    }
+
+    pub fn post_reward(&mut self, kind: RKind, target: RTarget, dew: i32) -> Result<Id, String> {
         if self.flags.iter().filter(|f| !f.done).count() >= MAX_REWARDS {
-            return Err("SIX REWARDS ARE ALREADY POSTED");
+            return Err("SIX REWARDS ARE ALREADY POSTED".into());
         }
         let hall = self.hall().ok_or("NO HALL")?;
         let ok = match (kind, target) {
@@ -187,14 +226,13 @@ impl World {
             _ => false,
         };
         if !ok {
-            return Err("THAT REWARD CAN'T GO THERE");
+            return Err("THAT REWARD CAN'T GO THERE".into());
         }
         if self.flags.iter().any(|f| !f.done && f.target == target && f.kind == kind) {
-            return Err("THERE'S ALREADY A REWARD ON IT");
+            return Err("THERE'S ALREADY A REWARD ON IT".into());
         }
-        let have = self.b(hall).has(Item::Dew) - self.b(hall).reserved(Item::Dew);
-        if have < dew {
-            return Err("NOT ENOUGH DEW IN THE HALL");
+        if self.free_dew() < dew {
+            return Err(self.short_of_dew(dew));
         }
         self.b_mut(hall).add(Item::Dew, -dew);
         let id = self.new_id();
@@ -205,13 +243,13 @@ impl World {
     }
 
     /// Raise (or lower, with a negative step) a reward's dew.
-    pub fn change_reward(&mut self, f: Id, by: i32) -> Result<(), &'static str> {
+    pub fn change_reward(&mut self, f: Id, by: i32) -> Result<(), String> {
         let hall = self.hall().ok_or("NO HALL")?;
         let cur = self.flag(f).ok_or("NO SUCH REWARD")?.dew;
         let new = (cur + by).max(REWARD_STEP);
         let delta = new - cur;
-        if delta > 0 && self.b(hall).has(Item::Dew) - self.b(hall).reserved(Item::Dew) < delta {
-            return Err("NOT ENOUGH DEW IN THE HALL");
+        if delta > 0 && self.free_dew() < delta {
+            return Err(self.short_of_dew(delta));
         }
         self.b_mut(hall).add(Item::Dew, -delta);
         if let Some(fl) = self.flags.iter_mut().find(|x| x.id == f) {
@@ -393,8 +431,10 @@ impl World {
                 }
             }
             (RKind::Fetch, RTarget::Ground(g)) => {
-                self.cs[i].said = "FETCHING".into();
-                let hall = self.hall().unwrap_or(0);
+                if self.cs[i].said != "DIVING" {
+                    self.cs[i].said = "FETCHING".into();
+                }
+                let hall = if is_orb(self.ground[g].item) || self.cs[i].carry.is_some_and(|c| is_orb(c.0)) { self.orb_home() } else { self.hall().unwrap_or(0) };
                 // Carrying it already: take it home. Picking it up cleared its claim, so another
                 // taker mustn't claim it from the ground then, or this one would give up.
                 if self.cs[i].carry.is_some() {
@@ -441,7 +481,7 @@ impl World {
         }
         for (it, _) in bld(k).cost {
             if item(*it).orb && !self.bs.iter().any(|b| b.team == Team::Hold && b.has(*it) > 0) && !self.ground.iter().any(|g| !g.gone && g.item == *it) {
-                return Some(format!("NEEDS A {}", item(*it).name));
+                return Some(format!("NEEDS {}", with_a(item(*it).name)));
             }
         }
         None
@@ -513,19 +553,19 @@ impl World {
         }
     }
 
-    pub fn mark_puddle(&mut self, p: (i32, i32)) -> Result<(), &'static str> {
+    pub fn mark_puddle(&mut self, p: (i32, i32)) -> Result<(), String> {
         if !on_map(p.0, p.1) || self.map.blocks_walk(p.0, p.1) || self.map.wet(p.0, p.1) {
-            return Err("NOT THERE");
+            return Err("NOT THERE".into());
         }
         if self.map.cursed(p.0, p.1) {
-            return Err("NOT ON CURSED GROUND");
+            return Err("NOT ON CURSED GROUND".into());
         }
         if !self.hold_blds().any(|b| b.dist_to(p) <= 20) {
-            return Err("TOO FAR FROM THE HOLD");
+            return Err("TOO FAR FROM THE HOLD".into());
         }
         let hall = self.hall().ok_or("NO HALL")?;
-        if self.b(hall).has(Item::Dew) < PUDDLE_COST {
-            return Err("NOT ENOUGH DEW");
+        if self.free_dew() < PUDDLE_COST {
+            return Err(self.short_of_dew(PUDDLE_COST));
         }
         self.b_mut(hall).add(Item::Dew, -PUDDLE_COST);
         self.puddles_marked.push(p);
@@ -549,8 +589,11 @@ impl World {
         if self.t < self.spells_ready[slot] {
             return Err(format!("READY IN {}", clock(self.spells_ready[slot] - self.t)));
         }
-        let hall = self.hall().ok_or("NO HALL")?;
-        if self.b(hall).has(Item::Dew) < si.cost {
+        // Short, for the spell list; casting it says more.
+        if self.hall().is_none() {
+            return Err("NO HALL".into());
+        }
+        if self.free_dew() < si.cost {
             return Err("NOT ENOUGH DEW".into());
         }
         Ok(())
@@ -654,5 +697,27 @@ mod tests {
             }
         }
         assert!(paid >= 4, "only {paid} of {} fetches were paid", seeds.len());
+    }
+
+    /// A site sets its cost aside in the building it's built from, and gives it back if raiders
+    /// destroy it. (It used to stay set aside, and out of the Elder's reach, for good.) Rewards
+    /// can't spend what's set aside, and say so.
+    #[test]
+    fn a_destroyed_site_gives_back_its_dew() {
+        let mut w = World::new(1);
+        let hall = w.hall().unwrap();
+        let free = w.free_dew();
+        assert_eq!(w.held_dew(), 0);
+        let at = crate::bot::Bot::site_for(&w, BKind::Burrow, w.b(hall).centre()).expect("room for a burrow");
+        let site = w.order_build(hall, BKind::Burrow, at).expect("order the site");
+        assert_eq!(w.held_dew(), 20, "the burrow's 20 dew is set aside");
+        assert_eq!(w.free_dew(), free - 20);
+        let e = w.post_reward(RKind::Explore, RTarget::Square((60, 30)), free - 10).unwrap_err();
+        assert!(e.contains("SET ASIDE"), "the refusal says why: {e}");
+        let bi = w.bi(site).unwrap();
+        w.damage_bld(bi, 1, None);
+        assert!(w.b(site).dead);
+        assert_eq!(w.held_dew(), 0, "a destroyed site's dew is back");
+        assert_eq!(w.free_dew(), free);
     }
 }

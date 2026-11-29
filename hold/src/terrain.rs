@@ -49,6 +49,25 @@ pub mod places {
     pub const RIDGE_GAP: (i32, i32) = (19, 23);
 }
 
+/// Fixed places in the second scenario, Starfall at the Star Pond (document 06).
+pub mod starfall {
+    pub const HALL: (i32, i32) = (8, 21);
+    pub const STAR_POND: (i32, i32) = (16, 12);
+    pub const CHORUS_LOG: (i32, i32) = (21, 17);
+    pub const BURROW: (i32, i32) = (13, 18);
+    pub const TWIG_LOFT: (i32, i32) = (2, 18);
+    pub const TOAD_HALL: (i32, i32) = (2, 26);
+    pub const SOUTH_NEST: (i32, i32) = (24, 31);
+    pub const NORTH_NEST: (i32, i32) = (38, 6);
+    pub const ISLAND_NESTS: [(i32, i32); 2] = [(47, 17), (54, 26)];
+    pub const ROOST: (i32, i32) = (83, 8);
+    pub const OLD_STONE: (i32, i32) = (93, 37);
+    /// The middle of the Mere.
+    pub const MERE: (i32, i32) = (51, 23);
+    /// The guided start's two stars: one in the reedbeds, one in the Mere's deep water.
+    pub const LESSON_STARS: [(i32, i32); 2] = [(37, 13), (44, 24)];
+}
+
 pub struct Map {
     pub t: Vec<Tile>,
     pub deco: Vec<Option<Deco>>,
@@ -103,9 +122,9 @@ impl Default for Map {
 }
 
 impl Map {
-    pub fn new() -> Map {
+    fn blank() -> Map {
         let n = (MW * MH) as usize;
-        let mut m = Map {
+        Map {
             t: vec![Tile::Moss; n],
             deco: vec![None; n],
             curse: vec![0; n],
@@ -114,8 +133,20 @@ impl Map {
             occ: vec![0; n],
             explored: vec![false; n],
             visible: vec![false; n],
-        };
+        }
+    }
+
+    /// The first scenario's marsh.
+    pub fn new() -> Map {
+        let mut m = Map::blank();
         m.generate();
+        m
+    }
+
+    /// The second scenario's: the Star Pond, the Mere and the heath (document 06).
+    pub fn starfall() -> Map {
+        let mut m = Map::blank();
+        m.generate_starfall();
         m
     }
 
@@ -329,6 +360,154 @@ impl Map {
         }
     }
 
+    /// Document 06's map. West is home, the middle is the Mere, the east third is the heath.
+    fn generate_starfall(&mut self) {
+        use starfall::*;
+        // Fern ground in the damp west, moss to the middle, the heath's sand and paths in the east.
+        for y in 0..MH {
+            for x in 0..MW {
+                let n = noise(x, y, 5, 21);
+                let t = if x < 30 && n > 560 {
+                    Tile::Fern
+                } else if x >= 70 {
+                    if n < 380 {
+                        Tile::Path
+                    } else if n < 760 {
+                        Tile::Sand
+                    } else {
+                        Tile::Moss
+                    }
+                } else if x >= 64 && n < 420 {
+                    Tile::Sand
+                } else {
+                    Tile::Moss
+                };
+                self.set(x, y, t);
+            }
+        }
+        // The cliffs along the north-west, as in the first scenario.
+        for x in 0..36 {
+            let foot = 3 + (noise(x, 0, 4, 22) > 520) as i32 + (x > 28) as i32 * ((x - 28) / 3).min(2);
+            for y in 0..=foot {
+                self.set(x, y, Tile::Rock);
+            }
+        }
+        // The reedbeds north of the Mere: reeds, mud and open water.
+        for y in 5..13 {
+            for x in 30..64 {
+                let n = noise(x, y, 4, 23);
+                if n > 640 {
+                    self.set(x, y, Tile::Water);
+                } else if n > 300 {
+                    self.set(x, y, Tile::Reeds);
+                } else if n > 220 {
+                    self.set(x, y, Tile::Mud);
+                }
+            }
+        }
+        // The Mere: a mud bank and a reed fringe, shallows, then deep water.
+        self.blob(MERE.0, MERE.1, 17, 10, Tile::Mud, 90, 24);
+        self.blob(MERE.0, MERE.1, 16, 9, Tile::Reeds, 110, 25);
+        self.blob(MERE.0, MERE.1, 15, 8, Tile::Water, 80, 26);
+        self.blob(MERE.0, MERE.1, 12, 6, Tile::Deep, 60, 27);
+        // Two reed islands in it, ringed by shallows, where the island nests stand.
+        for p in ISLAND_NESTS {
+            self.blob(p.0 + 1, p.1 + 1, 4, 3, Tile::Water, 60, p.0 * 7 + p.1);
+            self.blob(p.0 + 1, p.1 + 1, 2, 2, Tile::Reeds, 0, p.0 + p.1);
+        }
+        // Streams: off the cliffs past the Hall, and south to the old growth.
+        self.stream(&[(5, 4), (5, 12), (6, 18), (8, 24)]);
+        self.stream(&[(13, 27), (15, 32), (20, 36), (27, 38)]);
+        // The Hall's pool.
+        self.blob(10, 25, 3, 1, Tile::Water, 120, 28);
+        // The Star Pond: deep water ringed with water, north-east of the Hall.
+        self.blob(STAR_POND.0 + 1, STAR_POND.1 + 1, 4, 3, Tile::Water, 100, 29);
+        self.blob(STAR_POND.0 + 1, STAR_POND.1 + 1, 2, 1, Tile::Deep, 0, 30);
+        // Ponds round the south and north nests, so herons stand in water.
+        for p in [SOUTH_NEST, NORTH_NEST] {
+            self.blob(p.0 + 1, p.1 + 1, 3, 2, Tile::Water, 200, p.0 + p.1);
+        }
+        // A few small pools on the heath.
+        for (i, p) in [(76, 15), (88, 24), (79, 33), (95, 13), (71, 40)].into_iter().enumerate() {
+            self.blob(p.0, p.1, 1 + (i as i32 % 2), 1, Tile::Water, 150, 31 + i as i32);
+        }
+        // Paths: dry ground from the Hall east toward the Mere, and north to the reedbeds.
+        self.path(&[(12, 23), (22, 22), (30, 22), (34, 22)]);
+        self.path(&[(12, 21), (18, 18), (26, 14), (30, 12)]);
+        self.path(&[(10, 24), (8, 30), (12, 36)]);
+        // The old growth to the south: big trees, trees and the ley stones.
+        for y in 31..MH {
+            for x in 0..33 {
+                if matches!(self.at(x, y), Tile::Water | Tile::Mud) {
+                    continue;
+                }
+                let r = h(x, y, 32);
+                if r < 70 && x % 3 == 0 && y % 3 == 1 {
+                    self.deco[idx(x, y)] = Some(Deco::BigTree);
+                } else if r < 120 {
+                    self.deco[idx(x, y)] = Some(Deco::Tree);
+                } else if r < 140 {
+                    self.deco[idx(x, y)] = Some(Deco::Mushroom);
+                }
+            }
+        }
+        for p in [(16, 40), (21, 42), (11, 41)] {
+            self.deco[idx(p.0, p.1)] = Some(Deco::LeyStone);
+        }
+        // Scattered things elsewhere, kept off the Hold's own ground. The heath is bare.
+        for y in 0..MH {
+            for x in 0..MW {
+                let i = idx(x, y);
+                if self.deco[i].is_some() || self.t[i] == Tile::Rock {
+                    continue;
+                }
+                let r = h(x, y, 33);
+                let near_hall = dist((x, y), (HALL.0 + 2, HALL.1 + 1)) < 9 || dist((x, y), (STAR_POND.0 + 1, STAR_POND.1 + 1)) < 7;
+                let heath = x >= 68;
+                let d = match self.t[i] {
+                    Tile::Water if r < 60 => Some(Deco::Lily),
+                    Tile::Reeds if r < 250 => Some(Deco::ReedClump),
+                    Tile::Moss | Tile::Fern if !near_hall && !heath && r < 25 => Some(Deco::Tree),
+                    Tile::Moss | Tile::Fern | Tile::Sand if !near_hall && r < 40 => Some(Deco::Stone),
+                    Tile::Moss | Tile::Fern if !heath && r < 55 => Some(Deco::Mushroom),
+                    Tile::Moss | Tile::Mud if !near_hall && !heath && r < 62 => Some(Deco::Log),
+                    Tile::Moss | Tile::Sand if !near_hall && r < 70 => Some(Deco::Stump),
+                    _ => None,
+                };
+                self.deco[i] = d;
+            }
+        }
+        // Keep the fixed places clear, and the start buildings on dry land.
+        let mut clear = vec![(HALL, (4, 3)), (ROOST, (2, 2)), (OLD_STONE, (1, 2)), (SOUTH_NEST, (2, 2)), (NORTH_NEST, (2, 2))];
+        for p in ISLAND_NESTS {
+            clear.push((p, (2, 2)));
+        }
+        for (p, fp) in [(CHORUS_LOG, (3, 2)), (BURROW, (2, 2)), (TWIG_LOFT, (2, 2)), (TOAD_HALL, (3, 2))] {
+            clear.push((p, fp));
+            for y in p.1..p.1 + fp.1 {
+                for x in p.0..p.0 + fp.0 {
+                    self.set(x, y, Tile::Moss);
+                }
+            }
+        }
+        for ((x0, y0), (w, hh)) in clear {
+            for y in y0 - 1..y0 + hh + 1 {
+                for x in x0 - 1..x0 + w + 1 {
+                    if on_map(x, y) {
+                        self.deco[idx(x, y)] = None;
+                    }
+                }
+            }
+        }
+        for y in STAR_POND.1 - 1..STAR_POND.1 + 4 {
+            for x in STAR_POND.0 - 1..STAR_POND.0 + 4 {
+                if on_map(x, y) {
+                    self.deco[idx(x, y)] = None;
+                }
+            }
+        }
+    }
+
     pub fn cursed(&self, x: i32, y: i32) -> bool {
         on_map(x, y) && self.curse[idx(x, y)] > 0
     }
@@ -535,6 +714,27 @@ mod tests {
         assert!(caves >= 6, "cave sites: {caves}");
         let pond = (0..MW).flat_map(|x| (0..MH).map(move |y| (x, y))).filter(|&(x, y)| m.can_place(x, y, 3, 3, Place::Pond)).count();
         assert!(pond >= 1, "star pond sites: {pond}");
+    }
+
+    #[test]
+    fn starfall_reaches_every_lair_and_has_its_places() {
+        use super::starfall::*;
+        let m = Map::starfall();
+        let hall = (HALL.0 + 2, HALL.1 + 3);
+        let mut lairs = vec![SOUTH_NEST, NORTH_NEST, ROOST, OLD_STONE];
+        lairs.extend(ISLAND_NESTS);
+        for p in lairs {
+            let path = m.find_path(hall, p, 2, false, 40000).expect("a path");
+            let end = *path.last().unwrap();
+            assert!(dist(end, p) <= 2, "reached {p:?}, got to {end:?}");
+        }
+        assert!(m.can_place(STAR_POND.0, STAR_POND.1, 3, 3, Place::Pond), "the Star Pond sits on deep water");
+        let caves = (0..MW).flat_map(|x| (0..MH).map(move |y| (x, y))).filter(|&(x, y)| m.can_place(x, y, 3, 2, Place::Rock)).count();
+        assert!(caves >= 6, "cave sites: {caves}");
+        let deep = m.t.iter().filter(|t| **t == Tile::Deep).count();
+        assert!(deep > 150, "the Mere's deep water: {deep}");
+        assert_eq!(m.at(LESSON_STARS[1].0, LESSON_STARS[1].1), Tile::Deep, "the lesson's second star sinks");
+        assert_ne!(m.at(LESSON_STARS[0].0, LESSON_STARS[0].1), Tile::Deep);
     }
 
     #[test]

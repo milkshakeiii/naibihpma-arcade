@@ -14,6 +14,13 @@ pub mod hint {
     pub const SUN_ORB: u8 = 6;
     pub const STONE: u8 = 7;
     pub const SHORT: u8 = 8;
+    // Starfall (document 06).
+    pub const WISP_STAR: u8 = 9;
+    pub const CROW_STAR: u8 = 10;
+    pub const HERON_STAR: u8 = 11;
+    pub const STAR_SPENT: u8 = 12;
+    pub const TWELVE: u8 = 13;
+    pub const DAWN: u8 = 14;
 }
 
 impl World {
@@ -28,10 +35,19 @@ impl World {
         let t = self.t;
         let day = t / DAY;
         let dt = day_tick(t);
-        // Dawn mist on the first and third mornings.
-        self.weather.mist = (day == 0 || day == 2) && dt < 900;
-        let sched = [(22 * MINUTE, 3000u32, false), (30 * MINUTE, 1500, true)];
-        for (at, len, rain) in sched {
+        let starfall = self.scen == Scen::Starfall;
+        // Dawn mist on the first and third mornings (Starfall: the first morning, after night 1).
+        self.weather.mist = if starfall { day == 1 && dt < 900 } else { (day == 0 || day == 2) && dt < 900 };
+        // Starfall: clouds on night 3, rain at dawn on day 4, a dry spell on day 5 (document 06).
+        let sched: &[(u32, u32, bool)] = if starfall { &[(4 * DAY, 1500, true), (5 * DAY, 2700, false)] } else { &[(22 * MINUTE, 3000, false), (30 * MINUTE, 1500, true)] };
+        if starfall {
+            let cloudy_night = 2 * DAY + DUSK;
+            if t + MINUTE == cloudy_night {
+                self.say("CLOUDS TONIGHT. YOU WON'T SEE WHERE THE STARS FALL.");
+            }
+            self.sky.cloudy = day == 2 && dt >= DUSK;
+        }
+        for &(at, len, rain) in sched {
             if t + MINUTE == at {
                 self.say(if rain { "RAIN BY THE NEXT DUSK. NO ONE WILL DRY OUT." } else { "A DRY SPELL IS COMING." });
             }
@@ -80,9 +96,18 @@ impl World {
                 continue;
             }
             let k = info.houses[0].0;
-            let n = info.houses[0].1;
+            let mut n = info.houses[0].1;
             if k == Kind::Wisp && !night {
                 continue;
+            }
+            if self.scen == Scen::Starfall {
+                // Two crows on the heath; and wisps can't leave their stones in rain (document 03).
+                if k == Kind::Crow {
+                    n = 2;
+                }
+                if k == Kind::Wisp && self.raining_at(b.centre()) {
+                    continue;
+                }
             }
             let have = self.cs.iter().filter(|c| c.home == Some(id) && c.kind == k && !c.dead).count() as i32;
             if have < n {
@@ -100,6 +125,12 @@ impl World {
                 if t + MINUTE == at {
                     self.hint(hint::RAID);
                 }
+                if t == at && self.scen == Scen::Starfall && self.raining_at(self.bs[bi].centre()) {
+                    // Herons stay on their nests in rain: the raid waits until it stops.
+                    let after = self.weather_until.max(self.rain_at.iter().map(|r| r.1).max().unwrap_or(0)).max(t + 1);
+                    self.bs[bi].waves.push((after + 1, size));
+                    continue;
+                }
                 if t == at {
                     let herons: Vec<usize> = self.cs.iter().enumerate().filter(|(_, c)| c.home == Some(id) && c.alive() && !c.wave).map(|(k, _)| k).take(size as usize).collect();
                     if herons.is_empty() {
@@ -111,7 +142,8 @@ impl World {
                         self.cs[*k].wave_until = t + 2 * MINUTE;
                     }
                     self.events.push(Ev::Raid(id));
-                    self.say(format!("{} HERONS ARE RAIDING FROM THE {}!", herons.len(), bld(self.bs[bi].kind).name));
+                    let n = herons.len();
+                    self.say(format!("{} {} RAIDING FROM THE {}!", n, if n == 1 { "HERON IS" } else { "HERONS ARE" }, bld(self.bs[bi].kind).name));
                 }
             }
         }
@@ -432,6 +464,128 @@ impl World {
                 }
             }
         }
+    }
+}
+
+/// Starfall at the Star Pond (document 06): the falling stars, the crows' roost coming back, and
+/// the Lighting.
+impl World {
+    pub(crate) fn starfall_tick(&mut self) {
+        let t = self.t;
+        let day = t / DAY;
+        let dt = day_tick(t);
+        // Plan tonight's stars once the crows have gone back to roost after dusk.
+        if dt >= DUSK + 900 && self.sky.planned != day + 1 {
+            self.sky.planned = day + 1;
+            self.plan_stars(day);
+        }
+        // Drop those that are due.
+        while let Some(k) = self.sky.due.iter().position(|d| d.0 <= t) {
+            let (_, p, it, into) = self.sky.due.remove(k);
+            self.drop_star(p, it, into);
+        }
+        // The crows come back to the dead tree some time after their roost is destroyed.
+        if t % 15 == 0 {
+            for bi in 0..self.bs.len() {
+                let b = &self.bs[bi];
+                if b.kind == BKind::CrowRoost && b.dead && b.back_at > 0 && t >= b.back_at {
+                    let (pos, fp, id) = (b.pos, b.fp, b.id);
+                    let b = &mut self.bs[bi];
+                    b.dead = false;
+                    b.hp = b.max_hp;
+                    b.stock.clear();
+                    b.back_at = 0;
+                    for y in pos.1..pos.1 + fp.1 {
+                        for x in pos.0..pos.0 + fp.0 {
+                            if on_map(x, y) {
+                                self.map.occ[idx(x, y)] = id + 1;
+                            }
+                        }
+                    }
+                    self.say("CROWS HAVE COME BACK TO THE DEAD TREE.");
+                }
+            }
+            if !self.sky.twelve_seen && self.pond_stars() >= STARS_TO_LIGHT {
+                self.sky.twelve_seen = true;
+                self.hint(hint::TWELVE);
+            }
+        }
+        // The Lighting: twelve stars at dusk light the Pond; still twelve at dawn wins.
+        if dt + MINUTE == DUSK && self.pond_stars() >= STARS_TO_LIGHT {
+            self.say("THE POND WILL LIGHT AT DUSK. GORF WILL SEND EVERY WISP.");
+        }
+        if dt == DUSK && self.pond_stars() >= STARS_TO_LIGHT && self.star_pond().is_some() {
+            self.sky.lit = true;
+            self.say("THE STAR POND IS LIT. KEEP ITS TWELVE STARS UNTIL DAWN.");
+            let stones: Vec<Id> = self.bs.iter().filter(|b| b.kind == BKind::GorfStone && !b.dead).map(|b| b.id).collect();
+            for s in stones {
+                if self.raining_at(self.b(s).centre()) {
+                    continue;
+                }
+                let have = self.cs.iter().filter(|c| c.home == Some(s) && c.kind == Kind::Wisp && !c.dead).count() as i32;
+                for _ in have..LIGHTING_WISPS {
+                    self.spawn(Kind::Wisp, s, Team::Gorf);
+                }
+            }
+        }
+        if dt == 0 && day >= 1 {
+            self.hint(hint::DAWN);
+        }
+        if dt == 0 && self.sky.lit {
+            self.sky.lit = false;
+            if self.pond_stars() >= STARS_TO_LIGHT {
+                self.over = Some(true);
+                self.events.push(Ev::Won);
+                self.say("THE STAR POND IS LIT. THE FOREST'S STARS ARE SAFE.");
+            } else {
+                self.say("THE POND WENT DARK AT DAWN. THE STONES KEEP WHAT THEIR WISPS TOOK.");
+            }
+        }
+    }
+
+    /// Where and when tonight's stars fall: in the night's last two minutes, a third of them into
+    /// deep water, never close to the Hold (folk would carry them in for nothing).
+    fn plan_stars(&mut self, day: u32) {
+        let n = STARS_A_NIGHT.get(day as usize).copied().unwrap_or(STARS_LATE);
+        let from = (day * DAY + DUSK + 900).max(self.t + 1);
+        let to = (day + 1) * DAY - 60;
+        if from >= to {
+            return;
+        }
+        let deep: Vec<(i32, i32)> = (0..MH).flat_map(|y| (0..MW).map(move |x| (x, y))).filter(|&(x, y)| self.map.at(x, y) == Tile::Deep && self.map.occ[idx(x, y)] == 0).collect();
+        for _ in 0..n {
+            let at = self.rng.r(from as i32, to as i32) as u32;
+            let it = [Item::SunOrb, Item::ClargentOrb, Item::MeteorOrb][self.rng.r(0, 3) as usize];
+            if self.rng.r(0, 12) == 0 && self.star_pond().is_some() {
+                self.sky.due.push((at, (0, 0), it, true));
+                continue;
+            }
+            let want_deep = self.rng.r(0, 3) == 0 && !deep.is_empty();
+            let mut p = None;
+            for _ in 0..400 {
+                let q = if want_deep {
+                    deep[self.rng.r(0, deep.len() as i32) as usize]
+                } else {
+                    (self.rng.r(2, MW - 2), self.rng.r(2, MH - 2))
+                };
+                let tile = self.map.at(q.0, q.1);
+                if tile == Tile::Rock || self.map.blocks_walk(q.0, q.1) && tile != Tile::Deep || self.map.occ[idx(q.0, q.1)] != 0 {
+                    continue;
+                }
+                if !want_deep && tile == Tile::Deep {
+                    continue;
+                }
+                if self.near_hold(q, FOLK_STAR_RANGE) {
+                    continue;
+                }
+                p = Some(q);
+                break;
+            }
+            if let Some(p) = p {
+                self.sky.due.push((at, p, it, false));
+            }
+        }
+        self.sky.due.sort_by_key(|d| d.0);
     }
 }
 

@@ -330,7 +330,7 @@ impl World {
             self.stats.kills += 1;
             if let Some(o) = c.orb {
                 self.drop_item(pos, o, 1);
-                self.say(format!("A {} FELL, CARRYING A {}.", c.info().name, item(o).name));
+                self.say(format!("{} FELL, CARRYING {}.", with_a(c.info().name), with_a(&self.item_name(o))));
             }
             let dew = match c.kind {
                 Kind::Heron => 3,
@@ -426,9 +426,16 @@ impl World {
             }
             _ => {}
         }
-        if let Some((it, n)) = self.cs[i].carry.take() {
-            let pos = self.cs[i].pos;
-            self.drop_item(pos, it, n);
+        // An enemy that has just finished taking something (a crow, a wisp) keeps it, to carry it
+        // home; it used to drop it again here, so the crows' roost never filled. Anyone
+        // interrupted mid-task drops what they carry.
+        let finished = matches!(self.cs[i].task, Task::Idle { .. });
+        let keeps = finished && self.cs[i].team != Team::Hold && !self.cs[i].dead && self.cs[i].inside.is_none();
+        if !keeps {
+            if let Some((it, n)) = self.cs[i].carry.take() {
+                let pos = self.cs[i].pos;
+                self.drop_item(pos, it, n);
+            }
         }
         self.cs[i].task = Task::Idle { until: 0 };
         self.cs[i].path.clear();
@@ -500,7 +507,16 @@ impl World {
         }
         self.events.push(Ev::Built(b.kind));
         let p = b.door();
-        if b.team == Team::Hold {
+        if b.site {
+            // A site's cost is set aside where it's built from until it all arrives: give it back.
+            // (It used to stay set aside for the rest of the game.)
+            if let Some(si) = b.src.and_then(|s| self.bi(s)) {
+                for (it, n) in bld(b.kind).cost {
+                    self.bs[si].reserve(*it, -n);
+                }
+            }
+            self.say(format!("THE SITE FOR THE {} WAS DESTROYED.", bld(b.kind).name.trim_start_matches("THE ")));
+        } else if b.team == Team::Hold {
             self.say(format!("{} HAS BEEN DESTROYED.", bld(b.kind).name));
             // Its folk lose their home; they move in elsewhere if there's room (document 01).
             let ids: Vec<Id> = self.cs.iter().filter(|c| c.home == Some(b.id)).map(|c| c.id).collect();
@@ -518,7 +534,18 @@ impl World {
             for (it, n) in b.stock.clone() {
                 self.drop_item(p, it, n);
             }
-            if b.kind == BKind::Nest && self.rng.r(0, 2) == 0 {
+            if b.kind == BKind::CrowRoost && self.scen == Scen::Starfall {
+                if let Some(bi) = self.bi(b.id) {
+                    self.bs[bi].back_at = self.t + ROOST_BACK;
+                }
+            }
+            // A cleared leech pool keeps new ones away for a while (document 03).
+            if b.kind == BKind::LeechPool {
+                if let Some(bi) = self.bi(b.id) {
+                    self.bs[bi].back_at = self.t + LEECH_BACK;
+                }
+            }
+            if b.kind == BKind::Nest && self.scen == Scen::Hollow && self.rng.r(0, 2) == 0 {
                 let o = [Item::SunOrb, Item::ClargentOrb, Item::MeteorOrb][self.rng.r(0, 3) as usize];
                 self.drop_item(p, o, 1);
             }
@@ -677,7 +704,7 @@ impl World {
             let c = *carriers.iter().min_by_key(|c| dist(self.c(**c).pos, pos)).unwrap();
             let (k, o) = (self.c(c).kind, self.c(c).orb.unwrap());
             self.cs[i].dreamt = Some(Vision::Orb(c));
-            self.say(format!("{name} DREAMT OF A {} WITH A {}.", kind(k).name, item(o).name));
+            self.say(format!("{name} DREAMT OF {} WITH {}.", with_a(kind(k).name), with_a(item(o).name)));
         } else if let Some((when, nest)) = next_raid {
             self.cs[i].dreamt = Some(Vision::Raid(nest, when));
             self.say(format!("{name} DREAMT OF A RAID FROM THE {} AT {}.", bld(self.b(nest).kind).name, clock(when)));

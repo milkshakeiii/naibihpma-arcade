@@ -1,6 +1,10 @@
 //! Write a screenshot of the game after a scripted start, for checking the look headless.
 //!     cargo run --release --bin snap -- <scene> out.ppm
-//! Scenes: title, start (the guided start), hold (ten minutes in, no lesson), night, stock, info.
+//! Scenes: title, start (the guided start), hold (ten minutes in, no lesson), night, stock, info,
+//! made (the next item a workshop finishes, its icon rising), dew (a refused reward and the
+//! Hall's set-aside dew).
+//! Prefix any scene with `sf-` for Starfall (`sf-start`, `sf-night`, `sf-lit`), and add `x,y` to
+//! centre the view on a square.
 
 use hold::art::palette;
 use hold::fb::{FB_H, FB_W};
@@ -10,12 +14,21 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let scene = args.get(1).map(String::as_str).unwrap_or("hold");
     let out = args.get(2).map(String::as_str).unwrap_or("snap.ppm");
+    let at: Option<(i32, i32)> = args.get(3).and_then(|s| s.split_once(',')).and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)));
     let mut g = Game::new(5);
+    let scene = match scene.strip_prefix("sf-") {
+        Some(rest) => {
+            g.set_scen(hold::world::Scen::Starfall);
+            rest
+        }
+        None => scene,
+    };
     match scene {
         "title" => {}
         "start" => {
             g.push(In::Char('s'));
-            for _ in 0..60 {
+            let n = if g.world.starfall() { 167 } else { 60 };
+            for _ in 0..n {
                 g.frame();
             }
         }
@@ -25,8 +38,8 @@ fn main() {
             g.lesson = hold::game::Lesson::Done;
             g.world.lesson = false;
             let mut bot = hold::bot::Bot::new(hold::bot::Style::Steady);
-            let mins = match scene { "night" => 4, "day" => 2, "late" => 25, _ => 10 };
-            while g.world.t < mins * 900 + 60 {
+            let mins = match scene { "night" => 4, "day" => 2, "late" => 25, "cloudy" => 12, "lit" => 0, _ => 10 };
+            while g.world.played() < mins * 900 + 60 || scene == "lit" && !g.world.sky.lit && g.world.played() < 60 * 900 {
                 bot.step(&mut g.world);
                 g.world.tick();
                 g.world.events.clear();
@@ -39,8 +52,57 @@ fn main() {
             if scene == "info" {
                 g.mode = Mode::Info(hold::game::Info::Heroes);
             }
+            if scene == "lit" {
+                for _ in 0..400 {
+                    bot.step(&mut g.world);
+                    g.world.tick();
+                    g.world.events.clear();
+                }
+            }
+            if scene == "dew" {
+                // A Burrow site waiting on fungiwood sets 20 of the Hall's 30 dew aside, so an
+                // Explore reward (20) is refused, and the Hall's panel says what's set aside.
+                use hold::data::{BKind, Item};
+                let hall = g.world.hall().unwrap();
+                let fw = g.world.b(hall).has(Item::Fungiwood);
+                g.world.b_mut(hall).add(Item::Fungiwood, -fw);
+                let dew = g.world.b(hall).has(Item::Dew);
+                g.world.b_mut(hall).add(Item::Dew, 30 - dew);
+                let at = hold::bot::Bot::site_for(&g.world, BKind::Burrow, g.world.b(hall).centre()).unwrap();
+                g.world.order_build(hall, BKind::Burrow, at).unwrap();
+                g.sel = hold::game::Sel::B(hall);
+                g.look_at(g.world.b(hall).centre());
+                g.push(In::Char('x'));
+                g.push(In::Down(0, 200, 60));
+                g.push(In::Up(0, 200, 60));
+            }
+            if scene == "made" {
+                // The next item a workshop finishes, with its icon partway up.
+                for _ in 0..20 * 900 {
+                    bot.step(&mut g.world);
+                    g.world.tick();
+                    let made = g.world.events.iter().find_map(|e| match e {
+                        hold::world::Ev::Made(b, it) => Some((*b, *it)),
+                        _ => None,
+                    });
+                    if let Some((b, it)) = made {
+                        let bb = g.world.b(b);
+                        println!("{} made at {} {:?}", hold::data::item(it).name, bb.info().name, bb.door());
+                        g.look_at(bb.door());
+                        for _ in 0..7 {
+                            g.frame();
+                        }
+                        break;
+                    }
+                    g.world.events.clear();
+                }
+            }
             g.frame();
         }
+    }
+    if let Some(p) = at {
+        g.look_at(p);
+        g.frame();
     }
     let _ = Screen::Play;
     let n = 2usize;

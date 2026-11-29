@@ -143,6 +143,12 @@ const NO: ItemInfo = ItemInfo {
     orb: false,
 };
 
+/// A name with "A" or "AN" before it: "A SLINGSHOT", "AN IRON SPEAR".
+pub fn with_a(name: &str) -> String {
+    let an = name.starts_with(['A', 'E', 'I', 'O', 'U']);
+    format!("{} {name}", if an { "AN" } else { "A" })
+}
+
 pub fn item(i: Item) -> &'static ItemInfo {
     use Item::*;
     use Skill::{Enchanting, Ironcrafting, Woodcrafting};

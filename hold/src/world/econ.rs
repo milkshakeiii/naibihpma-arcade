@@ -94,6 +94,10 @@ impl World {
             if g.gone || g.item != item || g.claim.is_some() || self.map.cursed(g.pos.0, g.pos.1) && false {
                 continue;
             }
+            // Starfall: folk carry a star only near the Hold, and never a sunk one (document 06).
+            if self.scen == Scen::Starfall && is_orb(item) && (self.sunk(g.pos) || !self.near_hold(g.pos, FOLK_STAR_RANGE)) {
+                continue;
+            }
             let d = dist(pos, g.pos) + dist(g.pos, dst.door());
             if best.as_ref().is_none_or(|b| d < b.0) {
                 best = Some((d, Src::Ground(gi), g.n, g.pos));
@@ -142,6 +146,21 @@ impl World {
                 }
             }
         }
+        // Starfall: stars lying near the Hold go to the Star Pond before any spare dew.
+        if self.scen == Scen::Starfall {
+            if let Some(sp) = self.star_pond() {
+                let star = self
+                    .ground
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, g)| !g.gone && is_orb(g.item) && g.claim.is_none() && !self.sunk(g.pos) && self.near_hold(g.pos, FOLK_STAR_RANGE))
+                    .min_by_key(|(_, g)| dist(g.pos, pos))
+                    .map(|(gi, g)| (gi, g.item, g.n));
+                if let Some((gi, it, n)) = star {
+                    return Some(Task::Deliver { item: it, n, src: Src::Ground(gi), dst: sp, picked: false });
+                }
+            }
+        }
         // Spare dew goes to the Hall, which keeps whatever no one else wants.
         let hall = self.hall()?;
         let mut best: Option<(i32, Src, i32)> = None;
@@ -164,8 +183,8 @@ impl World {
                 }
             }
         }
-        // Orbs and the like lying about go to the Hall too.
-        if best.is_none() {
+        // Orbs and the like lying about go to the Hall too (in Starfall, see above).
+        if best.is_none() && self.scen == Scen::Hollow {
             for (gi, g) in self.ground.iter().enumerate() {
                 if !g.gone && item(g.item).orb && g.claim.is_none() {
                     return Some(Task::Deliver { item: g.item, n: g.n, src: Src::Ground(gi), dst: hall, picked: false });
@@ -252,6 +271,12 @@ impl World {
                     bb.reserve(item, -n);
                     let k = bb.has(item).min(n);
                     bb.add(item, -k);
+                    let from_pond = bb.kind == BKind::StarPond;
+                    if self.scen == Scen::Starfall && from_pond && is_orb(item) && k > 0 {
+                        let to = bld(self.b(dst).kind).name;
+                        self.say(format!("A STAR LEFT THE STAR POND FOR THE {}.", to.trim_start_matches("THE ")));
+                        self.hint(super::marsh::hint::STAR_SPENT);
+                    }
                     k
                 }
             };
@@ -425,6 +450,12 @@ impl World {
         bb.crafter = None;
         self.gain(i, ii.craft, ii.craft_lvl + 10);
         self.stats.note(&format!("first {} made", ii.name), self.t);
+        self.events.push(Ev::Made(b, it));
+        if !self.had.contains(&it) {
+            self.had.push(it);
+            let name = self.cs[i].name.clone();
+            self.say(format!("{name} MADE THE HOLD'S FIRST {}.", ii.name));
+        }
         true
     }
 
@@ -580,6 +611,12 @@ impl World {
                 self.bs[bi].hatch_res = None;
                 let time = bld(self.bs[bi].kind).hatch as u32;
                 self.bs[bi].hatching = Some((k, t + time));
+                if self.scen == Scen::Starfall && cost.iter().any(|(it, _)| is_orb(*it)) {
+                    let n: i32 = cost.iter().filter(|(it, _)| is_orb(*it)).map(|(_, n)| n).sum();
+                    let s = if n == 1 { "A STAR".to_string() } else { format!("{n} STARS") };
+                    self.say(format!("HATCHING {} {} SPENT {s} FROM THE STAR POND.", if k == Kind::Olm { "THE" } else { "AN" }, kind(k).name.trim_start_matches("THE ")));
+                    self.hint(super::marsh::hint::STAR_SPENT);
+                }
             }
         }
     }
