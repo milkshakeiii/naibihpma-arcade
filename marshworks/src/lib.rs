@@ -7,6 +7,7 @@ pub mod bot;
 pub mod defs;
 pub mod econ;
 pub mod fb;
+pub mod game;
 pub mod gen;
 pub mod map;
 pub mod plan;

@@ -68,7 +68,7 @@ pub fn inside(x: i32, y: i32) -> bool {
     x >= 0 && y >= 0 && x < MW && y < MH
 }
 
-fn noise(seed: u64, x: i32, y: i32, cell: i32) -> f32 {
+pub fn noise(seed: u64, x: i32, y: i32, cell: i32) -> f32 {
     let h = |cx: i32, cy: i32| -> f32 {
         let mut r = Rng::new(seed ^ ((cx as u64) << 32) ^ (cy as u64 & 0xffff_ffff) ^ 0xA5A5);
         (r.next() >> 40) as f32 / (1u64 << 24) as f32

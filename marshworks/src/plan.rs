@@ -133,46 +133,10 @@ impl Planner {
         None
     }
 
-    /// Distances by walking from `from` within `r` tiles of `centre`, with `block` impassable.
-    fn local(&mut self, g: &dyn Grid, from: (i32, i32), centre: (i32, i32), block: (i32, i32), r: i32) {
-        self.gen += 1;
-        let gen = self.gen;
-        let mut q = VecDeque::new();
-        let s = ix(from.0, from.1);
-        self.seen[s] = gen;
-        self.dist[s] = 0;
-        q.push_back(from);
-        while let Some((x, y)) = q.pop_front() {
-            let d = self.dist[ix(x, y)];
-            for (dx, dy) in DIRS {
-                let (nx, ny) = (x + dx, y + dy);
-                if !inb(nx, ny) || (nx - centre.0).abs() > r || (ny - centre.1).abs() > r {
-                    continue;
-                }
-                if (nx, ny) == block || !g.walkable(nx, ny) || g.has_item(nx, ny) {
-                    continue;
-                }
-                let ni = ix(nx, ny);
-                if self.seen[ni] != gen {
-                    self.seen[ni] = gen;
-                    self.dist[ni] = d + 1;
-                    q.push_back((nx, ny));
-                }
-            }
-        }
-    }
-
-    fn local_dist(&self, x: i32, y: i32) -> Option<u32> {
-        if !inb(x, y) {
-            return None;
-        }
-        let i = ix(x, y);
-        (self.seen[i] == self.gen).then(|| self.dist[i])
-    }
-
     /// Plan to move the good at `bx` to `goal` for a creature at `me`. `push` and `pull` are the
     /// ticks each costs; `pull` of None means it won't pull. The good's own tile counts as free once
-    /// it has moved off it. Returns the pushes and pulls in order.
+    /// it has moved off it. Returns the pushes and pulls in order. The search is confined to a box
+    /// round the creature, the good and the goal, over a passability grid built once.
     pub fn push(
         &mut self,
         g: &dyn Grid,
@@ -186,49 +150,83 @@ impl Planner {
         if bx == goal {
             return Some(vec![]);
         }
-        // the grid sees the good at bx as an item; wrap it so that bx is empty and the good's
-        // current tile is passed separately
-        struct Moved<'a> {
-            g: &'a dyn Grid,
-            orig: (i32, i32),
+        const M: i32 = 10;
+        let x0 = (me.0.min(bx.0).min(goal.0) - M).max(0);
+        let y0 = (me.1.min(bx.1).min(goal.1) - M).max(0);
+        let x1 = (me.0.max(bx.0).max(goal.0) + M).min(MW - 1);
+        let y1 = (me.1.max(bx.1).max(goal.1) + M).min(MH - 1);
+        let bw = x1 - x0 + 1;
+        let bh = y1 - y0 + 1;
+        let n = (bw * bh) as usize;
+        let li = |x: i32, y: i32| ((y - y0) * bw + (x - x0)) as usize;
+        let inb2 = |x: i32, y: i32| x >= x0 && y >= y0 && x <= x1 && y <= y1;
+        // pass: a pusher may stand; boxok: the good may lie
+        let mut pass = vec![false; n];
+        let mut boxok = vec![false; n];
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let item = (x, y) != bx && g.has_item(x, y);
+                let k = li(x, y);
+                pass[k] = !item && g.walkable(x, y);
+                boxok[k] = (x, y) == goal || (!item && g.floor(x, y));
+            }
         }
-        impl Grid for Moved<'_> {
-            fn walkable(&self, x: i32, y: i32) -> bool {
-                self.g.walkable(x, y)
+        let ok_pass = |x: i32, y: i32| inb2(x, y) && pass[li(x, y)];
+        let ok_box = |x: i32, y: i32| inb2(x, y) && boxok[li(x, y)];
+
+        // local BFS distances (in tiles) from `from`, with `block` impassable, within `r` of it
+        let mut ldist = vec![u16::MAX; n];
+        let mut touched: Vec<usize> = Vec::new();
+        let bfs = |from: (i32, i32), block: (i32, i32), r: i32, ldist: &mut Vec<u16>, touched: &mut Vec<usize>| {
+            for k in touched.drain(..) {
+                ldist[k] = u16::MAX;
             }
-            fn floor(&self, x: i32, y: i32) -> bool {
-                self.g.floor(x, y)
+            if !ok_pass(from.0, from.1) {
+                return;
             }
-            fn has_item(&self, x: i32, y: i32) -> bool {
-                (x, y) != self.orig && self.g.has_item(x, y)
+            let mut q = VecDeque::new();
+            let k0 = li(from.0, from.1);
+            ldist[k0] = 0;
+            touched.push(k0);
+            q.push_back(from);
+            while let Some((x, y)) = q.pop_front() {
+                let d = ldist[li(x, y)];
+                for (dx, dy) in DIRS {
+                    let (nx, ny) = (x + dx, y + dy);
+                    if (nx, ny) == block || !ok_pass(nx, ny) || (nx - from.0).abs() > r || (ny - from.1).abs() > r {
+                        continue;
+                    }
+                    let k = li(nx, ny);
+                    if ldist[k] == u16::MAX {
+                        ldist[k] = d + 1;
+                        touched.push(k);
+                        q.push_back((nx, ny));
+                    }
+                }
             }
-            fn walk_ticks(&self, x: i32, y: i32) -> u32 {
-                self.g.walk_ticks(x, y)
-            }
-        }
-        let mg = Moved { g, orig: bx };
-        let gref: &dyn Grid = &mg;
-        let box_ok = |x: i32, y: i32| -> bool { inb(x, y) && ((x, y) == goal || (gref.floor(x, y) && !gref.has_item(x, y))) };
+        };
 
         self.sgen += 1;
         let sgen = self.sgen;
         let mut heap: BinaryHeap<Reverse<(u32, u32, u32)>> = BinaryHeap::new();
         let h = |x: i32, y: i32| ((x - goal.0).abs() + (y - goal.1).abs()) as u32 * push;
-        // first, the walk from the creature to each side of the good
-        self.local(gref, me, bx, bx, 40);
+        // the walk from the creature to each side of the good
+        bfs(me, bx, 200, &mut ldist, &mut touched);
         for s in 0..4 {
             let (px, py) = (bx.0 + DIRS[s].0, bx.1 + DIRS[s].1);
-            if let Some(d) = self.local_dist(px, py) {
-                if !gref.walkable(px, py) {
-                    continue;
-                }
-                let st = (ix(bx.0, bx.1) * 4 + s) as u32;
-                let c = d * 2;
-                self.sseen[st as usize] = sgen;
-                self.sdist[st as usize] = c;
-                self.sprev[st as usize] = u32::MAX;
-                heap.push(Reverse((c + h(bx.0, bx.1), c, st)));
+            if !inb2(px, py) {
+                continue;
             }
+            let d = ldist[li(px, py)];
+            if d == u16::MAX {
+                continue;
+            }
+            let st = (ix(bx.0, bx.1) * 4 + s) as u32;
+            let c = d as u32 * 2;
+            self.sseen[st as usize] = sgen;
+            self.sdist[st as usize] = c;
+            self.sprev[st as usize] = u32::MAX;
+            heap.push(Reverse((c + h(bx.0, bx.1), c, st)));
         }
         let mut expanded = 0u32;
         let mut found = None;
@@ -258,36 +256,34 @@ impl Planner {
                     heap.push(Reverse((nc + h(nb.0, nb.1), nc, nst as u32)));
                 }
             };
-            // push away from the pusher
             let d = opp(s);
             let (nx, ny) = (bx2 + DIRS[d].0, by2 + DIRS[d].1);
-            if box_ok(nx, ny) {
-                let nst = ix(nx, ny) * 4 + s;
-                relax(self, nst, c + push, 0, (nx, ny));
+            if ok_box(nx, ny) {
+                relax(self, ix(nx, ny) * 4 + s, c + push, 0, (nx, ny));
             }
-            // pull toward the pusher: the pusher backs away one more tile
             if let Some(pc) = pull {
                 let (qx, qy) = (px + DIRS[s].0, py + DIRS[s].1);
-                if box_ok(px, py) && inb(qx, qy) && gref.walkable(qx, qy) && !gref.has_item(qx, qy) && (qx, qy) != (bx2, by2) {
-                    let nst = ix(px, py) * 4 + s;
-                    relax(self, nst, c + pc, 1, (px, py));
+                if ok_box(px, py) && ok_pass(qx, qy) && (qx, qy) != (bx2, by2) {
+                    relax(self, ix(px, py) * 4 + s, c + pc, 1, (px, py));
                 }
             }
             // walk round to another side
-            self.local(gref, (px, py), (bx2, by2), (bx2, by2), 6);
+            bfs((px, py), (bx2, by2), 4, &mut ldist, &mut touched);
             for s2 in 0..4 {
                 if s2 == s {
                     continue;
                 }
                 let (sx, sy) = (bx2 + DIRS[s2].0, by2 + DIRS[s2].1);
-                if let Some(wd) = self.local_dist(sx, sy) {
-                    let nst = b * 4 + s2;
-                    relax(self, nst, c + wd * 2, 2, (bx2, by2));
+                if !inb2(sx, sy) {
+                    continue;
+                }
+                let wd = ldist[li(sx, sy)];
+                if wd != u16::MAX {
+                    relax(self, b * 4 + s2, c + wd as u32 * 2, 2, (bx2, by2));
                 }
             }
         }
         let end = found?;
-        // reconstruct
         let mut moves = vec![];
         let mut cur = end;
         while self.sprev[cur] != u32::MAX {

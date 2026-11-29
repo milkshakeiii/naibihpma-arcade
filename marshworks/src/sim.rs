@@ -2056,6 +2056,9 @@ pub fn send_away(w: &mut World, i: usize, why: NewsIcon) {
 
 fn dawn(w: &mut World) {
     let day = w.day();
+    for g in w.glut.iter_mut() {
+        *g *= 0.6;
+    }
     for i in 0..w.folk.len() {
         if w.folk[i].gone || w.folk[i].leaving {
             continue;

@@ -15,6 +15,21 @@
         "hold/feedback.jsonl"
       ],
       "port": 8766
+    },
+    {
+      "name": "marshworks",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-I",
+        ".claude/skills/game-design/scripts/demo_server.py",
+        "--dir",
+        "marshworks/web/www",
+        "--port",
+        "8767",
+        "--feedback",
+        "marshworks/feedback.jsonl"
+      ],
+      "port": 8767
     }
   ]
 }

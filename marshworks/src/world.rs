@@ -271,6 +271,8 @@ pub struct World {
     /// Seasons in debt in a row.
     pub debt_seasons: u32,
     pub stats: Stats,
+    /// Recent sales of each good at the market: each sale lowers its price, and it recovers.
+    pub glut: Vec<f32>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -354,6 +356,7 @@ impl World {
             slides: Vec::new(),
             debt_seasons: 0,
             stats: Stats::default(),
+            glut: vec![0.0; GOODS.len()],
             land,
         };
         for (i, wl) in w.land.wilds.iter().enumerate() {
@@ -836,8 +839,9 @@ impl World {
             SiteKind::Store => self.sites[si].store.push(it),
             SiteKind::Drop => {
                 if d.accepts == "any" {
-                    let r = it.renown();
-                    self.score(it.renown(), x + d.w / 2, y);
+                    let r = self.price(&it);
+                    self.glut[it.g as usize] += 1.0;
+                    self.score(r, x + d.w / 2, y);
                     self.news(NewsIcon::Sold, it.g, x + 1, y + 1, r);
                     self.sfx |= sfx::SOLD;
                 } else if d.accepts == "food" {
@@ -867,6 +871,12 @@ impl World {
             _ => return Err(it),
         }
         Ok(())
+    }
+
+    /// What the market pays for a good: a third of its renown, less the more of it sold lately.
+    pub fn price(&self, it: &Item) -> i64 {
+        let glut = self.glut[it.g as usize];
+        ((it.value * econ::RENOWN_PER_VALUE / 3.0) / (1.0 + glut / 3.0)).round().max(1.0) as i64
     }
 
     pub fn score(&mut self, renown: i64, x: i32, y: i32) {
@@ -1048,13 +1058,36 @@ impl World {
         place(self, "market", sx + 4, sy + 5);
         place(self, "hut", sx - 8, sy + 5);
         place(self, "hut", sx - 5, sy + 5);
+        place(self, "hut", sx - 11, sy + 5);
         // the starting goods, laid out by the hall
         let goods: Vec<u16> = START_GOODS.to_vec();
-        for (k, g) in goods.into_iter().enumerate() {
+        // on a spaced grid west of the bin, every good with room to push it
+        let mut spots: Vec<(i32, i32)> = vec![];
+        for gy in 0..5 {
+            for gx in 0..6 {
+                spots.push((sx - 20 + gx * 2 + (gy % 2), sy - 6 + gy * 2));
+            }
+        }
+        let mut k = 0;
+        for g in goods {
             let id = self.new_id();
             let it = econ::plain(id, g);
-            let k = k as i32;
-            self.set_down(sx - 9 + (k % 9) * 2, sy - 1 + (k / 9) * 0, it);
+            while k < spots.len() {
+                let (x, y) = spots[k];
+                k += 1;
+                if self.floor_ok(x, y) && self.role_at(x, y) == Role::None && self.ground[idx(x, y)].is_none() {
+                    self.ground[idx(x, y)] = Some(it.clone());
+                    break;
+                }
+            }
+        }
+        // a store of hulled rice in the granary to see them through the first days
+        if let Some(gi) = self.sites.iter().position(|s| s.d().id == "granary") {
+            for _ in 0..6 {
+                let id = self.new_id();
+                let it = econ::plain(id, good("hulled_grain"));
+                self.sites[gi].store.push(it);
+            }
         }
         // the founders: two newts, a toad, a cyclops and a goblin
         for (kind, dx) in [(Kind::Newt, -1), (Kind::Newt, 0), (Kind::Toad, 1), (Kind::Cyclops, 2), (Kind::Goblin, 3)] {
