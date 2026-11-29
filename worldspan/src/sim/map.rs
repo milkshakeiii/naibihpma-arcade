@@ -3,8 +3,8 @@
 
 use crate::rng::Rng;
 
-pub const MAP_W: i32 = 112;
-pub const MAP_H: i32 = 64;
+pub const MAP_W: i32 = 92;
+pub const MAP_H: i32 = 56;
 
 pub fn idx(x: i32, y: i32) -> usize {
     (y * MAP_W + x) as usize
@@ -76,7 +76,7 @@ impl Map {
         };
 
         // Home islands: a lumpy blob around the Core.
-        let home_c = (10, 31);
+        let home_c = (10, 27);
         let mut home = vec![];
         for y in home_c.1 - 7..=home_c.1 + 8 {
             for x in home_c.0 - 7..=home_c.0 + 8 {
@@ -106,9 +106,9 @@ impl Map {
         // Neutral islets in mirrored pairs.
         let mut tries = 0;
         let mut pairs = 0;
-        while pairs < 10 && tries < 4000 {
+        while pairs < 8 && tries < 4000 {
             tries += 1;
-            let cx = rng.range(20, 52);
+            let cx = rng.range(20, MAP_W / 2 - 3);
             let cy = rng.range(3, MAP_H - 4);
             let rx = rng.range(2, 4);
             let ry = rng.range(1, 3);
@@ -156,7 +156,7 @@ impl Map {
         let mut map = Map {
             ground,
             islets,
-            cores: [(9, 30), (0, 0)],
+            cores: [(9, 26), (0, 0)],
             seed,
         };
         let c = map.cores[0];
@@ -164,7 +164,7 @@ impl Map {
 
         // Wells: one on each home island, in front of the Core, on the centre islet, and on about
         // two in three of the neutral pairs (the rest wait for Wells to rise).
-        let hw = (15, 31);
+        let hw = (15, 27);
         map.set_well(0, hw);
         map.set_well(1, mirror(hw.0, hw.1));
         map.set_well(2, map.islet_centre(2));
@@ -242,7 +242,7 @@ mod tests {
                     }
                 }
             }
-            assert!(m.islets.len() >= 15, "seed {seed}: only {} islets", m.islets.len());
+            assert!(m.islets.len() >= 13, "seed {seed}: only {} islets", m.islets.len());
         }
     }
 }

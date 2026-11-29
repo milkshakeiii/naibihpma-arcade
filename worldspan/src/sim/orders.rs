@@ -28,6 +28,7 @@ pub enum No {
     Claimed,
     TooClose,
     NeedTall,
+    Taken,
     Busy,
     Empty,
     Unknown,
@@ -47,6 +48,7 @@ impl No {
             No::Claimed => "CLAIMED",
             No::TooClose => "TOO NEAR YOUR CORE",
             No::NeedTall => "PICK A TALL PIECE",
+            No::Taken => "TAKEN BY THE RIVAL",
             No::Busy => "NOT READY",
             No::Empty => "EMPTY",
             No::Unknown => "CAN'T",
@@ -233,7 +235,13 @@ pub fn check(w: &World, p: u8, o: &Order) -> Result<(), No> {
             let mut islet = None;
             for ty in y..y + sz {
                 for tx in x..x + sz {
-                    if !inb(tx, ty) || w.occ[idx(tx, ty)] != 0 || w.bridges[idx(tx, ty)].is_some() {
+                    if !inb(tx, ty) {
+                        return Err(No::Blocked);
+                    }
+                    if let Some(q) = w.at(tx, ty) {
+                        return Err(if q.owner != p { No::Taken } else { No::Blocked });
+                    }
+                    if w.bridges[idx(tx, ty)].is_some() {
                         return Err(No::Blocked);
                     }
                     if let Some(k) = w.map.islet_at(tx, ty) {

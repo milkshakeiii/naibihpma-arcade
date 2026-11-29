@@ -76,6 +76,16 @@ fn play(seed: u64, f: [Faction; 2], s: [Style; 2], wo: [Without; 2], rounds: i32
                     println!("P{pl} {k:?}: {why:?}");
                 }
                 println!("P{pl} light {}", w.players[pl as usize].light);
+                for q in w.pieces.iter().filter(|q| q.owner == pl && q.stats().shape == worldspan::data::Shape::Line) {
+                    let (h, path) = worldspan::sim::combat::ray(&w, q, 1, false, false);
+                    println!("  {:?} at {},{} facing {} built {} hits {:?} path end {:?}", q.kind, q.x, q.y, q.facing, q.built, h, path.last());
+                }
+                if let Some(c) = w.core(1 - pl) {
+                    println!("  rival core at {},{} charted {} now {} seen {}", c.x, c.y, c.charted, w.tick, worldspan::sim::combat::seen_by(&w, pl, c));
+                }
+                for q in w.pieces.iter().filter(|q| q.owner == pl && q.kind == worldspan::data::Kind::Dish) {
+                    println!("  dish at {},{} built {}", q.x, q.y, q.built);
+                }
             }
         }
         if verbose && w.round % 20 == 0 {
@@ -116,6 +126,7 @@ fn main() {
     let b_list: Vec<Faction> = get("--b").map(|x| vec![faction(&x)]).unwrap_or(FACTIONS.to_vec());
     let matrix = args.iter().any(|a| a == "--matrix");
     let mut total = [0, 0, 0, 0];
+    let mut per: std::collections::BTreeMap<&str, (i32, i32)> = Default::default();
     for &fa in &a_list {
         let mut row = String::new();
         for &fb in &b_list {
@@ -130,6 +141,17 @@ fn main() {
                 }
                 let r = play(seed, [fa, fb], s, wo, rounds, verbose);
                 len += r.rounds;
+                if fa != fb {
+                    let e = per.entry(fa.key()).or_default();
+                    e.1 += 1;
+                    let e = per.entry(fb.key()).or_default();
+                    e.1 += 1;
+                    match r.winner {
+                        Some(Some(0)) => per.get_mut(fa.key()).unwrap().0 += 1,
+                        Some(Some(_)) => per.get_mut(fb.key()).unwrap().0 += 1,
+                        _ => {}
+                    }
+                }
                 match r.winner {
                     Some(Some(0)) => wins[0] += 1,
                     Some(Some(_)) => wins[1] += 1,
@@ -154,4 +176,9 @@ fn main() {
         }
     }
     println!("total: P0 {} P1 {} draws {} unfinished {}", total[0], total[1], total[2], total[3]);
+    if matrix {
+        for (k, (wins, games)) in per {
+            println!("  {k:>9}: won {wins} of {games}");
+        }
+    }
 }

@@ -110,6 +110,8 @@ pub enum Lesson {
     Gun,
     EndTurn2,
     Goal,
+    Reach,
+    Siege,
     Done,
 }
 
@@ -382,7 +384,7 @@ impl Game {
     }
 
     pub fn replay(&mut self) {
-        if self.screen != Screen::Plan || self.snapshot.is_none() {
+        if !matches!(self.screen, Screen::Plan | Screen::End) || self.snapshot.is_none() {
             return;
         }
         self.after = Some(self.world.clone());
@@ -594,7 +596,23 @@ impl Game {
         }
         self.lesson_t += 1;
         if self.lesson == Lesson::Goal && self.lesson_t > 150 {
-            self.lesson = Lesson::Done;
+            self.lesson = Lesson::Reach;
+            self.lesson_t = 0;
+        }
+        // After the first minute, two standing hints until they're done.
+        if self.screen == Screen::Plan && matches!(self.lesson, Lesson::Reach | Lesson::Siege) {
+            let w = &self.world;
+            let them = w.core(1 - self.active).map(|c| c.centre_tile()).unwrap_or((0, 0));
+            let on = &w.span.on[self.active as usize];
+            let near = (0..MAP_H).any(|y| (0..MAP_W).any(|x| on[crate::sim::idx(x, y)] && (x - them.0).pow(2) + (y - them.1).pow(2) <= 34 * 34));
+            if self.lesson == Lesson::Reach && near {
+                self.lesson = Lesson::Siege;
+                self.lesson_t = 0;
+            }
+            let hurt = w.core(1 - self.active).is_some_and(|c| c.hp < c.max_hp);
+            if self.lesson == Lesson::Siege && (hurt || w.round > 60) {
+                self.lesson = Lesson::Done;
+            }
         }
         crate::draw::draw(self);
     }
@@ -695,8 +713,10 @@ impl Game {
                 return;
             }
             Screen::End => {
-                if c == ' ' {
-                    self.screen = Screen::Title;
+                match c {
+                    ' ' => self.screen = Screen::Title,
+                    'z' => self.replay(),
+                    _ => {}
                 }
                 return;
             }
@@ -1173,7 +1193,7 @@ mod tests {
             for _ in 0..200 {
                 g.frame();
             }
-            assert_eq!(g.lesson, Lesson::Done);
+            assert_eq!(g.lesson, Lesson::Reach);
         }
     }
 

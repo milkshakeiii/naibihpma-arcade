@@ -122,7 +122,9 @@ impl Bot {
                 }
             }
         }
-        t.sort_by_key(|&q| d2(q, focus));
+        // Ties are broken the same way for both sides of the (half-turn symmetric) map.
+        let norm = |q: (i32, i32)| if p == 0 { q } else { (MAP_W - 1 - q.0, MAP_H - 1 - q.1) };
+        t.sort_by_key(|&q| (d2(q, focus), norm(q)));
         t.dedup();
         t.truncate(limit);
         t
@@ -211,7 +213,7 @@ impl Bot {
         if let Some(g) = well_goal {
             self.lay_toward(v, p, g, out);
         }
-        if taps >= 3 || round >= 12 || well_goal.is_none() {
+        if taps >= 2 || round >= 6 || well_goal.is_none() {
             // Straight at the Core, or around whatever blocks the way.
             if !self.lay_toward(v, p, foe_core, out) {
                 let side = if self.rng.chance(1, 2) { 1 } else { -1 };
@@ -227,16 +229,18 @@ impl Bot {
             }
         }
 
-        // 4. The faction's own moves.
-        if self.without != Without::Signature {
-            self.signature(v, p, out, front, foe_core);
-        }
 
         // 5. Siege: once the viaduct's head is near the rival's Core, lay Sources there and line
         // heavy guns up on the Core's rows and columns.
         let front = self.frontier(v, p, foe_core);
-        if d2(front, foe_core) <= 30 * 30 {
-            self.siege(v, p, front, out);
+        let saving = d2(front, foe_core) <= 34 * 34 && self.siege(v, p, front, out);
+        if saving {
+            return;
+        }
+
+        // The faction's own moves.
+        if self.without != Without::Signature {
+            self.signature(v, p, out, front, foe_core);
         }
 
         // Sources toward the front, so higher tiers can be placed there.
@@ -265,8 +269,23 @@ impl Bot {
         if threatened && self.without != Without::Walls {
             let wall = f.roster().iter().copied().find(|&k| matches!(stats(k, 0).role, Role::Wall) && k != Kind::Moonlet);
             if let Some(k) = wall {
-                let toward = ((front.0 * 2 + aim.0) / 3, (front.1 * 2 + aim.1) / 3);
-                self.build_near(v, p, k, toward, aim, out, false);
+                // Shield the gun most exposed to an enemy gun: a wall two tiles toward it soaks
+                // that gun's fire, since towers shoot the nearest thing.
+                let mine: Vec<(i32, i32)> = v.pieces.iter().filter(|q| q.owner == p && q.stats().role == Role::Gun).map(|q| q.centre_tile()).collect();
+                let foes: Vec<(i32, i32)> = v
+                    .pieces
+                    .iter()
+                    .filter(|q| q.owner != p && q.stats().role == Role::Gun && crate::sim::combat::seen_by(v, p, q))
+                    .map(|q| q.centre_tile())
+                    .collect();
+                let pair = mine.iter().flat_map(|&m| foes.iter().map(move |&e| (d2(m, e), m, e))).min();
+                if let Some((dd, m, e)) = pair {
+                    if dd <= 20 * 20 {
+                        let len = ((dd as f64).sqrt() as i32).max(1);
+                        let at = (m.0 + (e.0 - m.0) * 2 / len, m.1 + (e.1 - m.1) * 2 / len);
+                        self.build_near(v, p, k, at, e, out, false);
+                    }
+                }
             }
         }
         // Save for the heaviest gun the front's fields allow, rather than fritter it away.
@@ -294,6 +313,13 @@ impl Bot {
             }
             let mut placed = false;
             for &k in &guns {
+                let cap = match stats(k, 0).shape {
+                    Shape::Drift => 2,
+                    _ => usize::MAX,
+                };
+                if v.pieces.iter().filter(|q| q.owner == p && q.kind == k).count() >= cap {
+                    continue;
+                }
                 if self.build_near(v, p, k, front, aim, out, spread) {
                     placed = true;
                     break;
@@ -318,9 +344,9 @@ impl Bot {
         }
     }
 
-    fn siege(&mut self, v: &mut World, p: u8, front: (i32, i32), out: &mut Vec<Order>) {
+    fn siege(&mut self, v: &mut World, p: u8, front: (i32, i32), out: &mut Vec<Order>) -> bool {
         let f = v.faction(p);
-        let Some(core) = v.core(1 - p).cloned() else { return };
+        let Some(core) = v.core(1 - p).cloned() else { return false };
         let (cx, cy) = (core.x, core.y);
         let age = v.players[p as usize].age;
         let src = *f.roster().iter().find(|&&k| stats(k, 0).is_source()).unwrap();
@@ -393,23 +419,57 @@ impl Bot {
                 break;
             }
         }
-        let _ = front;
+        // Save for the heaviest siege gun, and raise fields in the Core's rows and columns where
+        // the viaduct already reaches, so it can be placed.
+        let heavy = guns.iter().copied().find(|&k| matches!(stats(k, age).shape, Shape::Line | Shape::Lob) && !(f == Faction::Chron && k == Kind::GreatWork && age < 2));
+        let Some(heavy) = heavy else { return false };
+        let hs = stats(heavy, age);
+        let need = if f == Faction::Chron { if heavy == Kind::GreatWork { 2 } else { 1 } } else { hs.tier.max(1) };
+        let band: Vec<(i32, i32)> = Self::edge_tiles(v, p, core.centre_tile(), 600)
+            .into_iter()
+            .filter(|&(x, y)| {
+                let row = y >= cy - 1 && y < cy + 4;
+                let col = x >= cx - 1 && x < cx + 4;
+                (row || col) && d2((x, y), core.centre_tile()) <= (hs.range - 2) * (hs.range - 2)
+            })
+            .collect();
+        if band.is_empty() {
+            return false;
+        }
+        let best_fields = band.iter().map(|&(x, y)| v.span.fields[p as usize][idx(x, y)]).max().unwrap_or(0);
+        let src_all = v.pieces.iter().filter(|q| q.owner == p && q.stats().is_source() && q.kind != Kind::Core).count();
+        if best_fields < need && self.without != Without::Sources && src_all < 8 + v.round as usize / 10 {
+            let src_cost = stats(src, age).cost;
+            if v.players[p as usize].light >= src_cost {
+                let at = band[0];
+                self.build_near(v, p, src, at, core.centre_tile(), out, false);
+            }
+            return true;
+        }
+        v.players[p as usize].light < hs.cost
     }
 
     /// The span tile nearest the target: where the viaduct's head is.
     fn frontier(&self, v: &World, p: u8, target: (i32, i32)) -> (i32, i32) {
         let on = &v.span.on[p as usize];
+        let norm = |q: (i32, i32)| if p == 0 { q } else { (MAP_W - 1 - q.0, MAP_H - 1 - q.1) };
         let mut best = v.core(p).map(|c| c.centre_tile()).unwrap_or((0, 0));
-        let mut bd = d2(best, target);
+        let mut bd = (d2(best, target), norm(best));
         for y in 0..MAP_H {
             for x in 0..MAP_W {
-                if on[idx(x, y)] && d2((x, y), target) < bd {
-                    bd = d2((x, y), target);
+                let k = (d2((x, y), target), norm((x, y)));
+                if on[idx(x, y)] && k < bd {
+                    bd = k;
                     best = (x, y);
                 }
             }
         }
         best
+    }
+
+    /// An enemy gun is within `r` tiles of this tile.
+    fn danger_near(&self, v: &World, p: u8, at: (i32, i32), r: i32) -> bool {
+        v.pieces.iter().any(|q| q.owner != p && q.stats().role == Role::Gun && d2(q.centre_tile(), at) <= r * r)
     }
 
     /// An enemy gun is within `r` of one of ours.
@@ -473,7 +533,7 @@ impl Bot {
                         if joins {
                             dist -= 400;
                         }
-                        // Cracked pieces only when it gets us somewhere.
+                        // Cracked pieces only when it gets us somewhere, or nobody can shoot them.
                         if !hard && self.without != Without::Patience && !joins {
                             dist += 60;
                         }
@@ -526,7 +586,7 @@ impl Bot {
                     self.build_near(v, p, Kind::Dish, front, foe_core, out, false);
                 }
                 // A moon around the most valuable tall gun without one.
-                if light >= 600 {
+                if light >= 600 && has(v, Kind::Moonlet) < 2 + v.round as usize / 20 {
                     let anchor = v
                         .pieces
                         .iter()

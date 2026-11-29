@@ -70,6 +70,23 @@ pub fn compute_sight(w: &mut World) {
             _ => {}
         }
     }
+    // Your own span lets you see a little way around it, so a joined islet is seen.
+    for o in 0..2 {
+        if w.span.on[o].is_empty() {
+            continue;
+        }
+        for y in 0..MAP_H {
+            for x in 0..MAP_W {
+                if w.span.on[o][idx(x, y)] {
+                    for yy in (y - 2).max(0)..(y + 3).min(MAP_H) {
+                        for xx in (x - 2).max(0)..(x + 3).min(MAP_W) {
+                            s.seen[o][idx(xx, yy)] = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
     for q in w.pieces.iter().filter(|q| !q.is_rogue()) {
         let o = q.owner as usize;
         let ct = q.centre_tile();
@@ -99,7 +116,8 @@ fn hidden(w: &World, q: &Piece) -> bool {
 
 /// Player `p` can see piece `q`.
 pub fn seen_by(w: &World, p: u8, q: &Piece) -> bool {
-    if q.owner == p {
+    // Your own pieces, and both Cores, are always known.
+    if q.owner == p || q.kind == Kind::Core {
         return true;
     }
     let ct = q.centre_tile();
@@ -355,7 +373,7 @@ fn seconds(w: &mut World) {
             let pct = uv.iter().map(|u| w.grown_pct(u)).max().unwrap_or(100);
             for f in &foes {
                 if uv.iter().any(|u| within(u, f, u.stats().range)) {
-                    hurt(w, f.id, 5 * pct / 100, Some(Kind::Ultraviolet));
+                    hurt(w, f.id, stats(Kind::Ultraviolet, 0).dmg * pct / 100, Some(Kind::Ultraviolet));
                 }
             }
         }
@@ -1100,7 +1118,9 @@ fn express(w: &mut World) {
             let at = e.route[e.i];
             let foes: Vec<u32> = w.pieces.iter().filter(|q| q.owner != owner && !q.mobile && seen_by(w, owner, q) && within_tile(q, at, R::EXPRESS_R)).map(|q| q.id).collect();
             for f in foes {
-                w.events.push(Ev::Shot { owner, shape: Shape::Ring, kind: Kind::Depot, from: at, to: w.piece(f).unwrap().centre_tile() });
+                // An earlier blast this tick may have taken it already.
+                let Some(to) = w.piece(f).map(|q| q.centre_tile()) else { continue };
+                w.events.push(Ev::Shot { owner, shape: Shape::Ring, kind: Kind::Depot, from: at, to });
                 hurt(w, f, R::EXPRESS_FIRE, Some(Kind::Depot));
             }
         }

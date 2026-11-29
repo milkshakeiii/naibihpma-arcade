@@ -81,6 +81,7 @@ pub fn draw(g: &mut Game) {
             top_bar(&mut fb, &v);
             panel(&mut fb, &v);
             lesson(&mut fb, &v);
+            button_tip(&mut fb, &v);
             if let Some((m, _)) = &g.msg {
                 let (mx, my) = g.mouse;
                 let wdt = Fb::text_width(m, 1) + 6;
@@ -345,10 +346,17 @@ fn world(fb: &mut Fb, v: &V) {
                 fb.pset(px - 1, py, WELL1);
                 fb.pset(px + 2, py + 1, WELL1);
             }
-            crate::sim::MoverKind::Stream(_) => {
+            crate::sim::MoverKind::Stream(id) => {
                 let t = team(m.owner);
-                fb.rect(px, py, 2, 2, t[2]);
-                fb.pset(px - 1, py + 1, t[1]);
+                // A faint line to the site it's building.
+                if v.viewer.is_none_or(|vw| vw == m.owner) {
+                    if let Some(site) = w.piece(id) {
+                        let s = site.size();
+                        fb.line_dotted(px, py, v.sx(site.x * TILE + s * 4), v.sy(site.y * TILE + s * 4), t[0], 4, (g.t / 2) as i32);
+                    }
+                }
+                fb.rect(px - 1, py - 1, 3, 3, t[2]);
+                fb.pset(px, py, WHITE);
             }
         }
     }
@@ -633,6 +641,28 @@ fn tool_overlay(fb: &mut Fb, v: &V) {
         Order::Bridge { slot, rot, x, y } => {
             if let Some(r) = w.players[a as usize].rack[slot] {
                 let hard = r.rounds >= HARDEN_ROUNDS;
+                // The islets this piece would join light up in yellow.
+                if ok.is_ok() {
+                    let mut joined: Vec<usize> = vec![];
+                    for (dx, dy) in poly_tiles(r.poly, rot) {
+                        for (ex, ey) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                            let (nx, ny) = (x + dx + ex, y + dy + ey);
+                            if let Some(k) = w.map.islet_at(nx, ny) {
+                                if !w.span.on[a as usize][idx(nx, ny)] && w.map.islets[k].home.is_none() && !joined.contains(&k) {
+                                    joined.push(k);
+                                }
+                            }
+                        }
+                    }
+                    for k in joined {
+                        for &(tx, ty) in &w.map.islets[k].tiles {
+                            fb.frame_dotted(v.sx(tx * TILE), v.sy(ty * TILE), TILE, TILE, YELLOW);
+                        }
+                        if let Some(wt) = w.map.islets[k].well {
+                            fb.blit(g.art.get("common.icon_light"), v.sx(wt.0 * TILE), v.sy(wt.1 * TILE) - 9);
+                        }
+                    }
+                }
                 for (dx, dy) in poly_tiles(r.poly, rot) {
                     let (px, py) = (v.sx((x + dx) * TILE), v.sy((y + dy) * TILE));
                     if ok.is_ok() {
@@ -771,7 +801,7 @@ fn hover(fb: &mut Fb, v: &V) {
         }
     } else if let Some(k) = w.map.islet_at(tx, ty) {
         let i = &w.map.islets[k];
-        if let Some(_wt) = i.well {
+        if i.well == Some((tx, ty)) {
             title = "LIGHT WELL".into();
             col = WELL2;
             lines.push((Some("common.icon_light"), format!("{}", i.well_light)));
@@ -874,7 +904,7 @@ pub fn buttons(g: &Game) -> Vec<(Btn, i32, i32, i32, i32)> {
             b.push((Btn::Start, 250, 320, 140, 24));
         }
         Screen::End => {
-            b.push((Btn::Again, FB_W / 2 - 50, 250, 100, 20));
+            b.push((Btn::Again, FB_W / 2 - 50, 236, 100, 20));
         }
         Screen::Pass(_) => {}
         _ => {
@@ -1047,6 +1077,117 @@ fn panel(fb: &mut Fb, v: &V) {
     }
 }
 
+/// What a button does, when the pointer rests on it: a name, a factual line, and numbers as
+/// icons.
+fn button_tip(fb: &mut Fb, v: &V) {
+    let g = v.g;
+    let w = v.w;
+    let a = g.active;
+    let (mx, my) = g.mouse;
+    let Some(b) = g.button_at(mx, my) else { return };
+    let mut title = String::new();
+    let mut line = String::new();
+    let mut stats_row: Vec<(&str, String)> = vec![];
+    match b {
+        Btn::Rack(s) => match w.players[a as usize].rack[s] {
+            Some(r) => {
+                let hard = r.rounds >= HARDEN_ROUNDS;
+                title = format!("BRIDGE PIECE ({})", s + 1);
+                line = if hard { "HARDENED".into() } else { format!("CRACKED: HARDENS IN {} TURNS", HARDEN_ROUNDS - r.rounds) };
+                stats_row.push(("common.icon_hp", format!("{}", if hard { HARD_HP } else { CRACKED_HP })));
+            }
+            None => {
+                title = "EMPTY SLOT".into();
+                line = "REFILLS AFTER THE ROUND".into();
+            }
+        },
+        Btn::Piece(k, look) => {
+            let age = if look == w.faction(a) { w.players[a as usize].age } else { w.players[a as usize].designs.iter().find(|d| d.0 == k && d.1 == look).map(|d| d.2).unwrap_or(0) };
+            let st = stats(k, age);
+            title = if look != w.faction(a) { format!("{} (BRASS COPY)", st.name) } else { st.name.to_string() };
+            line = desc(k).to_string();
+            stats_row.push(("common.icon_light", format!("{}", st.cost)));
+            stats_row.push(("common.icon_hp", format!("{}", st.hp)));
+            let icon = match st.shape {
+                Shape::Ring => "common.icon_ring",
+                Shape::Cone => "common.icon_cone",
+                Shape::Line => "common.icon_line",
+                Shape::Lob => "common.icon_lob",
+                Shape::Field => "common.icon_field",
+                Shape::Aura => "common.icon_aura",
+                Shape::Drift => "common.icon_drift",
+                Shape::None => "",
+            };
+            if !icon.is_empty() {
+                stats_row.push((icon, if st.dmg > 0 { format!("{}", st.dmg) } else { String::new() }));
+            }
+            if st.range > 0 {
+                stats_row.push(("common.icon_range", format!("{}", st.range)));
+            }
+            let need = match (look, k) {
+                (Faction::Chron, Kind::GreatWork) => "2 FIELDS, GOLDEN AGE".to_string(),
+                (Faction::Chron, Kind::Standard) => "STONE AGE".to_string(),
+                (Faction::Chron, _) => String::new(),
+                (_, Kind::Tap) => "ON A WELL IN YOUR SPAN".into(),
+                (_, Kind::Relay) => "ON AN ISLET IN YOUR SPAN".into(),
+                _ if st.tier >= 2 => format!("{} FIELDS OVERLAPPING", st.tier),
+                _ => String::new(),
+            };
+            if !need.is_empty() {
+                stats_row.push(("common.icon_tier", need));
+            }
+        }
+        Btn::Undo => title = "UNDO (BACKSPACE)".into(),
+        Btn::Rotate => title = "TURN IT (R, RIGHT CLICK)".into(),
+        Btn::Salvage => {
+            title = "SALVAGE (X)".into();
+            line = "25% BACK; ITS BLAST CRACKS BRIDGES".into();
+        }
+        Btn::Age => {
+            let pl = &w.players[a as usize];
+            title = "ADVANCE AN AGE (G)".into();
+            line = if pl.age < 4 { format!("TO {}: EVERY PIECE CHANGES", AGES[pl.age as usize + 1]) } else { "THE LAST AGE".into() };
+            if pl.age < 4 {
+                stats_row.push(("common.icon_light", format!("{}", AGE_COST[pl.age as usize])));
+                stats_row.push(("common.icon_time", "6 TURNS".into()));
+            }
+        }
+        Btn::Turn => {
+            title = "TURN A CORRIDOR (C)".into();
+            line = "A LAID PIECE TURNS IN PLACE, CRACKED".into();
+        }
+        Btn::End => title = if g.screen == Screen::Fight { "PAUSE (ESC)".into() } else { "END TURN (SPACE)".into() },
+        Btn::Replay => title = "REPLAY THE LAST ROUND (Z)".into(),
+        Btn::Slow => title = "SLOWER (,)".into(),
+        Btn::Fast => title = "FASTER (.)".into(),
+        Btn::Minimap => title = "THE MAP: CLICK TO LOOK".into(),
+        Btn::Feedback => title = "FEEDBACK (F9)".into(),
+        _ => return,
+    }
+    let wd = [Fb::text_width(&title, 1), Fb::text_width(&line, 1), stats_row.iter().map(|s| 10 + Fb::text_width(&s.1, 1) + 6).sum::<i32>()]
+        .into_iter()
+        .max()
+        .unwrap()
+        + 8;
+    let h = 12 + if line.is_empty() { 0 } else { 9 } + if stats_row.is_empty() { 0 } else { 10 };
+    let x = (mx - wd / 2).clamp(2, FB_W - wd - 2);
+    let y = FB_H - PANEL - h - 2;
+    fb.rect(x, y, wd, h, UI0);
+    fb.frame(x, y, wd, h, UI2);
+    fb.text(&title, x + 4, y + 3, TEXT, 1);
+    let mut ly = y + 12;
+    if !line.is_empty() {
+        fb.text(&line, x + 4, ly, DIM, 1);
+        ly += 9;
+    }
+    let mut lx = x + 4;
+    for (icon, t) in stats_row {
+        fb.blit(g.art.get(icon), lx, ly);
+        fb.text(&t, lx + 9, ly, if icon == "common.icon_light" { WELL2 } else { TEXT }, 1);
+        lx += 10 + Fb::text_width(&t, 1) + 6;
+    }
+}
+
 fn minimap(fb: &mut Fb, v: &V, x0: i32, y0: i32) {
     let w = v.w;
     let g = v.g;
@@ -1178,6 +1319,16 @@ fn lesson(fb: &mut Fb, v: &V) {
                 hint(fb, "BREAK THEIR CORE TO WIN", FB_W / 2, TOP + 8);
             }
         }
+        Lesson::Reach => {
+            if g.screen == Screen::Plan && g.tool == Tool::None {
+                hint(fb, "BRIDGE TOWARD THEIR CORE", FB_W / 2, TOP + 8);
+            }
+        }
+        Lesson::Siege => {
+            if g.screen == Screen::Plan && g.tool == Tool::None {
+                hint(fb, "SOURCES MAKE FIELDS OVERLAP. LINE GUNS FIRE ONE WAY: AIM AT THE CORE", FB_W / 2, TOP + 8);
+            }
+        }
         Lesson::Done => {}
     }
 }
@@ -1271,11 +1422,11 @@ fn title(fb: &mut Fb, g: &Game) {
     // The picked faction's roster, with what each does, as icons.
     let roster = f.roster();
     let n = roster.len() as i32;
-    let x0 = FB_W / 2 - n * 40 / 2;
+    let x0 = FB_W / 2 - n * 50 / 2;
     for (i, &k) in roster.iter().enumerate() {
         let st = stats(k, 0);
         let s = art.piece(k, f, 0, 1, false);
-        let x = x0 + i as i32 * 40;
+        let x = x0 + i as i32 * 50 + 5;
         fb.blit_map(s, x + 20 - s.w / 2, 200 - s.h, &team_map(0), false, false);
         let icon = match st.shape {
             Shape::Ring => "common.icon_ring",
@@ -1322,17 +1473,18 @@ fn end(fb: &mut Fb, v: &V) {
     fb.text_centered(&text, FB_W / 2, y + 10, col, 3);
     if let Some(p) = winner {
         let f = w.faction(p);
-        fb.blit(g.art.get(&format!("{}.emblem", f.key())), FB_W / 2 - 6, y + 40);
+        fb.blit(g.art.get(&format!("{}.emblem", f.key())), FB_W / 2 - 6, y + 32);
     }
     // The account: both players, side by side, as icons and numbers.
-    let rows: [(&str, Box<dyn Fn(usize) -> i32>); 4] = [
-        ("common.icon_time", Box::new(|_| w.round)),
+    fb.blit(g.art.get("common.icon_time"), FB_W / 2 - 4, y + 48);
+    fb.text(&format!("{}", w.round), FB_W / 2 + 6, y + 48, TEXT, 1);
+    let rows: [(&str, Box<dyn Fn(usize) -> i32>); 3] = [
         ("common.icon_light", Box::new(|p| w.players[p].income)),
         ("common.icon_dmg", Box::new(|p| w.players[p].killed)),
         ("common.icon_hp", Box::new(|p| w.players[p].lost_pieces)),
     ];
     for (i, (icon, f)) in rows.iter().enumerate() {
-        let ry = y + 64 + i as i32 * 16;
+        let ry = y + 72 + i as i32 * 16;
         fb.blit(g.art.get(icon), FB_W / 2 - 4, ry);
         for p in 0..2 {
             let t = format!("{}", f(p));
@@ -1340,8 +1492,8 @@ fn end(fb: &mut Fb, v: &V) {
             fb.text(&t, tx, ry, team(p as u8)[2], 1);
         }
     }
-    fb.blit(g.art.get(&format!("{}.emblem", w.faction(0).key())), FB_W / 2 - 80, y + 64);
-    fb.blit(g.art.get(&format!("{}.emblem", w.faction(1).key())), FB_W / 2 + 68, y + 64);
+    fb.blit(g.art.get(&format!("{}.emblem", w.faction(0).key())), FB_W / 2 - 80, y + 86);
+    fb.blit(g.art.get(&format!("{}.emblem", w.faction(1).key())), FB_W / 2 + 68, y + 86);
     let (mx, my) = g.mouse;
     for (btn, bx, by, bw, bh) in buttons(g) {
         if btn == Btn::Again {
@@ -1350,7 +1502,7 @@ fn end(fb: &mut Fb, v: &V) {
             fb.text_centered("AGAIN", bx + bw / 2, by + 6, TEXT, 1);
         }
     }
-    fb.text_centered("Z REPLAYS THE LAST ROUND   F9 FEEDBACK", FB_W / 2, y + h - 14, DIM, 1);
+    fb.text_centered("Z REPLAYS THE LAST ROUND   F9 FEEDBACK", FB_W / 2, y + h - 12, DIM, 1);
 }
 
 // ---- feedback ------------------------------------------------------------------------------

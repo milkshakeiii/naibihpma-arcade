@@ -459,9 +459,11 @@ impl World {
             for s in self.players[p].rack.iter_mut().flatten() {
                 s.rounds += if marsh { 2 } else { 1 };
             }
-            if let Some(slot) = self.players[p].rack.iter().position(|s| s.is_none()) {
-                let poly = self.rng.below(POLYS.len() as u32) as usize;
-                self.players[p].rack[slot] = Some(RackPiece { poly, rounds: 0 });
+            for _ in 0..2 {
+                if let Some(slot) = self.players[p].rack.iter().position(|s| s.is_none()) {
+                    let poly = self.rng.below(POLYS.len() as u32) as usize;
+                    self.players[p].rack[slot] = Some(RackPiece { poly, rounds: 0 });
+                }
             }
         }
         if self.round % NEW_WELL_ROUNDS == 0 {

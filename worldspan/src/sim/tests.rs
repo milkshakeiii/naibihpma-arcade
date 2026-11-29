@@ -210,3 +210,23 @@ fn a_whole_game_runs_without_panicking() {
     assert_eq!(w.round, 40);
 }
 
+
+#[test]
+fn a_marsh_spitter_builds_and_spits() {
+    let mut w = World::new(3, [Faction::Marsh, Faction::Electric]);
+    let (y, ex) = lane(&mut w, 14);
+    let tiles: Vec<(i32, i32)> = (ex + 1..=ex + 8).map(|x| (x, y)).collect();
+    lay(&mut w, 0, &tiles);
+    let o = Order::Build { kind: Kind::Spitter, look: Faction::Marsh, x: ex + 1, y: y - 1, facing: 1, anchor: None };
+    o.apply(&mut w, 0).unwrap();
+    let id = w.occ[idx(ex + 1, y - 1)] - 1;
+    run(&mut w, 10 * TPS);
+    assert!(w.piece(id).unwrap().built, "the stream arrived");
+    let lamp = w.spawn(1, Kind::Streetlamp, Faction::Electric, 0, ex + 10, y - 1, 0);
+    w.finish(lamp);
+    w.bridges[idx(ex + 11, y - 1)] = Some(Bridge { owner: 1, hp: HARD_HP, hard: true, group: 7, cut: -1 });
+    w.span.dirty = true;
+    w.events.clear();
+    run(&mut w, 5 * TPS);
+    assert!(w.events.iter().any(|e| matches!(e, Ev::Shot { shape: Shape::Lob, .. })), "it spat");
+}
