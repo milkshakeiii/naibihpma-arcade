@@ -525,6 +525,10 @@ fn needs(w: &World) -> Vec<(Req, i32, Key, usize)> {
                 }
                 _ => {
                     for &g in &s.sell {
+                        // never sell what a workshop is using: its inputs and tools
+                        if in_use(w, g) {
+                            continue;
+                        }
                         for k in 0..2 {
                             v.push((Req::Good(g), 10, Key::Sell(si, g, k), si));
                         }
@@ -586,6 +590,19 @@ pub fn plan(w: &mut World, b: &mut Board) {
         }
     }
 
+    // reservations are rebuilt from the live jobs each pass, so none can leak
+    {
+        let mut r: HashSet<u32> = HashSet::new();
+        for j in &b.jobs {
+            if let JobKind::Haul { item, .. } | JobKind::Tool { item, .. } = j.kind {
+                r.insert(item);
+            }
+            if let Some((t, _)) = b.phase.get(&j.id).and_then(|p| p.tool_item) {
+                r.insert(t);
+            }
+        }
+        b.reserved = r;
+    }
     if w.t % (PLAN_EVERY * 20) == 0 || b.makeable.is_empty() {
         w.refresh_reach();
     }
@@ -903,6 +920,25 @@ pub fn is_tool(g: u16) -> bool {
     GOODS.iter().any(|d| d.tools.iter().any(|r| econ::def_matches(g, r)))
 }
 
+/// Does any workshop's current or pinned recipe take this good as an input or tool?
+pub fn in_use(w: &World, g: u16) -> bool {
+    w.sites.iter().filter(|s| !s.dead && s.built && s.d().kind == SiteKind::Work).any(|s| {
+        [s.current, s.pin].iter().flatten().any(|r| {
+            let d = &GOODS[*r as usize];
+            d.ins.iter().chain(d.tools.iter()).any(|req| econ::def_matches(g, req))
+        })
+    }) || w.sites.iter().any(|s| !s.dead && !s.built && s.d().build.iter().any(|req| econ::def_matches(g, req)))
+}
+
+/// Is a good matching `req` at hand or actually being made elsewhere right now (not merely makeable)?
+fn supplied(w: &World, si: usize, req: &[u16]) -> bool {
+    w.ground.iter().flatten().any(|it| it.matches(req))
+        || w.sites.iter().any(|s| !s.dead && s.store.iter().chain(s.pending.iter()).any(|it| it.matches(req)))
+        || w.sites.iter().enumerate().any(|(k, s)| k != si && !s.dead && s.built && s.current.map_or(false, |g| econ::could_match(g, req)))
+        || w.sites.iter().any(|s| !s.dead && s.built && s.d().kind == SiteKind::Field && econ::could_match(s.crop, req))
+        || w.land.wilds.iter().any(|wl| wl.x >= 0 && econ::def_matches(wl.g, req) && w.reachable(wl.x, wl.y))
+}
+
 /// Could anything other than site `si` supply a good matching `req`: one lying about or in a bin,
 /// a wild spot or field growing it, or another built workshop able to make it?
 fn others_can(w: &World, b: &Board, si: usize, req: &[u16]) -> bool {
@@ -969,12 +1005,37 @@ fn choose_recipes(w: &mut World, b: &Board) {
         let s = &w.sites[si];
         if let Some(p) = s.pin {
             if !busy {
+                // other sites' wants come before the standing order
+                let mut best: Option<(i32, u16, usize)> = None;
+                for &g in s.d().recipes {
+                    if g == p || !feasible(b, s.d(), g) {
+                        continue;
+                    }
+                    for (k, (r, prio, wsi)) in b.open_demand.iter().enumerate() {
+                        if claimed[k] || *wsi == si || !r.could(g) {
+                            continue;
+                        }
+                        if best.map_or(true, |(bp, _, _)| *prio > bp) {
+                            best = Some((*prio, g, k));
+                        }
+                    }
+                }
+                let pin_wanted = b.open_demand.iter().any(|(r, _, wsi)| *wsi != si && r.could(p));
+                if let (Some((_, g, k)), false) = (best, pin_wanted) {
+                    claimed[k] = true;
+                    if w.sites[si].current != Some(g) {
+                        w.sites[si].current = Some(g);
+                        w.sites[si].hopper = vec![None; GOODS[g as usize].ins.len()];
+                        w.sites[si].idle = 0;
+                    }
+                    continue;
+                }
                 let unwanted = counts.get(&p).copied().unwrap_or(0) >= KEEP && !b.demand.iter().any(|(r, _, _)| r.could(p));
                 // an input of the pin nothing else can supply: make that here first
                 // (and that input's own input, down the chain, as far as it goes)
                 let mut make = p;
                 for _ in 0..4 {
-                    let need = GOODS[make as usize].ins.iter().find(|r| !others_can(w, b, si, r)).copied();
+                    let need = GOODS[make as usize].ins.iter().find(|r| !supplied(w, si, r)).copied();
                     let alt = need.and_then(|r| s.d().recipes.iter().copied().find(|g2| *g2 != make && *g2 != p && econ::could_match(*g2, r) && feasible(b, s.d(), *g2)));
                     match alt {
                         Some(g2) => make = g2,
@@ -984,6 +1045,7 @@ fn choose_recipes(w: &mut World, b: &Board) {
                 let next = if unwanted { None } else { Some(make) };
                 if w.sites[si].current != next {
                     w.sites[si].current = next;
+                    w.sites[si].idle = 0;
                     if let Some(g) = next {
                         w.sites[si].hopper = vec![None; GOODS[g as usize].ins.len()];
                     }
@@ -1065,6 +1127,9 @@ fn choose_recipes(w: &mut World, b: &Board) {
             Some((_, g, k)) => {
                 claimed[k] = true;
                 let s = &mut w.sites[si];
+                if s.current != Some(g) {
+                    s.idle = 0;
+                }
                 s.current = Some(g);
                 s.hopper = vec![None; GOODS[g as usize].ins.len()];
             }
@@ -1480,9 +1545,20 @@ fn finish_job(w: &mut World, b: &mut Board, i: usize) {
     w.folk[i].pose = Pose::Stand;
 }
 
+/// The job can't be done at all any more (its good is gone, its plant was taken): drop it from the
+/// board rather than hand it on.
+fn abandon(w: &mut World, b: &mut Board, i: usize) {
+    let id = w.folk[i].job;
+    b.drop_job(w, id);
+    w.folk[i].job = 0;
+    w.folk[i].pose = Pose::Stand;
+}
+
+#[track_caller]
 fn fail_job(w: &mut World, b: &mut Board, i: usize, stuck: bool) {
     let id = w.folk[i].job;
     if std::env::var("MW_TRACE").is_ok() {
+        eprintln!("  from line {}", std::panic::Location::caller().line());
         let j = b.job(id).map(|j| format!("{:?}", j.kind)).unwrap_or_default();
         let st = b.phase.get(&id).map(|p| (p.stage, p.replans, p.stale)).unwrap_or_default();
         eprintln!("t{} fail folk{} at ({},{}) stuck {} phase {:?} hands {:?} job {}", w.t, w.folk[i].id, w.folk[i].x, w.folk[i].y, stuck, st, w.folk[i].hands.iter().map(|h| GOODS[h.g as usize].id).collect::<Vec<_>>(), j.chars().take(160).collect::<String>());
@@ -1626,7 +1702,7 @@ fn haul(w: &mut World, b: &mut Board, i: usize, item: u32, from: Src, site: usiz
         return carry(w, b, i, item, site);
     }
     let at = match fetch(w, b, i, item, from) {
-        None => return fail_job(w, b, i, false),
+        None => return abandon(w, b, i),
         Some(None) => {
             // walk to the bin's chute and wait for the good
             let s = &w.sites[match from { Src::Bin(s) => s, _ => unreachable!() }];
@@ -1762,7 +1838,7 @@ fn carry(w: &mut World, b: &mut Board, i: usize, item: u32, site: usize) {
         let at = b.phase.get(&id).and_then(|p| p.item_at).unwrap_or(pad);
         let here = w.item(at.0, at.1).map_or(false, |it| it.id == item);
         if !here {
-            return fail_job(w, b, i, false);
+            return abandon(w, b, i);
         }
         match walk_toward(w, b, i, at, &|x, y| dist((x, y), at) == 1) {
             None => return fail_job(w, b, i, true),
@@ -1941,10 +2017,11 @@ fn gather(w: &mut World, b: &mut Board, i: usize, wild: Option<usize>, field: Op
             _ => false,
         };
         if !ok {
-            return fail_job(w, b, i, false);
+            return abandon(w, b, i);
         }
-        // stand on it (plants and spots don't block walking), or beside it if something's there
-        match walk_toward(w, b, i, spot, &|x, y| (x, y) == spot) {
+        // stand on it (plants and spots don't block walking), or beside it if it can't be stood on
+        let beside = !w.stand_ok(spot.0, spot.1);
+        match walk_toward(w, b, i, spot, &|x, y| (x, y) == spot || (beside && dist((x, y), spot) == 1)) {
             None => return fail_job(w, b, i, true),
             Some(false) => return,
             Some(true) => {
@@ -2148,6 +2225,14 @@ fn finish_craft(w: &mut World, si: usize, i: usize) {
     }
     w.sites[si].job = None;
     w.sites[si].made += n as u32;
+    // an order is filled a craft at a time; when it's done the pin lifts
+    if w.sites[si].pin == Some(g) {
+        let left = w.sites[si].order_left.saturating_sub(n as u32);
+        w.sites[si].order_left = left;
+        if left == 0 {
+            w.sites[si].pin = None;
+        }
+    }
     w.sites[si].idle = 0;
     w.sites[si].hopper = vec![None; gd.ins.len()];
     w.stats.made += n as u32;

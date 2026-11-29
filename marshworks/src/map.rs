@@ -284,7 +284,8 @@ fn wild_def(feature: &str) -> Vec<u16> {
 
 fn add(land: &mut Land, x: i32, y: i32, feature: &'static str) {
     for g in wild_def(feature) {
-        if !free_for_wild(land, x, y) {
+        // only on ground a gatherer can stand on
+        if !free_for_wild(land, x, y) || !land.ter[idx(x, y)].walk() {
             return;
         }
         // wild spots start ripe (they're ripe at twice their regrow time: see sim::wild_is_ripe)
@@ -484,6 +485,9 @@ mod tests {
             }
             let (sx, sy) = land.start;
             assert!(land.ter[idx(sx, sy)].walk());
+            for wl in &land.wilds {
+                assert!(land.ter[idx(wl.x, wl.y)].walk(), "seed {seed}: {} on {:?}", wl.feature, land.ter[idx(wl.x, wl.y)]);
+            }
         }
     }
 }

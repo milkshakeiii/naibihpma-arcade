@@ -71,6 +71,8 @@ pub struct Site {
     pub waiting: u16,
     /// A purse the player set: renown paid to whoever works here next.
     pub purse: i64,
+    /// How many more of the pinned recipe are ordered; the pin lifts when they're made.
+    pub order_left: u32,
     /// A recipe it gave up on (its inputs never came), and until when.
     pub skip: u16,
     pub skip_until: u32,
@@ -672,6 +674,7 @@ impl World {
             idle: 0,
             waiting: NO_GOOD,
             purse: 0,
+            order_left: 0,
             skip: NO_GOOD,
             skip_until: 0,
         };

@@ -107,6 +107,8 @@ pub struct Tut {
     pub card: Option<Card>,
     pub t: u32,
     pub done: bool,
+    /// Seasons in debt when last warned.
+    pub warned: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,6 +117,8 @@ pub enum Card {
     Intro(u8),
     /// A chapter begins (after the one before is complete).
     Chapter,
+    /// The Court warns of debt: the number of seasons in debt so far.
+    Debt(u32),
 }
 
 pub struct Game {
@@ -183,7 +187,7 @@ impl Game {
             cur: Vec::new(),
             sfx: 0,
             outbox: Vec::new(),
-            tut: Tut { chapter: 0, card: None, t: 0, done: false },
+            tut: Tut { chapter: 0, card: None, t: 0, done: false, warned: 0 },
             frame: 0,
             terrain: vec![0; (MW * TILE * MH * TILE) as usize],
             terrain_key: u64::MAX,
@@ -695,9 +699,11 @@ impl Game {
                 if let Sel::Site(si) = self.sel {
                     let s = &mut self.w.sites[si];
                     if s.pin == Some(g) {
-                        s.pin = None;
+                        // another six on the order
+                        s.order_left += 6;
                     } else {
                         s.pin = Some(g);
+                        s.order_left = 6;
                         if s.current != Some(g) && s.hopper.iter().all(|h| h.is_none()) && s.job.is_none() {
                             s.current = Some(g);
                             s.hopper = vec![None; GOODS[g as usize].ins.len()];
@@ -815,6 +821,14 @@ impl Game {
     }
 
     fn tutorial(&mut self) {
+        // the Court's warnings about debt come whatever the chapter
+        if self.w.debt_seasons != self.tut.warned {
+            if self.w.debt_seasons > self.tut.warned && self.tut.card.is_none() {
+                self.tut.card = Some(Card::Debt(self.w.debt_seasons));
+                self.sfx |= sfx::CANT;
+            }
+            self.tut.warned = self.w.debt_seasons;
+        }
         if self.tut.done {
             return;
         }
@@ -1672,7 +1686,8 @@ impl Game {
         let hover = self.mouse.0 >= x && self.mouse.1 >= y && self.mouse.0 < x + w && self.mouse.1 < y + h;
         if hover {
             self.tip = match act {
-                Act::Recipe(g) | Act::Crop(g) | Act::Sell(g) => Some(GOODS[g as usize].name.to_string()),
+                Act::Recipe(g) => Some(format!("{} (CLICK TO ORDER 6)", GOODS[g as usize].name)),
+                Act::Crop(g) | Act::Sell(g) => Some(GOODS[g as usize].name.to_string()),
                 Act::Pick(_) => None,
                 Act::Tab(t) => Some(if self.tab_open(t) {
                     ["TOWN", "LAND", "WOOD AND STONE", "CLOTH", "FOOD", "FIRE", "WORKS OF HEAVEN", "WAYS"][t].to_string()
@@ -1922,6 +1937,7 @@ impl Game {
             }
         } else {
             match d.kind {
+                SiteKind::Work if s.pin.is_some() && s.current == s.pin => format!("ORDER: {} MORE {}", s.order_left, GOODS[s.pin.unwrap() as usize].name),
                 SiteKind::Work => match (s.current, &s.job) {
                     (Some(g), Some(_)) => format!("MAKING {}", GOODS[g as usize].name),
                     (Some(g), None) => format!("LOADING FOR {}", GOODS[g as usize].name),
@@ -1998,6 +2014,9 @@ impl Game {
                     let on = s.pin == Some(g) || (auto && s.current == Some(g));
                     self.panel_btn(bx, by, 14, 14, on, Act::Recipe(g));
                     let ic = self.good_sprite(g);
+                    if s.pin == Some(g) {
+                        self.hot(bx, by, 14, 14, format!("ORDERED: {} MORE {} (CLICK FOR 6 MORE)", s.order_left, GOODS[g as usize].name));
+                    }
                     if sim::feasible(&self.b, d, g) {
                         self.fb.blit(&ic, bx + 2, by + 2);
                     } else {
@@ -2444,6 +2463,36 @@ impl Game {
         }
     }
 
+    /// If a site is stuck for a good nothing in town makes, the building to lay out for it, as a hint.
+    fn lacking_hint(&self, si: Option<usize>) -> Option<(String, Option<(i32, i32)>)> {
+        let mine: Vec<u16> = self.b.blocked.iter().filter(|(_, bs)| si.map_or(true, |x| *bs == x)).map(|(r, _)| r.icon_good()).filter(|g| *g != NO_GOOD).collect();
+        let g = *mine.first()?;
+        let who = si.map(|x| self.w.sites[x].d().label.to_uppercase()).unwrap_or_else(|| "THE TOWN".into());
+        let name = GOODS[g as usize].name.to_uppercase();
+        match campaign::producer_of(g) {
+            Some(id) => {
+                let d = site(id);
+                if self.w.sites.iter().any(|s| !s.dead && s.def == d) {
+                    return Some((format!("{who} WAITS FOR {name}"), None));
+                }
+                let label = SITES[d].label.to_uppercase();
+                let t = campaign::tab_of(id).unwrap_or(0);
+                if !self.tab_open(t) {
+                    return Some((format!("{name}: A {label} (LATER CHAPTER)"), None));
+                }
+                let target = if self.mode == Mode::Build(d) {
+                    None
+                } else if self.tab == Some(t) {
+                    self.btns.iter().find(|b| b.act == Act::Pick(d)).map(|b| (b.x + b.w / 2, b.y))
+                } else {
+                    self.btns.iter().find(|b| b.act == Act::Tab(t)).map(|b| (b.x + b.w / 2, b.y))
+                };
+                Some((format!("NEEDS {name}: BUILD A {label}"), target))
+            }
+            None => Some((format!("{name} IS OUT OF REACH: BUILD A BRIDGE"), None)),
+        }
+    }
+
     /// What to do next for a goal, and where to point.
     fn goal_hint(&self, g: campaign::Goal) -> (String, Option<(i32, i32)>) {
         use campaign::Goal::*;
@@ -2457,6 +2506,9 @@ impl Game {
             Build(id) => {
                 let d = site(id);
                 if let Some(si) = self.w.sites.iter().position(|s| !s.dead && s.d().id == id && !s.built) {
+                    if let Some(h) = self.lacking_hint(Some(si)) {
+                        return h;
+                    }
                     let s = &self.w.sites[si];
                     let left = s.got.iter().filter(|x| x.is_none()).count();
                     let t = if left > 0 { format!("FOLK ARE BRINGING ITS GOODS ({left} TO GO)") } else { "FOLK ARE BUILDING IT".into() };
@@ -2477,8 +2529,17 @@ impl Game {
                 match self.w.sites.iter().position(|s| !s.dead && s.built && s.d().recipes.contains(&gg)) {
                     Some(si) => {
                         let s = &self.w.sites[si];
+                        if s.pin == Some(gg) || s.current == Some(gg) {
+                            if let Some(h) = self.lacking_hint(Some(si)) {
+                                return h;
+                            }
+                            if s.current == Some(gg) && s.job.is_none() && s.waiting != NO_GOOD {
+                                return (format!("WAITING FOR {}", GOODS[s.waiting as usize].name.to_uppercase()), on_map(s.x, s.y, s.d().w));
+                            }
+                            return ("YOUR FOLK ARE AT WORK ON IT".into(), on_map(s.x, s.y, s.d().w));
+                        }
                         if self.sel == Sel::Site(si) {
-                            ("CLICK ITS ICON TO MAKE IT".into(), btn(Act::Recipe(gg)))
+                            ("CLICK ITS ICON TO ORDER SIX".into(), btn(Act::Recipe(gg)))
                         } else {
                             (format!("CLICK THE {}", s.d().label.to_uppercase()), on_map(s.x, s.y, s.d().w))
                         }
@@ -2544,6 +2605,11 @@ impl Game {
                 "PAY THEIR UPKEEP IN RENOWN, EARNED AT THE".into(),
                 "MARKET. RAISE THE SEVEN WORKS OF HEAVEN.".into(),
                 "FALL INTO DEBT TOO LONG AND YOU ARE DISMISSED.".into(),
+            ]),
+            Card::Debt(n) => ("A WARNING FROM THE COURT".into(), vec![
+                format!("THE TREASURY IS IN DEBT: {} SEASON{} IN A ROW.", n, if n == 1 { "" } else { "S" }),
+                if n >= 2 { "ONE MORE SEASON IN DEBT AND YOU ARE DISMISSED.".into() } else { "THREE SEASONS IN DEBT AND YOU ARE DISMISSED.".into() },
+                "UPKEEP GROWS WITH YOUR FOLK. SELL GOODS AT THE MARKET (ORDER MORE AT THEIR WORKSHOPS), OR HIRE FEWER HANDS.".into(),
             ]),
             Card::Chapter => {
                 let k = self.tut.chapter;

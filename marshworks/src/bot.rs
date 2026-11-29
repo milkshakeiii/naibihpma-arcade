@@ -168,12 +168,17 @@ impl Bot {
             if let Some(si) = w.sites.iter().position(|s| !s.dead && s.built && SITES[s.def].id == site_id) {
                 if w.sites[si].pin.is_none() {
                     w.sites[si].pin = Some(g);
+                    w.sites[si].order_left = 6;
                 }
                 if !w.sites[m].sell.contains(&g) {
                     w.sites[m].sell.push(g);
                 }
             }
         }
+    }
+
+    pub fn sell_all(&mut self, w: &mut World) {
+        self.sell(w);
     }
 
     /// Sell what's been made and isn't a tool, kit or great work: refined goods most of all.
@@ -208,6 +213,114 @@ impl Bot {
         let (k, cost) = (0..w.applicants.len()).map(|k| (k, w.hire_cost(w.applicants[k].kind))).min_by_key(|(_, c)| *c).unwrap();
         if w.renown > cost + 250 {
             w.hire(k);
+        }
+    }
+}
+
+/// A player who does what the goal panel says, chapter by chapter: lays out what a goal names,
+/// pins what a goal asks to make at the workshop that makes it, hires, sells, and keeps the town fed
+/// and housed. It's how the chapters are tested.
+pub struct CampaignBot {
+    pub cooldown: u32,
+    pub chapter: usize,
+    pub inner: Bot,
+}
+
+impl Default for CampaignBot {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CampaignBot {
+    pub fn new() -> CampaignBot {
+        let mut inner = Bot::new();
+        inner.order.clear();
+        CampaignBot { cooldown: 0, chapter: 0, inner }
+    }
+
+    fn place(w: &mut World, id: &str) -> bool {
+        let def = site(id);
+        if w.renown < SITES[def].renown as i64 {
+            return false;
+        }
+        if let Some((x, y)) = Bot::spot(w, def) {
+            w.renown -= SITES[def].renown as i64;
+            w.add_site(def, x, y, false);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn step(&mut self, w: &mut World) {
+        use crate::campaign::{self, Goal};
+        if self.cooldown > 0 {
+            self.cooldown -= 1;
+            return;
+        }
+        self.cooldown = 150;
+        while self.chapter < campaign::CHAPTERS.len() && campaign::CHAPTERS[self.chapter].goals.iter().all(|g| campaign::done(w, *g)) {
+            self.chapter += 1;
+        }
+        if self.chapter >= campaign::CHAPTERS.len() {
+            return;
+        }
+        // housekeeping the town needs whatever the chapter: food, beds, bins (the base bot's)
+        self.inner.sells = false;
+        self.inner.step(w);
+        self.inner.cooldown = 0;
+        let ch = &campaign::CHAPTERS[self.chapter];
+        // what the town lacks and nothing makes yet: build what makes it (as the goal hint says)
+        let lacking = w.lacking.clone();
+        for g in lacking {
+            if let Some(id) = campaign::producer_of(g) {
+                if !w.sites.iter().any(|s| !s.dead && s.d().id == id) && campaign::tab_of(id).map_or(true, |t| campaign::OPEN_AT_START.contains(&t) || campaign::CHAPTERS.iter().take(self.chapter + 1).any(|c| c.opens.contains(&t))) {
+                    Self::place(w, id);
+                    break;
+                }
+            }
+        }
+        // a player who's read the market chapter sells the town's surplus all along
+        self.inner.sell_all(w);
+        let todo: Vec<Goal> = ch.goals.iter().copied().filter(|g| !campaign::done(w, *g)).collect();
+        for g in todo {
+            match g {
+                Goal::Build(id) => {
+                    if !w.sites.iter().any(|s| !s.dead && s.d().id == id && !s.d().start) {
+                        Self::place(w, id);
+                    }
+                }
+                Goal::Make(id, _) => {
+                    let gg = good(id);
+                    match w.sites.iter().position(|s| !s.dead && s.built && s.d().recipes.contains(&gg)) {
+                        Some(si) => {
+                            if w.sites[si].pin != Some(gg) {
+                                w.sites[si].pin = Some(gg);
+                                w.sites[si].order_left = 6;
+                            }
+                        }
+                        None => {
+                            if !w.sites.iter().any(|s| !s.dead && s.d().recipes.contains(&gg)) {
+                                if let Some(sd) = SITES.iter().find(|s| s.recipes.contains(&gg)) {
+                                    Self::place(w, sd.id);
+                                }
+                            }
+                        }
+                    }
+                }
+                Goal::Meals(_) => {}
+                Goal::Hire(_) | Goal::Folk(_) => {
+                    if w.beds_free() > 0 && !w.applicants.is_empty() {
+                        let (k, cost) = (0..w.applicants.len()).map(|k| (k, w.hire_cost(w.applicants[k].kind))).min_by_key(|(_, c)| *c).unwrap();
+                        if w.renown > cost + 60 {
+                            w.hire(k);
+                        }
+                    }
+                }
+                Goal::Sell(_) => {}
+                Goal::Works(_) => {}
+            }
         }
     }
 }

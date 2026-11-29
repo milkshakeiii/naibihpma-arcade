@@ -10,6 +10,8 @@ fn main() {
     let mins: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(10);
     let verbose = args.iter().any(|a| a == "-v");
     let random = args.iter().any(|a| a == "--random");
+    let campaign = args.iter().any(|a| a == "--campaign");
+    let mut cbot = marshworks::bot::CampaignBot::new();
     let scripted = args.iter().any(|a| a == "--plan") || random;
     let mut w = World::new(seed);
     if args.iter().any(|a| a == "--sandbox") {
@@ -22,6 +24,13 @@ fn main() {
     for t in 0..ticks {
         if scripted {
             bot.step(&mut w);
+        }
+        if campaign {
+            let before = cbot.chapter;
+            cbot.step(&mut w);
+            if cbot.chapter != before {
+                println!("  >> chapter {} done at {}:{:02}", before + 1, t / TPS / 60, t / TPS % 60);
+            }
         }
         sim::tick(&mut w, &mut b);
         if (t + 1) % (30 * TPS) == 0 {
@@ -70,7 +79,7 @@ fn main() {
                 for s in w.sites.iter().filter(|s| !s.dead) {
                     let d = &SITES[s.def];
                     if d.kind == SiteKind::Work || !s.built {
-                        println!("    site {:<16} built {} cur {:?} hopper {}/{} pending {} made {} waiting {}", d.id, s.built,
+                        println!("    site {:<16} built {} tools {:?} cur {:?} hopper {}/{} pending {} made {} waiting {}", d.id, s.built, s.tools.iter().map(|t| (GOODS[t.g as usize].id, t.dur as i32)).collect::<Vec<_>>(),
                             s.current.map(|g| GOODS[g as usize].id), s.hopper.iter().flatten().count(), s.hopper.len(), s.pending.len(), s.made,
                             if s.waiting == NO_GOOD { "-" } else { GOODS[s.waiting as usize].id });
                     }
@@ -100,6 +109,17 @@ fn main() {
                     o => format!("{:?}:{}", o, p) }).collect();
                 let blocked: Vec<String> = b.blocked.iter().map(|(r, si)| format!("{}<-{}", r.icon_good().min(GOODS.len() as u16 - 1).to_string().replace(&r.icon_good().to_string(), GOODS.get(r.icon_good() as usize).map(|g| g.id).unwrap_or("?")), SITES[w.sites[*si].def].id)).collect();
                 println!("    blocked {}", blocked.join(" "));
+                println!("    open {:?}", b.open_demand.iter().map(|(r, p, si)| format!("{}:{}<-{}", GOODS.get(r.icon_good() as usize).map(|g| g.id).unwrap_or("?"), p, SITES[w.sites[*si].def].id)).collect::<Vec<_>>());
+                {
+                    let logs: Vec<_> = w.land.wilds.iter().enumerate().filter(|(_, wl)| wl.x >= 0 && GOODS[wl.g as usize].tags.contains(&tag("log"))).collect();
+                    let ripe = logs.iter().filter(|(i, _)| marshworks::sim::wild_is_ripe(&w, *i)).count();
+                    let reach = logs.iter().filter(|(i, wl)| marshworks::sim::wild_is_ripe(&w, *i) && w.reachable(wl.x, wl.y)).count();
+                    println!("    log trees {} ripe {} ripe+reachable {}", logs.len(), ripe, reach);
+                }
+                if let Some(c) = w.sites.iter().find(|s| SITES[s.def].id == "carpenter") {
+                    let wl = good("waist_loom");
+                    println!("    carpenter: loom feasible {} skip {} until {} t {} makeable bamboo {} log {}", marshworks::sim::feasible(&b, &SITES[c.def], wl), c.skip, c.skip_until, w.t, b.makeable[good("arrow_bamboo") as usize] || b.makeable[good("moso_bamboo") as usize], b.makeable[good("pine_log") as usize]);
+                }
                 dem.dedup();
                 println!("    demand {}", dem.join(" "));
             }
@@ -108,6 +128,27 @@ fn main() {
             println!("{} at {} min", if w.won { "WON" } else { "LOST" }, t / TPS / 60);
             break;
         }
+    }
+    if let Some(k) = args.iter().position(|a| a == "--find") {
+        let g = good(&args[k + 1]);
+        for y in 0..marshworks::map::MH { for x in 0..marshworks::map::MW { if w.item(x, y).map_or(false, |i| i.g == g) { println!("  ground ({x},{y}) role {:?}", w.role_at(x, y)); } } }
+        for s in &w.sites { for i in s.store.iter().chain(s.tools.iter()).chain(s.pending.iter()) { if i.g == g { println!("  in {} dur {}", SITES[s.def].id, i.dur); } } }
+        for f in &w.folk { for i in f.hands.iter() { if i.g == g { println!("  hand of {} gone {} job {}", f.name, f.gone, f.job); } } }
+        println!("  made {}", w.made[g as usize]);
+    }
+    if let Some(k) = args.iter().position(|a| a == "--wild") {
+        let wi: usize = args[k + 1].parse().unwrap();
+        let wl = &w.land.wilds[wi];
+        println!("wild {wi}: {} {} at ({},{}) ter {:?} reach {} stand {} item {:?} site {:?} role {:?}", wl.feature, GOODS[wl.g as usize].id, wl.x, wl.y, w.ter(wl.x, wl.y), w.reachable(wl.x, wl.y), w.stand_ok(wl.x, wl.y), w.item(wl.x, wl.y).map(|i| GOODS[i.g as usize].id), w.site_of(wl.x, wl.y), w.role_at(wl.x, wl.y));
+        for (a, c) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+            let (x, y) = (wl.x + a, wl.y + c);
+            println!("  nb ({x},{y}) ter {:?} stand {} item {:?} reach {}", w.ter(x, y), w.stand_ok(x, y), w.item(x, y).map(|i| GOODS[i.g as usize].id), w.reach[marshworks::map::idx(x, y)]);
+        }
+    }
+    if let Some(k) = args.iter().position(|a| a == "--site") {
+        let si: usize = args[k + 1].parse().unwrap();
+        let s = &w.sites[si];
+        println!("site {si}: {} at ({},{}) built {} dead {} pad {:?}", SITES[s.def].id, s.x, s.y, s.built, s.dead, marshworks::world::site_tiles(&SITES[s.def], s.x, s.y).ins);
     }
     if args.iter().any(|a| a == "--ground") {
         let mut h: std::collections::BTreeMap<String, usize> = Default::default();

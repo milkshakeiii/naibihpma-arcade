@@ -71,7 +71,7 @@ pub const CHAPTERS: [Chapter; 9] = [
     },
     Chapter {
         title: "THE MARKET",
-        story: ["RENOWN PAYS FOR EVERY PLAN AND EVERY HAND.", "AT THE MARKET, CLICK A GOOD TO SELL IT. PIN A RECIPE TO MAKE MORE."],
+        story: ["RENOWN PAYS FOR EVERY PLAN AND EVERY HAND.", "AT THE MARKET, CLICK A GOOD TO SELL IT. ORDER MORE AT ITS WORKSHOP."],
         goals: &[Goal::Sell(15), Goal::Folk(12)],
         reward: 400,
         opens: &[],
@@ -148,6 +148,11 @@ pub fn text(g: Goal) -> String {
     }
 }
 
+/// The kind of building that makes or grows a good (None if it's only found wild).
+pub fn producer_of(g: u16) -> Option<&'static str> {
+    SITES.iter().find(|s| s.recipes.contains(&g) && !s.start && s.kind != SiteKind::Plinth).or_else(|| SITES.iter().find(|s| s.recipes.contains(&g))).map(|s| s.id)
+}
+
 /// The tab a site is built from.
 pub fn tab_of(id: &str) -> Option<usize> {
     crate::game::TABS.iter().position(|(_, list)| list.contains(&id))
@@ -179,6 +184,7 @@ mod tests {
         }
         let h = w.sites.iter().position(|s| s.d().id == "hemp_house").unwrap();
         w.sites[h].pin = Some(good("fabric"));
+        w.sites[h].order_left = 6;
         let mut b = Board::default();
         for _ in 0..(TPS * 60 * 25) {
             sim::tick(&mut w, &mut b);
@@ -204,6 +210,7 @@ mod tests {
         }
         let h = w.sites.iter().position(|s| s.d().id == at).unwrap();
         w.sites[h].pin = Some(good(pin));
+        w.sites[h].order_left = 6;
         let mut b = Board::default();
         for _ in 0..(TPS * 60 * minutes) {
             sim::tick(&mut w, &mut b);
