@@ -1,0 +1,198 @@
+faction lost
+# Worldspan: the Lost Wing.
+# A forgotten wing of a building where you get lost in games for hours: dim carpeted
+# corridors, glowing arcade cabinets, wall clocks, doors. Lit from the top-left.
+
+# A closed-off arcade: a team-lit sign, cabinets glowing behind the windows, doors barred.
+sprite core 24x30
+.oooooooooooooooooooooo.
+ohhhhhhhhhhhhhhhhhhhhhho
+ohgggggggggggggggggggggo
+ohgjhggggggggggggggjhggo
+ohghdgggggggggggggghdggo
+ohggFyFyFyFyFyFyFyFEgggo
+ohggyrqqqqqqqqqqqqpygggo
+ohggFqqrqqqqqqqqqqpDgggo
+ohggyqqqqqqqqqqqqqpygggo
+ohggFyDyDyDyDyDyDyDDgggo
+oFFFFFFFFFFFFFFFFFFFFFEo
+oCBBBBBBBBBBBBBBBBBBBAAo
+oCBBBBBBBBBBBBBBBBBBBAAo
+oCFFFFFBBFFFFFFBBFFFFFAo
+oCFGGGDBBFGDGGDBBFGGGDAo
+oCFrqGDBBFIDIGDBBFrqGDAo
+oCFIHGDBBFGDGGDBBFIHGDAo
+oCFHHGDBBFGDGGDBBFHHGDAo
+oCFDDGDBByyyyyyBBFDDGDAo
+oCFDDGDBBFGnyGDBBFDDGDAo
+oCDDDDDBBFGnnGDBBDDDDDAo
+oCBBBBBBBFGDGGDBBBBBBAAo
+oCBBBBBBBFGDGGDBBBBBBAAo
+oCBBBBBBBFGDGGDBBBBBBAAo
+oCBBBBBBBFEEEEDBBBBBBAAo
+oCBBBBBBBDDDDDDBBBBBBAAo
+ojhhhhhhhCBBBBAhhhhhhhgo
+ojhhhhhhhBCBBBAggggggggo
+ohgggggggCBBCBAggggggggo
+.oooooooooooooooooooooo.
+end
+
+# Source: a door standing on its own, ajar, arcade light spilling onto the carpet.
+sprite door 16x20
+......oooo......
+.....orqqpo.....
+...oooqqppooo...
+..oFFFFFFFFFEo..
+..oFEEEEEEEDDo..
+..oFEFFFDIHEDo..
+..oFEFEEDIHEDo..
+..oFEFEDDIHEDo..
+..oFEFDDDIHEDo..
+..oFEFFFDIHEDo..
+..oFEFEyDIHEDo..
+..oFEFEEDIHEDo..
+..oFEFEDDIHEDo..
+..oFEFDDDIHEDo..
+.ooFEDDDDIHEDoo.
+oCBBBBBBBBHHBBAo
+oBBCBBBCBBHHHCAo
+oBCBBBCBBBBHHHAo
+oAAAAAAAAAAAAAAo
+.oooooooooooooo.
+end
+
+# Level cabinet, Level 1: one stripe.
+sprite cabinet_1 8x12
+........
+........
+.oooooo.
+orqqqqpo
+oEIIHGDo
+oEIHHGDo
+oEHHGGDo
+oFoFyuEo
+oEyyyyDo
+oEDDDDDo
+oEDDDDDo
+.oooooo.
+end
+
+# Level cabinet, Level 2: two stripes.
+sprite cabinet_2 8x12
+........
+.oooooo.
+orqqqqpo
+oEIIHGDo
+oEIHHGDo
+oEHHGGDo
+oFoFyuEo
+oEyyyyDo
+oEccccDo
+oEDDDDDo
+oEDDDDDo
+.oooooo.
+end
+
+# Level cabinet, Level 3: three stripes.
+sprite cabinet_3 8x12
+.oooooo.
+orWqqqpo
+oqqqqqpo
+oEIIHGDo
+oEIHHGDo
+oEHHGGDo
+oFoFyuEo
+oEyyyyDo
+oEccccDo
+oEmmmmDo
+oEDDDDDo
+.oooooo.
+end
+
+# The Hours: a wall clock on a case, its team-coloured pendulum swinging.
+sprite hours 8x12
+..oooo..
+.oFEEDo.
+oFLLLLDo
+oELoLKDo
+oELooKDo
+oELLKKDo
+.oEDDDo.
+.oFEDDo.
+.oEJoDo.
+.oErqDo.
+oFEEDDDo
+.oooooo.
+end
+
+# Becoming Lost: a fog machine breathing mist out to the north-west.
+sprite lost 8x12
+........
+........
+........
+.oo.....
+owso.o..
+owswowo.
+osjswsso
+.ojhjso.
+.ohKKKJo
+.oKrqJJo
+.oJJJJJo
+..ooooo.
+end
+
+# Long Hall: a long carpeted corridor pointing north, arcade glow at its far end, team sconces on its walls.
+sprite longhall 8x12
+..oooo..
+.oHIIGo.
+oFIWIGDo
+oEGHHGDo
+orEBBDqo
+oEECBDDo
+oEEBCDDo
+orEBBDqo
+oEECBDDo
+oEEBCDDo
+oDDDDDDo
+.oooooo.
+end
+
+# Next Game: an insert-coin cabinet, two coin slots, three credit lamps.
+sprite nextgame 16x20
+...oooooooooo...
+..oFFFFFFFFFEo..
+.orqqWqqqqqqqpo.
+.oqqqqqqqqqqqpo.
+.oEDDDDDDDDDDDo.
+.oEDGIIIHHHGDDo.
+.oEDIIHHHHHGDDo.
+.oEDIHHyHHHGDDo.
+.oEDGHHHHHGGDDo.
+oFFFFFFFFFFFFEEo
+oEEoEyuEEoEyuDDo
+.oEDDDDDDDDDDDo.
+.oEDJKKKKKKJDDo.
+.oEDKuJKKuJJDDo.
+.oEDKKKKKKKJDDo.
+.oEDKyKyKyKJDDo.
+.oEDJJJJJJJJDDo.
+.oEDDDDDDDDDDDo.
+.oDDDDDDDDDDDDo.
+..oooooooooooo..
+end
+
+# Emblem: a maze with a glowing screen at its heart.
+sprite emblem 12x12
+oooooooooooo
+oLLLLLLLLLKo
+oLoooooooLKo
+oLoKKKKKoLKo
+oLoKoooKoLKo
+oLoKoIoKoLKo
+oLoKoHoooLKo
+oLoKoooKKLKo
+oLoooooooLKo
+oLLLLLKKKKKo
+oKKKKKKKKKKo
+oooooooooooo
+end

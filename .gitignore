@@ -36,3 +36,7 @@ hold/feedback.jsonl
 # The kept demo's built WebAssembly
 hold/demo-v0/www/*.wasm
 __pycache__/
+
+# Worldspan: built WebAssembly, and the feedback left while playing
+worldspan/web/www/*.wasm
+worldspan/feedback.jsonl

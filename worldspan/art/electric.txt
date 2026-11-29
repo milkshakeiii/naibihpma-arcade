@@ -1,0 +1,223 @@
+faction electric
+# Tomorrow Electric: brass, amber streetlamps, steel-teal glass, brick. World's Fair retro-futurism.
+# Light from the top-left. Hull is 1 px ink.
+
+# Home island: a brick street corner with a striped awning and a streetlamp, and behind it
+# the Fair pavilion, a steel globe on a brass band beside a needle spire.
+sprite core 24x30
+...................o....
+..................oFo...
+..................oCo...
+......oooooo......oCo...
+.....oIIIIIIo....oCBo...
+....oIIIIIIHHo...oCBo...
+...oIIIIIIHHHHo..oCBo...
+..oIIWIIIHHHHHHo.oCBo...
+.oIIIIIIHHHHHHHGooCBo...
+.oIIIIIHHHHHHHGGooCBo...
+.oIIIIHHHHHHHGGGooCBAo..
+.oCBBBBBBBBBBAAAooCBAo..
+.oIIHHHHHHHGGGGGooCBAo..
+.oIHHHHHHHGGGGGGooCBAo..
+..oHHHHHHGGGGGGo.oCBAo..
+.oooHHHHGGGGGGo..oCBAo..
+oCBBBBBBBAoGGoooooCBAo..
+oLKKKKKKKJoCCBBBBBBBBAo.
+oLFFKFFJDJoBFBFBFBFBFAo.
+oLEEKEEJDJoBBBBBBBBBAAo.
+oLKKKKKJJJjjhhhhhhhhhgo.
+orqrqrqpqpjhhhhCBAhhhgo.
+oqpqpqpqppjhhhhWFEhhhgo.
+oLWFFEKJEJjhhhhFEDhhhgo.
+oLFEEDKJDJjhhhhhBghhhgo.
+oLKKKKKJJJjhhhhCBAghhgo.
+ojjjhjjjhjjjhjjjhjjjhjgo
+ohhhghhhghhhghhhghhhghgo
+oggggggggggggggggggggggo
+.oooooooooooooooooooooo.
+end
+
+# Source: a transformer junction. Two ceramic insulators and an amber lamp over a finned
+# brass tank on a concrete pad.
+sprite junction 16x20
+...oo......oo...
+..oCAo....oCAo..
+.oIIHGo..oIIHGo.
+..oIHo....oIHo..
+.oIIHGooooIIHGo.
+..oIHooWFooIHo..
+.oIIHGoFEoIIHGo.
+..oIHooBAooIHo..
+.oCCCBBBBBBBBAo.
+.oCBBBBBBBBBAAo.
+.oCBABABABABAAo.
+.oCBABABABABAAo.
+.orqqqqqqqqqqpo.
+.oCBABAFEBABAAo.
+.oCBABADDBABAAo.
+.oBAAAAAAAAAAAo.
+oIIIIIIIHHHHHHGo
+oHHHHHHHGGGGGGGo
+oGGGGGGGGGGGGGGo
+.oooooooooooooo.
+end
+
+# Tier 1 Ring: a short Fair streetlamp, an amber globe on a brass post.
+sprite streetlamp 8x12
+........
+........
+...oo...
+..oCAo..
+.oCBBAo.
+.oWFFEo.
+.oFFEDo.
+.orqqpo.
+..oBAo..
+..oBAo..
+.oCBBAo.
+..oooo..
+end
+
+# Tier 1: shuttle cable pylon. A brass lattice with a crossarm, pulleys and a team beacon.
+sprite pylon 8x12
+...ooo..
+..oArqo.
+.ooAqpo.
+oCBBBBAo
+oIoCAoHo
+.ooCAoo.
+.oCBBAo.
+.oCooAo.
+.oCBBAo.
+oCAooBAo
+oCAooBAo
+.oo..oo.
+end
+
+# Tier 2 Ring: a Tesla coil. Steel toroid, copper windings, a spark.
+sprite tesla 8x12
+..oooob.
+.oCBBAob
+oCIooHAo
+oBBBAAAo
+.ooIGoo.
+.oEEEDo.
+.oDDDAo.
+.oEEEDo.
+.oDDDAo.
+.orqqpo.
+oCBBBAAo
+.oooooo.
+end
+
+# Tier 2 utility: the Inventor Museum, a ribbed glass dome on a brick hall with team banners.
+sprite museum 16x20
+................
+.......ooo......
+......oBrqo.....
+......oBqpo.....
+....ooCBBAoo....
+...oWIIBHHHGo...
+..oWIIIBHHHHGo..
+.oIIBIIBHHBHGGo.
+.oIIBIIBHHBHGGo.
+.oCBBBBBBBBBAAo.
+oCBBBBBBBBBBBAAo
+oLCFECKDDKBEDBJo
+oLCEDCKEEKBDDBJo
+oLCrqCKEEKBrqBJo
+oLCqpCKEEKBqpBJo
+oLCKKCKEEKBKKBJo
+oCBBBBBBBBBBBAAo
+ojjjjjjhhhhhhhgo
+ohhhhhhhgggggggo
+.oooooooooooooo.
+end
+
+# Tier 3 Line gun: the Starbridge, an art-deco tether spire with a halo ring and finned base.
+sprite starbridge 16x20
+.......bb.......
+......oCAo......
+.....ooCAoo.....
+....oCBBBBAo....
+...oIIIHHHHGo...
+....oooCAooo....
+......oCAo......
+.....oCFBAo.....
+.....oCBBAo.....
+.....oCEBAo.....
+.....orqqpo.....
+..o.oCBBBBAo.o..
+.oHooCBFBBAooGo.
+.oIHoCBBBBAoHGo.
+.oIHHCBEBBAHHGo.
+.oIIHCBBBBAHGGo.
+oCCBBBBBBBBBBAAo
+oAFAAFAAFAAFAAAo
+oAAAAAAAAAAAAAAo
+.oooooooooooooo.
+end
+
+# Tier 3 utility: the Transoceanic Depot. Brick facade, glass-vaulted gable with a clock,
+# an arched mouth with rails running out.
+sprite depot 16x20
+.......ooo......
+......oArqo.....
+......oAqpo.....
+....ooCBBAoo....
+...oCIIHHHGAo...
+..oCIIBFFBHGAo..
+.oCIIIBFoBHHGAo.
+.oCIIBBEEBBHGAo.
+oLKKKKKKKKKKKKJo
+oLKKKooooooKKKJo
+oLKKoEFFFFEoKKJo
+oLKKoDEEEEDoKKJo
+oLKKoGCGGBGoKKJo
+oLKKoGCGGBGoKKJo
+oLKKoCGGGGBoKKJo
+ojjhhCAAAAABhhgo
+ojjhChhhhhhhBhgo
+ohhChAAAAAAAhBgo
+oggggggggggggggo
+.oooooooooooooo.
+end
+
+# The Express running east-west: a brass streamliner, nose east.
+sprite express_h 8x8
+........
+.oooo...
+oCCBAo..
+oBFEFAo.
+oqqqqqAo
+oAAAAAWo
+.odoodo.
+..o..o..
+end
+
+# The Express running north-south: seen from above, nose north.
+sprite express_v 8x8
+..oCAo..
+.oCBBAo.
+.oIHHGo.
+.oCqqAo.
+.oCqqAo.
+.oCBBAo.
+.oAEDAo.
+..oooo..
+end
+
+sprite emblem 12x12
+....oooo....
+..ooCCCBoo..
+.oCHHHFWFAo.
+.oCHHFFEHAo.
+oCHHFFEGGGAo
+oCHFFFFFEGAo
+oBHGGFEDGGAo
+oBGGFEDGGGAo
+.oBEDGGGGAo.
+.oBDGGGGAAo.
+..ooAAAAoo..
+....oooo....
+end

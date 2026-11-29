@@ -1,0 +1,13 @@
+[package]
+name = "worldspan"
+version = "0.1.0"
+edition = "2021"
+description = "Worldspan: a NetStorm-inspired PvP tower-building strategy game, one faction per Many Worlds album."
+
+[dependencies]
+
+[profile.release]
+lto = true
+
+[profile.dev]
+opt-level = 1
