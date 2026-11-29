@@ -283,4 +283,4 @@ pub const SITES: [SiteDef; 57] = [
   SiteDef{id:"treasury",label:"Treasury",kind:SiteKind::Plinth,w:3,h:2,start:false,recipes:&[],lends:&[],build:&[&[28],&[28],&[220],&[220],&[120,99]],skill:18,renown:80,slots:0,beds:0,comfort:0,accepts:"",wants:85,count:6,need_water:false,need_coast:false},
   SiteDef{id:"porcelain_tower",label:"Porcelain Pagoda",kind:SiteKind::Plinth,w:2,h:2,start:false,recipes:&[],lends:&[],build:&[&[28],&[28],&[28],&[152],&[125]],skill:18,renown:80,slots:0,beds:0,comfort:0,accepts:"",wants:77,count:6,need_water:false,need_coast:false},
 ];
-pub const START_GOODS: &[u16] = &[112,112,158,158,158,142,142,109,109,211,23,23,23,23,127,154,137,108,90,101,92,130];
+pub const START_GOODS: &[u16] = &[112,112,158,158,158,142,142,109,109,211,23,23,23,23,127,154,137,137,108,108,90,90,101,92,130];

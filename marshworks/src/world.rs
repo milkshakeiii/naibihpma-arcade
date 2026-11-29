@@ -396,7 +396,7 @@ impl World {
             1.0 - (f - 0.95) / 0.05
         };
         let rain = if self.season() == Season::Rains { 40.0 } else { 0.0 };
-        (d * 200.0 + rain).min(230.0) as u8
+        (d * 150.0 + rain).min(175.0) as u8
     }
     pub fn is_night(&self) -> bool {
         let f = (self.t % DAY_TICKS) as f32 / DAY_TICKS as f32;
@@ -534,6 +534,11 @@ impl World {
     /// must be free (trees and plants are cleared), and every pad and mat must be reachable by
     /// pushing from open ground: two clear tiles in a line leading to it.
     pub fn can_place(&self, def: usize, x: i32, y: i32) -> bool {
+        self.place_reason(def, x, y).is_none()
+    }
+
+    /// Why a site can't go here (None if it can).
+    pub fn place_reason(&self, def: usize, x: i32, y: i32) -> Option<&'static str> {
         let d = &SITES[def];
         let tl = site_tiles(d, x, y);
         let in_plan = |a: i32, b: i32| a >= x && a < x + d.w && b >= y && b < y + d.h || tl.ins.contains(&(a, b)) || tl.door == Some((a, b)) || tl.out == Some((a, b));
@@ -552,13 +557,16 @@ impl World {
         for b in y..y + d.h {
             for a in x..x + d.w {
                 if !foot_ok(a, b) {
-                    return false;
+                    return Some(match d.kind {
+                        SiteKind::Bridge => "BRIDGES GO OVER WATER",
+                        _ => "SOMETHING IS IN THE WAY",
+                    });
                 }
             }
         }
         for (a, b) in tl.ins.iter().chain(tl.door.iter()).chain(tl.out.iter()) {
             if !inside(*a, *b) || self.site_of(*a, *b).is_some() || !(self.ter(*a, *b).walk() || self.bridge[idx(*a, *b)]) || !self.clearable(*a, *b) || self.ground[idx(*a, *b)].is_some() {
-                return false;
+                return Some("ITS DOORSTEP IS BLOCKED");
             }
         }
         // an approach: two tiles in a line, outside the plan, where a good can lie and a pusher stand
@@ -566,17 +574,17 @@ impl World {
         let reach = |p: (i32, i32)| DIRS.iter().any(|(dx, dy)| open(p.0 + dx, p.1 + dy) && open(p.0 + 2 * dx, p.1 + 2 * dy));
         if d.w == 1 && d.h == 1 && d.kind != SiteKind::Tower {
             if !(d.kind == SiteKind::Bridge && DIRS.iter().any(|(dx, dy)| open(x + dx, y + dy))) && !reach((x, y)) {
-                return false;
+                return Some("NO ROOM TO PUSH GOODS IN");
             }
         }
         for p in tl.ins.iter().chain(tl.out.iter()) {
             if !reach(*p) {
-                return false;
+                return Some("ITS PADS NEED TWO CLEAR TILES IN FRONT");
             }
         }
         if let Some(dr) = tl.door {
             if !DIRS.iter().any(|(dx, dy)| open(dr.0 + dx, dr.1 + dy)) {
-                return false;
+                return Some("ITS DOOR IS BLOCKED");
             }
         }
         // water: mills and barges want the river beside them; salt pans the coast
@@ -593,10 +601,10 @@ impl World {
                 }
             }
             if !near {
-                return false;
+                return Some(if d.need_coast { "IT NEEDS THE SEA SHORE" } else { "IT NEEDS WATER BESIDE IT" });
             }
         }
-        true
+        None
     }
 
     /// Clear the plants and trees under a plan.

@@ -270,7 +270,7 @@ FROM_NOTHING = {"beeswax", "mortar"}
 # Starting buildings lend these as well; and goods to begin with (lying by the Hall).
 START_GOODS = ["oak_log", "oak_log", "pine_log", "pine_log", "pine_log", "granite",
                "granite", "elder_sticks", "elder_sticks", "rushes", "plums", "plums", "plums", "plums",
-               "pumpkin", "sickle", "shovel", "pick", "knife", "metal_chisel", "metal_hammer", "bin_kit"]
+               "pumpkin", "sickle", "shovel", "shovel", "pick", "pick", "knife", "knife", "metal_chisel", "metal_hammer", "bin_kit"]
 
 FOOD = {"plums": 1, "pumpkin": 4, "whole_grain": 3, "hulled_grain": 4, "flour": 5, "flour_powered": 5,
         "soybeans": 2, "sugar": 2, "shaped_candy": 3, "malt": 2, "lotus_blossoms": 1, "sesame_seeds": 1}

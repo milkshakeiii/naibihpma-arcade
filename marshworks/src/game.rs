@@ -97,6 +97,7 @@ enum Act {
     Tribute,
     Goto(i32, i32),
     Works,
+    Buy(u16),
 }
 
 pub struct Tut {
@@ -142,6 +143,7 @@ pub struct Game {
     tip: Option<String>,
     show_works: bool,
     star_x: i32,
+    hots: Vec<(i32, i32, i32, i32, String)>,
 }
 
 impl Game {
@@ -185,6 +187,7 @@ impl Game {
             tip: None,
             show_works: false,
             star_x: 150,
+            hots: Vec::new(),
         };
         g.clamp_cam();
         g
@@ -236,7 +239,12 @@ impl Game {
     pub fn frame(&mut self) {
         self.frame += 1;
         while let Some(i) = self.inbox.pop_front() {
+            let click = matches!(i, In::Down(..));
             self.input(i);
+            // a click can change the buttons: redraw them before the next one
+            if click && !self.inbox.is_empty() {
+                self.draw();
+            }
         }
         if self.screen == Screen::Play {
             // scrolling: held keys, or the pointer at an edge
@@ -744,6 +752,9 @@ impl Game {
                 }
             }
             Act::Goto(x, y) => self.centre_on(x, y),
+            Act::Buy(g) => {
+                self.w.peddle(g);
+            }
             Act::Works => {
                 self.show_works = !self.show_works;
                 self.sel = Sel::None;
@@ -816,8 +827,14 @@ impl Game {
         self.bcache.entry((def, fr, lit)).or_insert_with(|| sprites::building(def, fr, lit)).clone()
     }
 
+    /// A rectangle that names itself when the pointer is over it.
+    fn hot(&mut self, x: i32, y: i32, w: i32, h: i32, text: impl Into<String>) {
+        self.hots.push((x, y, w, h, text.into()));
+    }
+
     pub fn draw(&mut self) {
         self.btns.clear();
+        self.hots.clear();
         self.tip = None;
         match self.screen {
             Screen::Title => self.draw_title(),
@@ -833,11 +850,22 @@ impl Game {
             }
         }
         if self.screen == Screen::Play {
+            if self.tip.is_none() {
+                let (mx, my) = self.mouse;
+                self.tip = self.hots.iter().rev().find(|(x, y, w, h, _)| mx >= *x && my >= *y && mx < x + w && my < y + h).map(|h| h.4.clone());
+            }
             if self.tip.is_none() && self.mode == Mode::Look {
                 self.tip = self.map_tip();
             }
+            if let Mode::Build(d) = self.mode {
+                if let Some((tx, ty)) = self.tile_at(self.mouse.0, self.mouse.1) {
+                    let (ox, oy) = self.plan_origin(d, tx, ty);
+                    let why = if self.w.renown < SITES[d].renown as i64 { Some("NOT ENOUGH RENOWN") } else { self.w.place_reason(d, ox, oy) };
+                    self.tip = why.map(|w| w.to_string());
+                }
+            }
             if let Some(t) = self.tip.clone() {
-                let t = t.to_uppercase();
+                let t: String = t.to_uppercase().chars().take(78).collect();
                 let w = Fb::text_width(&t, 1) + 6;
                 let x = (self.mouse.0 + 10).min(FB_W - w - 1);
                 let y = (self.mouse.1 - 14).max(TOP + 1);
@@ -859,13 +887,31 @@ impl Game {
             let (fx, fy) = self.folk_px(f);
             px.0 >= fx && px.0 < fx + 12 && px.1 >= fy - 14 && px.1 < fy + 1
         }) {
-            return Some(format!("{} {}", f.name, kind_def(f.kind).name));
+            let mood = match f.bubble {
+                Bubble::Hungry => " - HUNGRY".to_string(),
+                Bubble::Homeless => " - NO BED".to_string(),
+                Bubble::Stuck => " - STUCK".to_string(),
+                Bubble::Leaving => " - LEAVING".to_string(),
+                Bubble::Wants(g) | Bubble::Tool(g) if g != NO_GOOD => format!(" - WANTS {}", GOODS[g as usize].name),
+                _ if f.hungry_days > 0 => " - HUNGRY".to_string(),
+                _ if f.asleep => " - ASLEEP".to_string(),
+                _ => String::new(),
+            };
+            return Some(format!("{} {}{}", f.name, kind_def(f.kind).name, mood));
         }
         if let Some(it) = self.w.item(tx, ty) {
             return Some(it.def().name.to_string());
         }
         if let Some(si) = self.w.site_of(tx, ty) {
-            return Some(self.w.sites[si].d().label.to_string());
+            let s = &self.w.sites[si];
+            let waiting = if s.waiting != NO_GOOD && (!s.built || s.current.is_none() || self.b.blocked.iter().any(|(_, bs)| *bs == si)) {
+                format!(" - WAITS FOR {}", good_and_source(s.waiting))
+            } else if let Some(g) = s.current {
+                format!(" - MAKING {}", GOODS[g as usize].name)
+            } else {
+                String::new()
+            };
+            return Some(format!("{}{}", s.d().label, waiting));
         }
         if let Some(wi) = self.w.wild_of(tx, ty) {
             return Some(GOODS[self.w.land.wilds[wi].g as usize].name.to_string());
@@ -1461,8 +1507,10 @@ impl Game {
         let s = sprites::icon(Icon::Renown);
         self.fb.blit(&s, x, 2);
         self.fb.text(&format!("{renown}"), x + 11, 3, if renown < 0 { BAD } else { ROOFY2 }, 1);
+        self.hot(0, 0, x + 50, TOP, "RENOWN");
         x += 11 + 6 * 7;
         let folk = self.w.folk.iter().filter(|f| !f.gone).count();
+        self.hot(x, 0, 28, TOP, "FOLK");
         let beds = self.w.beds_free();
         let s = sprites::icon(Icon::Folk);
         self.fb.blit(&s, x, 2);
@@ -1471,10 +1519,12 @@ impl Game {
         let s = sprites::icon(Icon::Bed);
         self.fb.blit(&s, x, 2);
         self.fb.text(&format!("{}", beds.max(0)), x + 11, 3, if beds < 0 { BAD } else { TEXT }, 1);
+        self.hot(x, 0, 28, TOP, if beds < 0 { "FREE BEDS: SOME FOLK HAVE NONE" } else { "FREE BEDS" });
         x += 11 + 6 * 3;
         let meals: i32 = self.w.sites.iter().filter(|s| !s.dead && s.d().accepts == "food").flat_map(|s| s.store.iter()).map(|i| i.def().food as i32).sum();
         let s = sprites::icon(Icon::Food);
         self.fb.blit(&s, x, 2);
+        self.hot(x, 0, 34, TOP, "MEALS IN THE GRANARY");
         let hungry = self.w.folk.iter().any(|f| !f.gone && f.fed < 0);
         self.fb.text(&format!("{meals}"), x + 11, 3, if hungry { WARN } else { TEXT }, 1);
         x += 11 + 6 * 4;
@@ -1486,12 +1536,15 @@ impl Game {
             let c = sprites::icon(Icon::Crown);
             self.fb.blit(&c, x, 2);
             self.fb.blit(&ic, x + 10, 1);
+            let t = format!("THE COURT'S TRIBUTE THIS YEAR: {} {}, TO THE HALL", tn, GOODS[tg as usize].name);
+            self.hot(x, 0, 50, TOP, t);
             self.fb.text(&format!("{tgot}/{tn}"), x + 22, 3, if tgot >= tn { GOOD } else { TEXT }, 1);
             x += 22 + 6 * 4;
         }
         // the works of heaven
         self.star_x = x;
         self.btns.push(Btn { x, y: 0, w: 40, h: TOP, act: Act::Works });
+        self.hot(x, 0, 40, TOP, "THE WORKS OF HEAVEN (CLICK)");
         let s = sprites::icon(Icon::Star);
         self.fb.blit(&s, x, 2);
         self.fb.text(&format!("{}/7", self.w.works_done()), x + 11, 3, ROOFY2, 1);
@@ -1506,6 +1559,13 @@ impl Game {
         };
         let s = sprites::icon(ic);
         self.fb.blit(&s, x, 2);
+        let sname = match season {
+            Season::Spring => "SPRING",
+            Season::Rains => "THE RAINS: LOW GROUND FLOODS",
+            Season::Autumn => "AUTUMN: THE GRANARY FILLS FOR WINTER",
+            Season::Winter => "WINTER: NOTHING GROWS",
+        };
+        self.hot(x, 0, 44, TOP, format!("{sname}  DAY {}", self.w.day() % SEASON_DAYS + 1));
         // a day dial: a bar with the sun moving across
         let f = (self.w.t % DAY_TICKS) as i32 * 30 / DAY_TICKS as i32;
         self.fb.rect(x + 11, 5, 30, 3, INK);
@@ -1553,6 +1613,7 @@ impl Game {
                 Act::Demolish => Some("CLEAR".to_string()),
                 Act::Remove => Some("PULL DOWN".to_string()),
                 Act::Site(si) => Some(self.w.sites[si].d().label.to_string()),
+                Act::Buy(g) => Some(format!("BUY {} : {}", GOODS[g as usize].name, peddler_price(g))),
                 _ => None,
             };
         }
@@ -1758,6 +1819,10 @@ impl Game {
             for (slot, req) in d.build.iter().enumerate() {
                 let (bx, by) = (x0 + k * 13, y0 + 16);
                 self.fb.rect(bx, by, 12, 12, PANEL1);
+                let gg = Req::Tags(req).icon_good();
+                if gg != NO_GOOD {
+                    self.hot(bx, by, 12, 12, good_and_source(gg));
+                }
                 match &s.got[slot] {
                     Some(it) => {
                         let ic = self.icon_of(it);
@@ -1814,6 +1879,10 @@ impl Game {
                     let gd = &GOODS[g as usize];
                     let mut x = x0;
                     for (slot, req) in gd.ins.iter().enumerate() {
+                        let gg = Req::Tags(req).icon_good();
+                        if gg != NO_GOOD {
+                            self.hot(x, row, 11, 11, good_and_source(gg));
+                        }
                         match s.hopper.get(slot).and_then(|h| h.as_ref()) {
                             Some(it) => {
                                 let ic = self.icon_of(it);
@@ -1848,6 +1917,8 @@ impl Game {
                         let lent = d.lends.iter().any(|l| req.iter().all(|t| l.contains(t)));
                         let hung = s.tools.iter().find(|t| t.matches(req));
                         if gg != NO_GOOD && tx < FB_W - 12 {
+                            let t = format!("TOOL {}", if lent { "(KEPT HERE)".to_string() } else { good_and_source(gg) });
+                            self.hot(tx, row, 11, 11, t);
                             let ic = match hung {
                                 Some(t) => self.icon_of(t),
                                 None => self.good_sprite(gg),
@@ -1901,6 +1972,23 @@ impl Game {
                         let ic = sprites::icon(Icon::Sell);
                         self.fb.blit(&ic, x0, y0 + 16);
                     }
+                    // the peddler's tools, for renown
+                    let px0 = FB_W - 8 * 14 - 20;
+                    let c = sprites::icon(Icon::Renown);
+                    self.fb.blit(&c, px0 - 12, y0 + 3);
+                    for (k, id) in PEDDLER.iter().enumerate() {
+                        let g = good(id);
+                        let bx = px0 + k as i32 * 14;
+                        let afford = self.w.renown >= peddler_price(g);
+                        self.panel_btn(bx, y0 + 1, 13, 12, false, Act::Buy(g));
+                        let ic = self.good_sprite(g);
+                        if afford {
+                            self.fb.blit(&ic, bx + 1, y0 + 2);
+                        } else {
+                            let gh = ghostly(&ic);
+                            self.fb.blit(&gh, bx + 1, y0 + 2);
+                        }
+                    }
                     let _ = pages;
                 } else {
                     let mut kinds: Vec<(u16, usize)> = vec![];
@@ -1916,6 +2004,7 @@ impl Game {
                         let ic = self.good_sprite(*g);
                         self.fb.blit(&ic, bx, by);
                         self.fb.text(&format!("{n}"), bx + 12, by + 2, TEXT, 1);
+                        self.hot(bx, by, 36, 11, GOODS[*g as usize].name);
                     }
                     if d.kind == SiteKind::Store {
                         self.fb.text(&format!("{}/{}", s.store.len(), d.slots), FB_W - 60, y0 + 6, TEXT_DIM, 1);
@@ -2018,6 +2107,7 @@ impl Game {
         let cols = [RED2, JADE2, BRICK2, SKYBLUE, PURPLE, ROOFY2];
         for (k, v) in f.stats.iter().enumerate() {
             let y = y0 + 23 + k as i32 * 4;
+            self.hot(x0, y, 40, 4, format!("{} {}", ["STRENGTH", "DEXTERITY", "CONSTITUTION", "INTELLIGENCE", "WISDOM", "CHARISMA"][k], v));
             self.fb.rect(x0, y, 40, 3, INK);
             self.fb.rect(x0, y, v * 2, 3, cols[k]);
         }
@@ -2027,6 +2117,7 @@ impl Game {
         for (k, (v, s)) in best.iter().take(5).enumerate() {
             let g = GOODS.iter().position(|d| d.skill == *s).map(|i| i as u16).unwrap_or(NO_GOOD);
             let (bx, by) = (x0 + 110 + k as i32 * 34, y0 + 4);
+            self.hot(bx, by, 32, 15, format!("{} {}{}", SKILLS[*s as usize].replace('_', " ").to_uppercase(), (v * 1000.0) as i32, if kd.likes.iter().any(|l| skill(l) == *s) { " (LIKES IT)" } else { "" }));
             if g != NO_GOOD {
                 let ic = self.good_sprite(g);
                 self.fb.blit(&ic, bx, by);
@@ -2042,6 +2133,10 @@ impl Game {
         if let Some(face) = self.job_face(&f) {
             self.face_icon(face, x0 + 110, y0 + 24);
         }
+        self.hot(x0 + 128, y0 + 24, 20, 11, "FED (BELOW 0 IS HUNGRY)");
+        self.hot(x0 + 158, y0 + 24, 12, 11, if f.home.is_some() { "HAS A BED" } else { "NO BED" });
+        self.hot(x0 + 178, y0 + 24, 40, 11, "RENOWN EARNED FROM PURSES");
+        self.hot(x0 + 108, y0 + 34, 12, 12, ability_name(kd.ability));
         let ic = sprites::icon(Icon::Food);
         self.fb.blit(&ic, x0 + 130, y0 + 25);
         self.fb.text(&format!("{}", f.fed), x0 + 141, y0 + 26, if f.fed < 0 { WARN } else { TEXT }, 1);
@@ -2116,6 +2211,22 @@ impl Game {
             self.fb.text(&format!("{}{}", if n.renown > 0 { "+" } else { "" }, n.renown), x + 26, y + 3, if n.renown > 0 { ROOFY2 } else { BAD }, 1);
         }
         self.btns.push(Btn { x, y, w, h: 13, act: Act::Goto(n.x, n.y) });
+        let what = match n.icon {
+            NewsIcon::Made => "FIRST MADE",
+            NewsIcon::Sold => "SOLD",
+            NewsIcon::Built => "BUILT",
+            NewsIcon::Joined => "A NEWCOMER",
+            NewsIcon::Left => "SOMEONE LEFT",
+            NewsIcon::Stolen => "A HERON STOLE",
+            NewsIcon::Flooded => "WASHED AWAY",
+            NewsIcon::Broke => "A TOOL BROKE",
+            NewsIcon::Work => "A WORK OF HEAVEN",
+            NewsIcon::Upkeep => "UPKEEP PAID",
+            NewsIcon::Tribute => "THE COURT'S TRIBUTE",
+            NewsIcon::Starving => "HUNGRY",
+        };
+        let t = if n.good != NO_GOOD { format!("{what}: {} (CLICK TO SEE)", GOODS[n.good as usize].name) } else { format!("{what} (CLICK TO SEE)") };
+        self.hot(x, y, w, 13, t);
     }
 
     /// The guided first minute: one hint at a time, an icon sentence and a short line, with a
@@ -2383,6 +2494,22 @@ fn site_face(d: usize) -> Face {
     }
 }
 
+fn ability_name(a: Ability) -> &'static str {
+    match a {
+        Ability::QuickHands => "QUICK HANDS: CRAFTS FASTER",
+        Ability::Watchful => "WATCHFUL: HERONS KEEP AWAY",
+        Ability::Climber => "CLIMBER: GATHERS FROM PLANTS FASTER",
+        Ability::Gills => "GILLS: AT HOME IN WATER",
+        Ability::Fireborn => "FIREBORN: FIRE WORK FASTER",
+        Ability::WorkSong => "WORK SONG: SPEEDS ITS NEIGHBOURS",
+        Ability::StrongBack => "STRONG BACK: HEAVY GOODS SLOW IT LESS",
+        Ability::LongMemory => "LONG MEMORY: FORGETS LESS",
+        Ability::Scrounger => "SCROUNGER: SOMETIMES GATHERS MORE",
+        Ability::Shoulder => "SHOULDER: PULLS FAST, THREE HANDS",
+        Ability::Lumbering => "LUMBERING: CHEAP, EATS TWICE",
+    }
+}
+
 fn ability_icon(a: Ability) -> Icon {
     match a {
         Ability::QuickHands => Icon::Clock,
@@ -2397,6 +2524,22 @@ fn ability_icon(a: Ability) -> Icon {
         Ability::Shoulder => Icon::Fist,
         Ability::Lumbering => Icon::Food,
     }
+}
+
+/// A good's name and where it comes from, for hover names.
+pub fn good_and_source(g: u16) -> String {
+    let d = &GOODS[g as usize];
+    let from = if !d.wild.is_empty() {
+        "GATHERED IN THE WILD".to_string()
+    } else if let Some(sd) = SITES.iter().find(|s| s.recipes.contains(&g)) {
+        match sd.kind {
+            SiteKind::Field => format!("GROWN IN A {}", sd.label),
+            _ => format!("MADE AT THE {}", sd.label),
+        }
+    } else {
+        String::new()
+    };
+    if from.is_empty() { d.name.to_string() } else { format!("{}: {}", d.name, from) }
 }
 
 pub fn quality_word(q: f32) -> &'static str {

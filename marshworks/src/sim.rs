@@ -650,7 +650,7 @@ pub fn plan(w: &mut World, b: &mut Board) {
 
     // what's already on its way covers demand: workshops making it, goods waiting in pending
     let mut covered = vec![false; demand.len()];
-    for s in w.sites.iter() {
+    for (ssi, s) in w.sites.iter().enumerate() {
         if s.dead || !s.built {
             continue;
         }
@@ -668,7 +668,8 @@ pub fn plan(w: &mut World, b: &mut Board) {
             }
         }
         for g in supply {
-            if let Some(k) = (0..demand.len()).find(|k| !covered[*k] && demand[*k].0.could(g)) {
+            // what a site makes doesn't cover its own inputs
+            if let Some(k) = (0..demand.len()).find(|k| !covered[*k] && demand[*k].2 != ssi && demand[*k].0.could(g)) {
                 covered[k] = true;
             }
         }
@@ -825,7 +826,7 @@ pub fn plan(w: &mut World, b: &mut Board) {
             }
             let bin = bins.iter().filter(|si| room.get(si).copied().unwrap_or(0) > 0).min_by_key(|si| dist((a.x, a.y), site_pad(w, **si))).copied();
             // with the bins full, mats are cleared to the market; never tools or food
-            let sellable = !is_tool(a.g) && GOODS[a.g as usize].food == 0;
+            let sellable = GOODS[a.g as usize].food == 0 && (!is_tool(a.g) || pri >= 10);
             let Some(bin) = bin.or_else(|| if pri >= 4 && sellable { market } else { None }) else { continue };
             if !room.contains_key(&bin) {
                 room.insert(bin, 1000);
@@ -921,7 +922,9 @@ fn ready_to_craft(w: &World, si: usize, g: u16) -> bool {
 fn choose_recipes(w: &mut World, b: &Board) {
     let mut counts: HashMap<u16, usize> = HashMap::new();
     for it in w.ground.iter().flatten() {
-        *counts.entry(it.g).or_insert(0) += 1;
+        if !b.reserved.contains(&it.id) {
+            *counts.entry(it.g).or_insert(0) += 1;
+        }
     }
     for s in &w.sites {
         for it in &s.store {
@@ -1000,7 +1003,12 @@ fn choose_recipes(w: &mut World, b: &Board) {
                 continue;
             }
         }
-        let still = cur.map_or(false, |g| b.demand.iter().any(|(r, _, _)| r.could(g)));
+        // keep making it while there's more demand for it than there's supply about
+        let still = cur.map_or(false, |g| {
+            let want = b.demand.iter().filter(|(r, _, wsi)| *wsi != si && r.could(g)).count();
+            let supply = counts.get(&g).copied().unwrap_or(0) + w.sites.iter().map(|o| o.pending.iter().filter(|i| i.g == g).count()).sum::<usize>();
+            want > supply
+        });
         if still {
             continue;
         }

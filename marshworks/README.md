@@ -89,7 +89,11 @@ Text is kept to numbers and hover names. Everything else is icons:
 
 - **The scripted magistrate's towns:**
   - They survive and grow for three hours and more on most seeds.
-  - They reach 20 to 40 of the 216 goods, then plateau, because it builds in a fixed order.
+  - The best seed reached 54 buildings and 59 of the 216 goods in two and a half hours. Others plateau near 20, because it builds in a fixed order.
   - When it over-hires, upkeep sinks it. That's the intended loss for that mistake.
-- **The everything-built sandbox:** finished its first Work of Heaven in 24 minutes and reached 42 kinds of good in an hour and a half.
+- **The everything-built sandbox:** finished its first Work of Heaven in about 30 minutes and reached 62 kinds of good within an hour.
+- **A fresh-player test** found the goal unclear, unnamed icons, and placements going red with no reason. Since then:
+  - the star opens the Works of Heaven
+  - nearly every icon names itself on hover, and materials say where they're made
+  - a red placement says why
 - **The rest of the tree** is reachable by the rules, as `gen_data.py` checks. It hasn't yet been climbed end to end in a long run.
