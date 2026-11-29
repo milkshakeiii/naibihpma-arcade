@@ -9,13 +9,14 @@ fn main() {
     let seed: u64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(1);
     let mins: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(10);
     let verbose = args.iter().any(|a| a == "-v");
-    let scripted = args.iter().any(|a| a == "--plan");
+    let random = args.iter().any(|a| a == "--random");
+    let scripted = args.iter().any(|a| a == "--plan") || random;
     let mut w = World::new(seed);
     if args.iter().any(|a| a == "--sandbox") {
         sandbox(&mut w);
     }
     let mut b = Board::default();
-    let mut bot = marshworks::bot::Bot::new();
+    let mut bot = if random { marshworks::bot::Bot::random(seed) } else { marshworks::bot::Bot::new() };
     let ticks = mins * 60 * TPS;
     let t0 = std::time::Instant::now();
     for t in 0..ticks {

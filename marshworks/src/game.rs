@@ -96,6 +96,7 @@ enum Act {
     Site(usize),
     Tribute,
     Goto(i32, i32),
+    Works,
 }
 
 pub struct Tut {
@@ -139,6 +140,8 @@ pub struct Game {
     market_page: usize,
     last_paint: Option<(i32, i32)>,
     tip: Option<String>,
+    show_works: bool,
+    star_x: i32,
 }
 
 impl Game {
@@ -180,6 +183,8 @@ impl Game {
             market_page: 0,
             last_paint: None,
             tip: None,
+            show_works: false,
+            star_x: 150,
         };
         g.clamp_cam();
         g
@@ -739,6 +744,11 @@ impl Game {
                 }
             }
             Act::Goto(x, y) => self.centre_on(x, y),
+            Act::Works => {
+                self.show_works = !self.show_works;
+                self.sel = Sel::None;
+                self.tab = None;
+            }
         }
     }
 
@@ -760,10 +770,13 @@ impl Game {
             2 => built(&self.w, "grove") || self.tut.t > 2400,
             // 3: tell the market to sell something
             3 => self.w.sites.iter().any(|s| !s.sell.is_empty()),
-            // 4: lay out a spinnery (cloth begins)
-            4 => has(&self.w, "spinnery") || has(&self.w, "hemp_house"),
+            // 4: lay out a carpenter's yard (the tools and fittings everything else needs)
+            4 => has(&self.w, "carpenter"),
             // 5: hire someone
             5 => self.w.hired > 0,
+            // 6: the goal: the seven Works of Heaven
+            6 => self.show_works,
+            7 => self.tut.t > 300,
             _ => {
                 self.tut.done = true;
                 false
@@ -1477,6 +1490,8 @@ impl Game {
             x += 22 + 6 * 4;
         }
         // the works of heaven
+        self.star_x = x;
+        self.btns.push(Btn { x, y: 0, w: 40, h: TOP, act: Act::Works });
         let s = sprites::icon(Icon::Star);
         self.fb.blit(&s, x, 2);
         self.fb.text(&format!("{}/7", self.w.works_done()), x + 11, 3, ROOFY2, 1);
@@ -1537,6 +1552,7 @@ impl Game {
                 Act::Purse => Some("PURSE: 20".to_string()),
                 Act::Demolish => Some("CLEAR".to_string()),
                 Act::Remove => Some("PULL DOWN".to_string()),
+                Act::Site(si) => Some(self.w.sites[si].d().label.to_string()),
                 _ => None,
             };
         }
@@ -1566,7 +1582,9 @@ impl Game {
         self.fb.blit(&s, 70, y0 + 35);
         self.fb.rect(92, y0 + 2, 1, PANEL - 4, TRIM);
         let cx = 96;
-        match self.sel {
+        if self.show_works && self.sel == Sel::None && self.tab.is_none() {
+            self.draw_works(cx, y0);
+        } else { match self.sel {
             Sel::None => {
                 if let Some(t) = self.tab {
                     self.draw_build_list(t, cx, y0);
@@ -1577,10 +1595,42 @@ impl Game {
             Sel::Site(si) => self.draw_site_panel(si, cx, y0),
             Sel::Folk(id) => self.draw_folk_panel(id, cx, y0),
             Sel::Good(x, y) => self.draw_good_panel(x, y, cx, y0),
-        }
+        } }
         // the news toast, just above the panel
         if let Some((n, _)) = self.toast.clone() {
             self.draw_news(&n, y0 - 15);
+        }
+    }
+
+    /// The seven Works of Heaven: each great work, how many are in, and whether its plinth stands.
+    fn draw_works(&mut self, x0: i32, y0: i32) {
+        let plinths: Vec<usize> = (0..SITES.len()).filter(|d| SITES[*d].kind == SiteKind::Plinth).collect();
+        for (k, d) in plinths.iter().enumerate() {
+            let sd = &SITES[*d];
+            let (bx, by) = (x0 + k as i32 * 54, y0 + 4);
+            let site = self.w.sites.iter().position(|s| !s.dead && s.def == *d);
+            let have = site.map_or(0, |si| self.w.sites[si].works.len());
+            let done = have >= sd.count as usize;
+            let act = match site {
+                Some(si) => Act::Site(si),
+                None => Act::Pick(*d),
+            };
+            self.panel_btn(bx, by, 52, 42, done, act);
+            let gw = sprites::great_work(sd.wants);
+            let gx = bx + (52 - gw.w) / 2;
+            if site.is_some() {
+                self.fb.blit(&gw, gx, by + 2);
+            } else {
+                let gh = ghostly(&gw);
+                self.fb.blit(&gh, gx, by + 2);
+            }
+            let made = self.w.known[sd.wants as usize];
+            let col = if done { ROOFY2 } else if made { TEXT } else { TEXT_DIM };
+            self.fb.text(&format!("{have}/{}", sd.count), bx + 3, by + 33, col, 1);
+            if done {
+                let st = sprites::icon(Icon::Star);
+                self.fb.blit(&st, bx + 40, by + 31);
+            }
         }
     }
 
@@ -2093,11 +2143,17 @@ impl Game {
                 let s = &self.w.sites[si];
                 (s.x * TILE - self.cam.0 + 18, s.y * TILE - self.cam.1 + TOP - 4)
             })),
-            4 => ("CLOTH: LAY OUT A HEMP HOUSE", Some((30 + 3 * 15 + 7, y0 + 2))),
+            4 => {
+                let tab = 2;
+                let t = if self.tab == Some(tab) { Some((96 + 4 * 24 + 11, y0 + 2)) } else { Some((30 + (tab as i32 % 4) * 15 + 7, y0 + 2)) };
+                ("LAY OUT A CARPENTER'S YARD", t)
+            }
             5 => ("HALL: HIRE A NEWCOMER", self.w.hall().map(|h| {
                 let s = &self.w.sites[h];
                 (s.x * TILE - self.cam.0 + 24, s.y * TILE - self.cam.1 + TOP - 4)
             })),
+            6 => ("THE GOAL: THE WORKS OF HEAVEN", Some((self.star_x + 4, TOP + 2))),
+            7 => ("BUILD THEIR PLINTHS AND FEED THEM", None),
             _ => return,
         };
         let w = Fb::text_width(text, 1) + 8;
@@ -2109,7 +2165,13 @@ impl Game {
         if let Some((ax, ay)) = target {
             let a = sprites::icon(Icon::Arrow);
             let down = rotate_down(&a);
-            self.fb.blit(&down, ax - 4, ay - 10 - bob);
+            if ay < 30 {
+                // pointing up at the top bar, from just below the hint
+                let up = down.flipped_v();
+                self.fb.blit(&up, ax - 4, y + 14 + bob);
+            } else {
+                self.fb.blit(&down, ax - 4, ay - 10 - bob);
+            }
         }
     }
 
