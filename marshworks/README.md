@@ -14,6 +14,21 @@ The creatures run Monster Workshop's whole economy themselves:
 - They fill pads, hang tools, craft with real quality, quantity and skill learning, and clear output mats.
 - They build every building by pushing its materials onto its plan.
 
+**How a game goes.**
+- A decree from the Court opens it.
+- Nine chapters of commissions lead from the first grove to the seven Works of Heaven:
+  1. The Marsh
+  2. Hands and Tools
+  3. Thread and Cloth
+  4. Fire and Clay
+  5. The Market
+  6. Bronze and Fire
+  7. The First Work of Heaven
+  8. Works of Heaven
+  9. The Prefecture of Heaven
+- Each chapter has a story card and two or three goals with progress counts. It pays a renown reward, can raise your rank from County Magistrate to Governor, and opens more building tabs.
+- The goal panel (top left) always says what to do next and points at the button or building. Clicking a goal jumps to it.
+
 The soundtrack is *The Enchanted Forest of Naibihpma*, in album order. Nothing in play depends on hearing it.
 
 ## Play it

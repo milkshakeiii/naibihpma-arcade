@@ -143,7 +143,7 @@ pub fn makeable(w: &World) -> Vec<bool> {
             have[it.g as usize] = true;
         }
     }
-    let wild: Vec<u16> = w.land.wilds.iter().filter(|wl| wl.x >= 0).map(|wl| wl.g).collect();
+    let wild: Vec<u16> = w.land.wilds.iter().filter(|wl| wl.x >= 0 && w.reachable(wl.x, wl.y)).map(|wl| wl.g).collect();
     let mut changed = true;
     let sat = |have: &Vec<bool>, req: &[u16]| (0..GOODS.len()).any(|g| have[g] && econ::could_match(g as u16, req));
     while changed {
@@ -194,6 +194,8 @@ pub struct Phase {
     pub target: (i32, i32),
     /// Ticks since the job made progress.
     pub stale: u32,
+    /// A tool this job has reserved to fetch.
+    pub tool_item: Option<(u32, Src)>,
 }
 
 pub const PLAN_EVERY: u32 = 15;
@@ -416,6 +418,11 @@ impl Board {
     }
 
     fn release(&mut self, j: &Job) {
+        if let Some(p) = self.phase.get(&j.id) {
+            if let Some((t, _)) = p.tool_item {
+                self.reserved.remove(&t);
+            }
+        }
         match &j.kind {
             JobKind::Haul { item, .. } | JobKind::Tool { item, .. } => {
                 self.reserved.remove(item);
@@ -501,8 +508,8 @@ fn needs(w: &World) -> Vec<(Req, i32, Key, usize)> {
                 "food" => {
                     let meals: i32 = s.store.iter().map(|i| i.def().food as i32).sum();
                     // in autumn the granary fills for the winter
-                    let per = if w.season() == Season::Autumn { 12 } else { 4 };
-                    let want = (folk * per).max(6);
+                    let per = if w.season() == Season::Autumn { 12 } else { 5 };
+                    let want = (folk * per).max(40);
                     if meals < want {
                         let urgent = if meals < folk { 60 } else { 25 };
                         let n = ((want - meals) / 3).clamp(1, 3 + folk / 6) as u8;
@@ -579,6 +586,9 @@ pub fn plan(w: &mut World, b: &mut Board) {
         }
     }
 
+    if w.t % (PLAN_EVERY * 20) == 0 || b.makeable.is_empty() {
+        w.refresh_reach();
+    }
     if w.t % (PLAN_EVERY * 4) == 0 || b.makeable.is_empty() {
         b.makeable = makeable(w);
     }
@@ -899,7 +909,7 @@ fn others_can(w: &World, b: &Board, si: usize, req: &[u16]) -> bool {
     if w.ground.iter().flatten().any(|it| it.matches(req)) || w.sites.iter().any(|s| !s.dead && s.store.iter().chain(s.pending.iter()).any(|it| it.matches(req))) {
         return true;
     }
-    if w.land.wilds.iter().any(|wl| wl.x >= 0 && econ::def_matches(wl.g, req)) {
+    if w.land.wilds.iter().any(|wl| wl.x >= 0 && econ::def_matches(wl.g, req) && w.reachable(wl.x, wl.y)) {
         return true;
     }
     w.sites.iter().enumerate().any(|(k, s)| {
@@ -960,7 +970,24 @@ fn choose_recipes(w: &mut World, b: &Board) {
         if let Some(p) = s.pin {
             if !busy {
                 let unwanted = counts.get(&p).copied().unwrap_or(0) >= KEEP && !b.demand.iter().any(|(r, _, _)| r.could(p));
-                w.sites[si].current = if unwanted { None } else { Some(p) };
+                // an input of the pin nothing else can supply: make that here first
+                // (and that input's own input, down the chain, as far as it goes)
+                let mut make = p;
+                for _ in 0..4 {
+                    let need = GOODS[make as usize].ins.iter().find(|r| !others_can(w, b, si, r)).copied();
+                    let alt = need.and_then(|r| s.d().recipes.iter().copied().find(|g2| *g2 != make && *g2 != p && econ::could_match(*g2, r) && feasible(b, s.d(), *g2)));
+                    match alt {
+                        Some(g2) => make = g2,
+                        None => break,
+                    }
+                }
+                let next = if unwanted { None } else { Some(make) };
+                if w.sites[si].current != next {
+                    w.sites[si].current = next;
+                    if let Some(g) = next {
+                        w.sites[si].hopper = vec![None; GOODS[g as usize].ins.len()];
+                    }
+                }
             }
             continue;
         }
@@ -1063,7 +1090,7 @@ fn find_gather(w: &World, b: &Board, req: Req, near: (i32, i32)) -> Option<Resul
         .filter_map(|j| if let JobKind::Gather { field: Some(p), .. } = j.kind { Some(p) } else { None })
         .collect();
     for (wi, wl) in w.land.wilds.iter().enumerate() {
-        if wl.x < 0 || !req.could(wl.g) || taken_wild.contains(&wi) || wl.worker != 0 || !wild_is_ripe(w, wi) {
+        if wl.x < 0 || !req.could(wl.g) || taken_wild.contains(&wi) || wl.worker != 0 || !wild_is_ripe(w, wi) || !w.reachable(wl.x, wl.y) {
             continue;
         }
         let d = dist((wl.x, wl.y), near);
@@ -1091,28 +1118,17 @@ fn find_gather(w: &World, b: &Board, req: Req, near: (i32, i32)) -> Option<Resul
     let gd = &GOODS[g as usize];
     let in_field = matches!(kind, JobKind::Gather { field: Some(_), .. });
     if !gd.tools.is_empty() && !in_field {
-        let avail = available(w, b);
-        let mut picked: Vec<(u32, Src)> = vec![];
+        // a tool for each need must exist somewhere: lying about, in a bin, or in a hand
         for req in gd.tools {
-            // a folk already holding one is fine: checked when it takes the job; here, find one
-            let held = w.folk.iter().any(|f| !f.gone && f.job == 0 && f.hands.iter().any(|h| h.matches(req) && h.dur > 0.0));
-            if held {
-                continue;
+            let exists = w.ground.iter().flatten().any(|it| it.matches(req) && it.dur > 0.0)
+                || w.sites.iter().any(|s| !s.dead && s.d().kind == SiteKind::Store && s.store.iter().any(|it| it.matches(req) && it.dur > 0.0))
+                || w.folk.iter().any(|f| !f.gone && f.hands.iter().any(|h| h.matches(req) && h.dur > 0.0));
+            if !exists {
+                return Some(Err(Req::Tags(req)));
             }
-            let found = avail
-                .iter()
-                .filter(|a| !picked.iter().any(|(id, _)| *id == a.id))
-                .filter(|a| item_ref(w, a.id, a.src).map_or(false, |it| it.matches(req) && it.dur > 0.0))
-                .min_by_key(|a| dist((a.x, a.y), near));
-            match found {
-                Some(a) => picked.push((a.id, a.src)),
-                None => return Some(Err(Req::Tags(req))),
-            }
-        }
-        if let JobKind::Gather { tools, .. } = &mut kind {
-            *tools = picked;
         }
     }
+    let _ = &mut kind;
     Some(Ok((kind, g)))
 }
 
@@ -1158,6 +1174,10 @@ fn job_score(w: &World, f: &Folk, j: &Job, pos: (i32, i32)) -> i32 {
             return i32::MIN;
         }
         s += 40;
+    }
+    if let JobKind::Gather { g, field: None, .. } = j.kind {
+        let held = GOODS[g as usize].tools.iter().filter(|r| f.hands.iter().any(|h| h.matches(r) && h.dur > 0.0)).count() as i32;
+        s += held * 40;
     }
     // heavy hauls are for the strong
     if let JobKind::Haul { item, from, .. } = j.kind {
@@ -1217,6 +1237,18 @@ fn step_to(w: &mut World, i: usize, x: i32, y: i32) -> bool {
     true
 }
 
+/// A creature standing still at (x, y) steps to a free tile beside it (not onto `avoid`).
+fn nudge(w: &mut World, x: i32, y: i32, avoid: (i32, i32)) {
+    let Some(k) = w.folk.iter().position(|f| !f.gone && f.x == x && f.y == y && f.anim == 0) else { return };
+    let opts: Vec<(i32, i32)> = around(x, y)
+        .filter(|&(a, b)| (a, b) != avoid && w.stand_ok(a, b) && w.ground[idx(a, b)].is_none() && !w.folk_at(a, b))
+        .collect();
+    let best = opts.iter().copied().find(|&(a, b)| w.role_at(a, b) == Role::None).or(opts.first().copied());
+    if let Some((a, b)) = best {
+        step_to(w, k, a, b);
+    }
+}
+
 /// Push (or pull) the good at the folk's front one tile.
 fn shove(w: &mut World, i: usize, m: Move) -> Result<(), bool> {
     let (fx, fy) = (w.folk[i].x, w.folk[i].y);
@@ -1233,6 +1265,13 @@ fn shove(w: &mut World, i: usize, m: Move) -> Result<(), bool> {
     let (px, py) = if m.pull { (fx + d.0, fy + d.1) } else { (bx, by) };
     if m.pull && (!w.stand_ok(px, py) || w.ground[idx(px, py)].is_some() || w.folk_at(px, py)) {
         return Err(true);
+    }
+    // anyone standing where the good or the puller must go steps aside ("after you")
+    if w.folk_at(nx, ny) {
+        nudge(w, nx, ny, (fx, fy));
+    }
+    if m.pull && w.folk_at(px, py) {
+        nudge(w, px, py, (fx, fy));
     }
     // the tile beyond: a pad absorbs a good its site wants; otherwise it must be free floor
     let into_site = w.site_of(nx, ny).filter(|_| matches!(w.role_at(nx, ny), Role::In));
@@ -1325,6 +1364,9 @@ fn folk_tick(w: &mut World, b: &mut Board, i: usize) {
         if !at_work && food {
             if let Some(j) = b.jobs.iter_mut().find(|j| j.id == job) {
                 j.who = 0;
+            }
+            if let Some((t, _)) = b.phase.get(&job).and_then(|p| p.tool_item) {
+                b.reserved.remove(&t);
             }
             b.phase.remove(&job);
             w.folk[i].job = 0;
@@ -1440,6 +1482,11 @@ fn finish_job(w: &mut World, b: &mut Board, i: usize) {
 
 fn fail_job(w: &mut World, b: &mut Board, i: usize, stuck: bool) {
     let id = w.folk[i].job;
+    if std::env::var("MW_TRACE").is_ok() {
+        let j = b.job(id).map(|j| format!("{:?}", j.kind)).unwrap_or_default();
+        let st = b.phase.get(&id).map(|p| (p.stage, p.replans, p.stale)).unwrap_or_default();
+        eprintln!("t{} fail folk{} at ({},{}) stuck {} phase {:?} hands {:?} job {}", w.t, w.folk[i].id, w.folk[i].x, w.folk[i].y, stuck, st, w.folk[i].hands.iter().map(|h| GOODS[h.g as usize].id).collect::<Vec<_>>(), j.chars().take(160).collect::<String>());
+    }
     if stuck {
         set_bubble(&mut w.folk[i], Bubble::Stuck, 45);
         w.sfx |= sfx::BLOCKED;
@@ -1451,6 +1498,9 @@ fn fail_job(w: &mut World, b: &mut Board, i: usize, stuck: bool) {
         j.t = w.t;
         j.prio -= 3;
         gone = j.prio < -10;
+    }
+    if let Some((t, _)) = b.phase.get(&id).and_then(|p| p.tool_item) {
+        b.reserved.remove(&t);
     }
     b.phase.remove(&id);
     if gone {
@@ -1832,19 +1882,43 @@ fn gather(w: &mut World, b: &mut Board, i: usize, wild: Option<usize>, field: Op
         gd.tools.iter().copied().filter(|req| !w.folk[i].hands.iter().any(|h| h.matches(req) && h.dur > 0.0)).collect()
     };
     if !missing.is_empty() {
-        let next = tools.iter().find(|(tid, src)| {
-            item_ref(w, *tid, *src).map_or(true, |it| missing.iter().any(|r| it.matches(r))) && !w.folk[i].hands.iter().any(|h| h.id == *tid)
-        });
-        match next {
-            Some(&(tid, src)) => {
+        // fetch the nearest free tool for the first missing need (reserving it for this job)
+        let id = w.folk[i].job;
+        let req = missing[0];
+        let have = b.phase.get(&id).and_then(|p| p.tool_item);
+        let pick = match have {
+            Some(t) if b.reserved.contains(&t.0) => Some(t),
+            _ => {
+                let me = (w.folk[i].x, w.folk[i].y);
+                let avail = available(w, b);
+                let t = avail
+                    .iter()
+                    .filter(|a| item_ref(w, a.id, a.src).map_or(false, |it| it.matches(req) && it.dur > 0.0))
+                    .min_by_key(|a| dist((a.x, a.y), me))
+                    .map(|a| (a.id, a.src));
+                if let Some(t) = t {
+                    b.reserved.insert(t.0);
+                    b.phase.entry(id).or_default().tool_item = Some(t);
+                }
+                t
+            }
+        };
+        match pick {
+            Some((tid, src)) => {
+                let before = w.folk[i].hands.len();
                 carry_tool(w, b, i, tid, src, None);
-                // carry_tool finishes nothing when site is None; keep going next tick
-                if w.folk[i].job == 0 {
-                    // it failed
+                if w.folk[i].hands.len() > before || w.folk[i].job == 0 {
+                    b.reserved.remove(&tid);
+                    if let Some(p) = b.phase.get_mut(&id) {
+                        p.tool_item = None;
+                    }
                 }
                 return;
             }
-            None => return fail_job(w, b, i, false),
+            None => {
+                let _ = tools;
+                return fail_job(w, b, i, false);
+            }
         }
     }
     let spot = match (wild, field) {
@@ -1953,6 +2027,7 @@ fn gather(w: &mut World, b: &mut Board, i: usize, wild: Option<usize>, field: Op
         _ => {}
     }
     w.known[g as usize] = true;
+    w.made[g as usize] += n as u32;
     w.stats.made += n as u32;
     w.fx.push(Fx { x: spot.0 * 12 + 1, y: spot.1 * 12 - 4, t: 0, kind: FxKind::Made(g) });
     w.sfx |= sfx::GATHER;
@@ -2066,6 +2141,7 @@ fn finish_craft(w: &mut World, si: usize, i: usize) {
     }
     let first = !w.known[g as usize];
     w.known[g as usize] = true;
+    w.made[g as usize] += made.len() as u32;
     let n = made.len();
     for it in made {
         w.sites[si].pending.push_back(it);

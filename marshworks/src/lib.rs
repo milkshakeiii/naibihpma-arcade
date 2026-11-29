@@ -4,6 +4,7 @@
 
 pub mod art;
 pub mod bot;
+pub mod campaign;
 pub mod defs;
 pub mod econ;
 pub mod fb;

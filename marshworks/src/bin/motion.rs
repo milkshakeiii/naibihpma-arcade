@@ -7,6 +7,11 @@ fn main() {
     let mut g = Game::new(1);
     g.push(In::Key(2, false));
     g.frame();
+    // the opening decree and the first chapter's card
+    for _ in 0..4 {
+        g.push(In::Key(2, false));
+        g.frame();
+    }
     let mut last: HashMap<u32, (i32, i32)> = HashMap::new();
     let (mut jumps, mut backs, mut moves) = (0, 0, 0);
     for _ in 0..6000 {

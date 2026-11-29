@@ -145,6 +145,41 @@ pub fn generate(seed: u64) -> Land {
             ty = (ty + rng.range(-1, 1)).clamp(10, MH - 20);
         }
     }
+    // fords: a few shallow crossings over the river and the tributary, so the whole land can be
+    // reached on foot (bridges are quicker)
+    let mut fords = 0;
+    let mut tries = 0;
+    while fords < 5 && tries < 200 {
+        tries += 1;
+        let (fx, fy) = (rng.range(4, MW - 4), rng.range(6, MH - 12));
+        if !river[idx(fx, fy)] {
+            continue;
+        }
+        // a straight run of river tiles across, horizontally or vertically
+        for (dx, dy) in [(1, 0), (0, 1)] {
+            let mut run = vec![];
+            let (mut x, mut y) = (fx, fy);
+            while inside(x, y) && river[idx(x, y)] && run.len() < 5 {
+                run.push((x, y));
+                x += dx;
+                y += dy;
+            }
+            let (mut x, mut y) = (fx - dx, fy - dy);
+            while inside(x, y) && river[idx(x, y)] && run.len() < 6 {
+                run.push((x, y));
+                x -= dx;
+                y -= dy;
+            }
+            if run.len() <= 4 {
+                for (a, b) in run {
+                    ter[idx(a, b)] = Ter::Sand;
+                    river[idx(a, b)] = false;
+                }
+                fords += 1;
+                break;
+            }
+        }
+    }
     // banks: shallows, marsh and mud in the low ground near water
     let near_water = |ter: &Vec<Ter>, x: i32, y: i32, r: i32| -> i32 {
         let mut best = 99;
@@ -252,7 +287,8 @@ fn add(land: &mut Land, x: i32, y: i32, feature: &'static str) {
         if !free_for_wild(land, x, y) {
             return;
         }
-        let ripe = GOODS[g as usize].time;
+        // wild spots start ripe (they're ripe at twice their regrow time: see sim::wild_is_ripe)
+        let ripe = GOODS[g as usize].time * 2;
         land.wilds.push(Wild { x, y, g, feature, growth: ripe, pending: 0, worker: 0 });
         // a feature with two goods (palm leaves and stems, pine logs and resin) is split afterwards
         break;

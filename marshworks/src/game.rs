@@ -4,6 +4,7 @@
 //! everything else is icons, bubbles and animation.
 
 use crate::art::*;
+use crate::campaign;
 use crate::defs::*;
 use crate::econ::{self, Item};
 use crate::fb::{Fb, FB_H, FB_W};
@@ -100,10 +101,20 @@ enum Act {
     Buy(u16),
 }
 
+/// The commissions from the Court (see `campaign.rs`) and the cards that tell their story.
 pub struct Tut {
-    pub step: u8,
+    pub chapter: usize,
+    pub card: Option<Card>,
     pub t: u32,
     pub done: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Card {
+    /// The decree that opens the game, page by page.
+    Intro(u8),
+    /// A chapter begins (after the one before is complete).
+    Chapter,
 }
 
 pub struct Game {
@@ -172,7 +183,7 @@ impl Game {
             cur: Vec::new(),
             sfx: 0,
             outbox: Vec::new(),
-            tut: Tut { step: 0, t: 0, done: false },
+            tut: Tut { chapter: 0, card: None, t: 0, done: false },
             frame: 0,
             terrain: vec![0; (MW * TILE * MH * TILE) as usize],
             terrain_key: u64::MAX,
@@ -280,7 +291,7 @@ impl Game {
             self.cam.0 += dx;
             self.cam.1 += dy;
             self.clamp_cam();
-            if !self.paused && self.feedback.is_none() {
+            if !self.paused && self.feedback.is_none() && self.tut.card.is_none() {
                 let n = match self.speed {
                     1 => 1,
                     2 => 2,
@@ -402,6 +413,12 @@ impl Game {
             }
             return;
         }
+        if self.tut.card.is_some() {
+            if k == 2 || k == 3 {
+                self.next_card();
+            }
+            return;
+        }
         match k {
             1 => {
                 // next folk
@@ -471,6 +488,12 @@ impl Game {
             }
             return;
         }
+        if self.tut.card.is_some() {
+            if c == ' ' {
+                self.next_card();
+            }
+            return;
+        }
         match c.to_ascii_lowercase() {
             ' ' | 'p' => self.paused = !self.paused,
             '1' => self.speed = 1,
@@ -502,6 +525,9 @@ impl Game {
         }
         self.screen = Screen::Play;
         self.sfx |= sfx::CLICK;
+        if self.tut.chapter == 0 && !self.tut.done {
+            self.tut.card = Some(Card::Intro(0));
+        }
     }
 
     fn click(&mut self, b: u8, x: i32, y: i32) {
@@ -534,6 +560,10 @@ impl Game {
             if b == 0 {
                 self.start();
             }
+            return;
+        }
+        if self.tut.card.is_some() {
+            self.next_card();
             return;
         }
         if b == 2 {
@@ -643,6 +673,9 @@ impl Game {
 
     fn act(&mut self, a: Act) {
         match a {
+            Act::Tab(t) if !self.tab_open(t) => {
+                self.sfx |= sfx::CANT;
+            }
             Act::Tab(t) => {
                 self.tab = if self.tab == Some(t) { None } else { Some(t) };
                 self.mode = Mode::Look;
@@ -766,40 +799,39 @@ impl Game {
         }
     }
 
-    // ---- the guided first minute ---------------------------------------------------------------
+    // ---- the commissions ---------------------------------------------------------------------
+
+    pub fn tab_open(&self, t: usize) -> bool {
+        campaign::OPEN_AT_START.contains(&t) || campaign::CHAPTERS.iter().take(self.tut.chapter + 1).any(|c| c.opens.contains(&t))
+    }
+
+    fn next_card(&mut self) {
+        self.sfx |= sfx::CLICK;
+        self.tut.card = match self.tut.card {
+            Some(Card::Intro(p)) if p < 2 => Some(Card::Intro(p + 1)),
+            Some(Card::Intro(_)) => Some(Card::Chapter),
+            _ => None,
+        };
+    }
 
     fn tutorial(&mut self) {
         if self.tut.done {
             return;
         }
         self.tut.t += 1;
-        let has = |w: &World, id: &str| w.sites.iter().any(|s| !s.dead && s.d().id == id && !s.d().start);
-        let built = |w: &World, id: &str| w.sites.iter().any(|s| !s.dead && s.built && s.d().id == id && !s.d().start);
-        let next = match self.tut.step {
-            // 0: watch them feed the granary
-            0 => self.tut.t > 150,
-            // 1: lay out a grove (plums and sticks)
-            1 => has(&self.w, "grove"),
-            // 2: watch the sticks pushed in
-            2 => built(&self.w, "grove") || self.tut.t > 2400,
-            // 3: tell the market to sell something
-            3 => self.w.sites.iter().any(|s| !s.sell.is_empty()),
-            // 4: lay out a carpenter's yard (the tools and fittings everything else needs)
-            4 => has(&self.w, "carpenter"),
-            // 5: hire someone
-            5 => self.w.hired > 0,
-            // 6: the goal: the seven Works of Heaven
-            6 => self.show_works,
-            7 => self.tut.t > 300,
-            _ => {
+        let ch = &campaign::CHAPTERS[self.tut.chapter];
+        if ch.goals.iter().all(|g| campaign::done(&self.w, *g)) {
+            if self.tut.chapter + 1 >= campaign::CHAPTERS.len() {
                 self.tut.done = true;
-                false
+                return;
             }
-        };
-        if next {
-            self.tut.step += 1;
+            let reward = ch.reward;
+            self.w.renown += reward;
+            self.w.earned_total += reward;
+            self.tut.chapter += 1;
             self.tut.t = 0;
-            self.sfx |= sfx::SOLD;
+            self.tut.card = Some(Card::Chapter);
+            self.sfx |= sfx::GREAT;
         }
     }
 
@@ -846,6 +878,7 @@ impl Game {
                 self.draw_top();
                 self.draw_panel();
                 self.draw_hints();
+                self.draw_card();
             }
             Screen::End => {
                 self.draw_map();
@@ -1641,7 +1674,11 @@ impl Game {
             self.tip = match act {
                 Act::Recipe(g) | Act::Crop(g) | Act::Sell(g) => Some(GOODS[g as usize].name.to_string()),
                 Act::Pick(_) => None,
-                Act::Tab(t) => Some(["TOWN", "LAND", "WOOD AND STONE", "CLOTH", "FOOD", "FIRE", "WORKS OF HEAVEN", "WAYS"][t].to_string()),
+                Act::Tab(t) => Some(if self.tab_open(t) {
+                    ["TOWN", "LAND", "WOOD AND STONE", "CLOTH", "FOOD", "FIRE", "WORKS OF HEAVEN", "WAYS"][t].to_string()
+                } else {
+                    format!("OPENS IN CHAPTER {}: {}", campaign::tab_chapter(t) + 1, campaign::CHAPTERS[campaign::tab_chapter(t)].title)
+                }),
                 Act::Hire(i) => self.w.applicants.get(i).map(|f| kind_def(f.kind).name.to_string()),
                 Act::Auto => Some("LET THE TOWN CHOOSE".to_string()),
                 Act::Purse => Some("PURSE: 20".to_string()),
@@ -1668,7 +1705,16 @@ impl Game {
             let (bx, by) = (30 + (t as i32 % 4) * 15, y0 + 3 + (t as i32 / 4) * 15);
             self.panel_btn(bx, by, 14, 14, self.tab == Some(t), Act::Tab(t));
             let face = site_face(site(list[0]));
-            self.face_icon(face, bx + 2, by + 2);
+            if self.tab_open(t) {
+                self.face_icon(face, bx + 2, by + 2);
+            } else {
+                let ic = match face {
+                    Face::Good(g) => self.good_sprite(g),
+                    Face::Icon(i) => sprites::icon(i),
+                };
+                let gh = ghostly(&ic);
+                self.fb.blit(&gh, bx + 2, by + 2);
+            }
         }
         self.panel_btn(30, y0 + 33, 29, 14, self.mode == Mode::Demolish, Act::Demolish);
         let s = sprites::icon(Icon::Demolish);
@@ -2318,61 +2364,224 @@ impl Game {
         self.hot(x, y, w, 13, t);
     }
 
-    /// The guided first minute: one hint at a time, an icon sentence and a short line, with a
-    /// bobbing arrow at what to press.
+    /// The chapter's goals, top left: each with its progress, the first unfinished one with a line
+    /// on what to do next and an arrow at the button or building to use.
     fn draw_hints(&mut self) {
-        if self.tut.done {
+        if self.tut.done || self.tut.card.is_some() {
             return;
         }
-        let y0 = FB_H - PANEL;
-        let bob = (self.frame as i32 / 4) % 4;
-        let bob = if bob > 2 { 4 - bob } else { bob };
-        let (text, target): (&str, Option<(i32, i32)>) = match self.tut.step {
-            0 => ("YOUR FOLK FEED THE GRANARY", None),
-            1 => {
-                let tab = 1;
-                let t = if self.tab == Some(tab) {
-                    Some((96 + 3 * 24 + 11, y0 + 2))
-                } else {
-                    Some((30 + (tab as i32 % 4) * 15 + 7, y0 + 2))
-                };
-                ("LAY OUT A GROVE", t)
-            }
-            2 => ("THEY PUSH IN STICKS TO BUILD IT", None),
-            3 => ("MARKET: CHOOSE A GOOD TO SELL", self.w.sites.iter().position(|s| !s.dead && s.d().id == "market").map(|si| {
-                let s = &self.w.sites[si];
-                (s.x * TILE - self.cam.0 + 18, s.y * TILE - self.cam.1 + TOP - 4)
-            })),
-            4 => {
-                let tab = 2;
-                let t = if self.tab == Some(tab) { Some((96 + 4 * 24 + 11, y0 + 2)) } else { Some((30 + (tab as i32 % 4) * 15 + 7, y0 + 2)) };
-                ("LAY OUT A CARPENTER'S YARD", t)
-            }
-            5 => ("HALL: HIRE A NEWCOMER", self.w.hall().map(|h| {
-                let s = &self.w.sites[h];
-                (s.x * TILE - self.cam.0 + 24, s.y * TILE - self.cam.1 + TOP - 4)
-            })),
-            6 => ("THE GOAL: THE WORKS OF HEAVEN", Some((self.star_x + 4, TOP + 2))),
-            7 => ("BUILD THEIR PLINTHS AND FEED THEM", None),
-            _ => return,
+        let ch = &campaign::CHAPTERS[self.tut.chapter];
+        let goals: Vec<campaign::Goal> = ch.goals.to_vec();
+        let next = goals.iter().copied().find(|g| !campaign::done(&self.w, *g));
+        let (hint, target) = match next {
+            Some(g) => self.goal_hint(g),
+            None => (String::new(), None),
         };
-        let w = Fb::text_width(text, 1) + 8;
-        let x = 4;
-        let y = TOP + 3;
-        self.fb.rect(x, y, w, 12, PANEL0);
-        self.fb.frame(x, y, w, 12, TRIM);
-        self.fb.text(text, x + 4, y + 3, HILITE, 1);
+        let w = 250;
+        let (x, y) = (3, TOP + 3);
+        let h = 13 + goals.len() as i32 * 10 + if hint.is_empty() { 0 } else { 11 };
+        self.fb.rect(x, y, w, h, PANEL0);
+        self.fb.frame(x, y, w, h, TRIM);
+        self.fb.text(&format!("{}. {}", self.tut.chapter + 1, ch.title), x + 4, y + 3, ROOFY2, 1);
+        for (k, g) in goals.iter().enumerate() {
+            let gy = y + 13 + k as i32 * 10;
+            let (have, need) = campaign::progress(&self.w, *g);
+            let ok = have >= need;
+            let mark = sprites::icon(if ok { Icon::Check } else { Icon::Arrow });
+            self.fb.blit(&mark, x + 3, gy - 1);
+            let t: String = campaign::text(*g).chars().take(32).collect();
+            self.fb.text(&t, x + 14, gy, if ok { TEXT_DIM } else { TEXT }, 1);
+            if need > 1 {
+                let p = format!("{}/{}", have.min(need), need);
+                self.fb.text(&p, x + w - 4 - Fb::text_width(&p, 1), gy, if ok { GOOD } else { TEXT_DIM }, 1);
+            }
+            self.hot(x, gy - 1, w, 10, "CLICK TO SEE WHERE");
+            if let Some((tx, ty)) = self.goal_place(*g) {
+                self.btns.push(Btn { x, y: gy - 1, w, h: 10, act: Act::Goto(tx, ty) });
+            }
+        }
+        if !hint.is_empty() {
+            let t: String = hint.chars().take(40).collect();
+            self.fb.text(&t, x + 4, y + h - 10, HILITE, 1);
+        }
         if let Some((ax, ay)) = target {
+            let bob = (self.frame as i32 / 4) % 4;
+            let bob = if bob > 2 { 4 - bob } else { bob };
+            if let Some(bt) = self.btns.iter().find(|b| b.x + b.w / 2 == ax && b.y == ay).copied() {
+                self.fb.frame(bt.x - 1, bt.y - 1, bt.w + 2, bt.h + 2, HILITE);
+                // a wide row in the panel: point at it from the left
+                if bt.y >= FB_H - PANEL && bt.w > 40 {
+                    let a = sprites::icon(Icon::Arrow);
+                    self.fb.blit(&a, bt.x - 11 - bob, bt.y + 1);
+                    return;
+                }
+            }
             let a = sprites::icon(Icon::Arrow);
             let down = rotate_down(&a);
-            if ay < 30 {
-                // pointing up at the top bar, from just below the hint
+            if ay < TOP + 4 {
                 let up = down.flipped_v();
-                self.fb.blit(&up, ax - 4, y + 14 + bob);
+                self.fb.blit(&up, ax - 4, TOP + 1 + bob);
             } else {
                 self.fb.blit(&down, ax - 4, ay - 10 - bob);
             }
         }
+    }
+
+    /// Where on the map a goal is about (for jump-to).
+    fn goal_place(&self, g: campaign::Goal) -> Option<(i32, i32)> {
+        use campaign::Goal::*;
+        let at = |id: &str| self.w.sites.iter().find(|s| !s.dead && s.d().id == id).map(|s| (s.x, s.y));
+        match g {
+            Build(id) => at(id),
+            Make(id, _) => {
+                let gg = good(id);
+                self.w.sites.iter().find(|s| !s.dead && s.d().recipes.contains(&gg)).map(|s| (s.x, s.y))
+            }
+            Meals(_) => at("granary"),
+            Hire(_) | Folk(_) => at("hall"),
+            Sell(_) => at("market"),
+            Works(_) => None,
+        }
+    }
+
+    /// What to do next for a goal, and where to point.
+    fn goal_hint(&self, g: campaign::Goal) -> (String, Option<(i32, i32)>) {
+        use campaign::Goal::*;
+        let btn = |act: Act| self.btns.iter().find(|b| b.act == act).map(|b| (b.x + b.w / 2, b.y));
+        let on_map = |x: i32, y: i32, w: i32| -> Option<(i32, i32)> {
+            let (sx, sy) = (x * TILE + w * TILE / 2 - self.cam.0, y * TILE - self.cam.1 + TOP - 6);
+            (sx > 4 && sx < FB_W - 4 && sy > TOP + 10 && sy < TOP + VIEW_H).then_some((sx, sy))
+        };
+        let site_at = |id: &str| self.w.sites.iter().position(|s| !s.dead && s.d().id == id);
+        match g {
+            Build(id) => {
+                let d = site(id);
+                if let Some(si) = self.w.sites.iter().position(|s| !s.dead && s.d().id == id && !s.built) {
+                    let s = &self.w.sites[si];
+                    let left = s.got.iter().filter(|x| x.is_none()).count();
+                    let t = if left > 0 { format!("FOLK ARE BRINGING ITS GOODS ({left} TO GO)") } else { "FOLK ARE BUILDING IT".into() };
+                    return (t, on_map(s.x, s.y, s.d().w));
+                }
+                if self.mode == Mode::Build(d) {
+                    return ("CLICK ON GREEN GROUND TO LAY IT OUT".into(), None);
+                }
+                let t = campaign::tab_of(id).unwrap_or(0);
+                if self.tab == Some(t) {
+                    (format!("CLICK {}", SITES[d].label.to_uppercase()), btn(Act::Pick(d)))
+                } else {
+                    (format!("OPEN THE {} TAB, BOTTOM LEFT", ["TOWN", "LAND", "WOOD", "CLOTH", "FOOD", "FIRE", "WORKS", "WAYS"][t]), btn(Act::Tab(t)))
+                }
+            }
+            Make(id, _) => {
+                let gg = good(id);
+                match self.w.sites.iter().position(|s| !s.dead && s.built && s.d().recipes.contains(&gg)) {
+                    Some(si) => {
+                        let s = &self.w.sites[si];
+                        if self.sel == Sel::Site(si) {
+                            ("CLICK ITS ICON TO MAKE IT".into(), btn(Act::Recipe(gg)))
+                        } else {
+                            (format!("CLICK THE {}", s.d().label.to_uppercase()), on_map(s.x, s.y, s.d().w))
+                        }
+                    }
+                    None => ("FIRST BUILD WHERE IT'S MADE".into(), None),
+                }
+            }
+            Meals(_) => ("FOLK FILL THE GRANARY THEMSELVES".into(), site_at("granary").and_then(|si| on_map(self.w.sites[si].x, self.w.sites[si].y, 3))),
+            Hire(_) | Folk(_) => {
+                let h = site_at("hall");
+                if h.is_some() && self.sel == Sel::Site(h.unwrap()) {
+                    ("CLICK A NEWCOMER. BUILD HOMES TOO".into(), btn(Act::Hire(0)))
+                } else {
+                    ("CLICK THE GATHERING HALL".into(), h.and_then(|si| on_map(self.w.sites[si].x, self.w.sites[si].y, 4)))
+                }
+            }
+            Sell(_) => {
+                let m = site_at("market");
+                if m.is_some() && self.sel == Sel::Site(m.unwrap()) {
+                    ("CLICK GOODS TO SELL THEM".into(), None)
+                } else {
+                    ("CLICK THE MARKET".into(), m.and_then(|si| on_map(self.w.sites[si].x, self.w.sites[si].y, 3)))
+                }
+            }
+            Works(_) => ("CLICK THE STAR FOR THE WORKS".into(), Some((self.star_x + 4, TOP))),
+        }
+    }
+
+    /// The decree and the chapter cards, over the town.
+    fn draw_card(&mut self) {
+        let Some(card) = self.tut.card else { return };
+        for y in TOP..FB_H {
+            for x in 0..FB_W {
+                if (x + y) % 2 == 0 {
+                    self.fb.pset(x, y, SHADOW);
+                }
+            }
+        }
+        let (w, h) = (360, 150);
+        let (x, y) = ((FB_W - w) / 2, 70);
+        self.fb.rect(x, y, w, h, PAPER1);
+        self.fb.frame(x, y, w, h, INK);
+        self.fb.frame(x + 2, y + 2, w - 4, h - 4, RED1);
+        self.fb.rect(x, y, w, 4, RED1);
+        self.fb.rect(x, y + h - 4, w, 4, RED1);
+        let m = sprites::magistrate();
+        self.fb.blit(&m, x + 12, y + 16);
+        let tx = x + 46;
+        let (title, lines): (String, Vec<String>) = match card {
+            Card::Intro(0) => ("A DECREE FROM THE COURT".into(), vec![
+                "OLD MAGISTRATE, THE EMPEROR SENDS YOU".into(),
+                "TO THE MARSH OF NAIBIHPMA.".into(),
+                "MAKE IT A PREFECTURE WORTHY OF HEAVEN.".into(),
+            ]),
+            Card::Intro(1) => ("YOU DO NOT GIVE ORDERS".into(), vec![
+                "YOU LAY OUT THE TOWN AND HIRE ITS FOLK.".into(),
+                "THEY CHOOSE THEIR OWN WORK: THEY GATHER,".into(),
+                "PUSH EVERY GOOD TO WHERE IT IS WANTED,".into(),
+                "AND MAKE IT, AT FIELDS AND WORKSHOPS.".into(),
+            ]),
+            Card::Intro(_) => ("WHAT THE COURT ASKS".into(), vec![
+                "FEED YOUR FOLK AND HOUSE THEM, OR THEY GO.".into(),
+                "PAY THEIR UPKEEP IN RENOWN, EARNED AT THE".into(),
+                "MARKET. RAISE THE SEVEN WORKS OF HEAVEN.".into(),
+                "FALL INTO DEBT TOO LONG AND YOU ARE DISMISSED.".into(),
+            ]),
+            Card::Chapter => {
+                let k = self.tut.chapter;
+                let ch = &campaign::CHAPTERS[k];
+                let mut v: Vec<String> = vec![];
+                if k > 0 {
+                    let prev = &campaign::CHAPTERS[k - 1];
+                    if prev.reward > 0 {
+                        v.push(format!("WELL DONE. THE COURT SENDS {} RENOWN.", prev.reward));
+                    }
+                    if prev.rank != ch.rank {
+                        v.push(format!("YOU ARE NOW {}.", ch.rank));
+                    }
+                }
+                v.push(ch.story[0].to_string());
+                v.push(ch.story[1].to_string());
+                for t in ch.opens {
+                    v.push(format!("NEW BUILDINGS: {}", ["TOWN", "LAND", "WOOD AND STONE", "CLOTH", "FOOD", "FIRE", "WORKS OF HEAVEN", "WAYS"][*t]));
+                }
+                (format!("CHAPTER {}: {}", k + 1, ch.title), v)
+            }
+        };
+        self.fb.text(&title, tx, y + 14, RED1, 1);
+        let lines: Vec<String> = lines.iter().flat_map(|l| wrap(l, 50)).collect();
+        for (k, l) in lines.iter().enumerate() {
+            self.fb.text(l, tx, y + 30 + k as i32 * 11, INK, 1);
+        }
+        if let Card::Chapter = card {
+            let ch = &campaign::CHAPTERS[self.tut.chapter];
+            for (k, g) in ch.goals.iter().enumerate() {
+                let gy = y + 30 + lines.len() as i32 * 11 + 5 + k as i32 * 10;
+                let a = sprites::icon(Icon::Arrow);
+                self.fb.blit(&a, tx, gy - 1);
+                self.fb.text(&campaign::text(*g), tx + 12, gy, RED0, 1);
+            }
+        }
+        let more = if self.frame % 40 < 28 { TEXT_DIM } else { PAPER0 };
+        self.fb.text("CLICK TO GO ON", x + w - 92, y + h - 14, more, 1);
     }
 
     fn draw_title(&mut self) {
@@ -2673,6 +2882,25 @@ fn rotate_down(s: &Sprite) -> Sprite {
         }
     }
     o
+}
+
+/// Split text into lines of at most `n` characters at spaces.
+fn wrap(s: &str, n: usize) -> Vec<String> {
+    let mut out = vec![];
+    let mut line = String::new();
+    for word in s.split(' ') {
+        if !line.is_empty() && line.len() + 1 + word.len() > n {
+            out.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    if !line.is_empty() {
+        out.push(line);
+    }
+    out
 }
 
 fn cos_i(deg: i32) -> i32 {

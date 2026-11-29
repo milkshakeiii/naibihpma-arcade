@@ -283,6 +283,10 @@ pub struct World {
     pub glut: Vec<f32>,
     /// Goods the town wants and can't come by (the board's blocked list, as goods).
     pub lacking: Vec<u16>,
+    /// How many of each good have been made or gathered.
+    pub made: Vec<u32>,
+    /// Ground the town's folk can walk to from the hall (refreshed by the board).
+    pub reach: Vec<bool>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -368,6 +372,8 @@ impl World {
             stats: Stats::default(),
             glut: vec![0.0; GOODS.len()],
             lacking: Vec::new(),
+            made: vec![0; GOODS.len()],
+            reach: vec![true; n],
             land,
         };
         for (i, wl) in w.land.wilds.iter().enumerate() {
@@ -649,7 +655,13 @@ impl World {
             store: Vec::new(),
             outq: VecDeque::new(),
             plants: Vec::new(),
-            crop: d.recipes.first().copied().unwrap_or(NO_GOOD),
+            crop: match d.id {
+                "grove" => good("plums"),
+                "field" => good("pumpkin"),
+                "fibre_field" => good("hemp_stalks"),
+                "woodlot" => good("pine_log"),
+                _ => d.recipes.first().copied().unwrap_or(NO_GOOD),
+            },
             crop_pin: false,
             sell: Vec::new(),
             works: Vec::new(),
@@ -1122,13 +1134,19 @@ impl World {
         for g in goods {
             let id = self.new_id();
             let it = econ::plain(id, g);
+            let mut placed = false;
             while k < spots.len() {
                 let (x, y) = spots[k];
                 k += 1;
-                if self.floor_ok(x, y) && self.role_at(x, y) == Role::None && self.ground[idx(x, y)].is_none() {
+                if self.floor_ok(x, y) && self.role_at(x, y) == Role::None && self.ground[idx(x, y)].is_none() && self.wild_of(x, y).is_none() {
                     self.ground[idx(x, y)] = Some(it.clone());
+                    placed = true;
                     break;
                 }
+            }
+            if !placed {
+                // the grid ran into water or trees: set it down wherever there's room nearby
+                self.set_down(sx - 14, sy - 2, it);
             }
         }
         // a store of hulled rice in the granary to see them through the first days
@@ -1178,6 +1196,34 @@ pub fn peddler_price(g: u16) -> i64 {
 /// The four neighbours of a tile.
 pub fn around(x: i32, y: i32) -> impl Iterator<Item = (i32, i32)> {
     DIRS.iter().map(move |(dx, dy)| (x + dx, y + dy))
+}
+
+impl World {
+    /// Flood the walkable ground from the hall's door.
+    pub fn refresh_reach(&mut self) {
+        let n = (MW * MH) as usize;
+        let mut r = vec![false; n];
+        let Some(h) = self.hall() else { return };
+        let s = &self.sites[h];
+        let start = (s.x + 1, s.y + s.d().h);
+        let mut q = VecDeque::new();
+        r[idx(start.0, start.1)] = true;
+        q.push_back(start);
+        while let Some((x, y)) = q.pop_front() {
+            for (a, b) in around(x, y) {
+                if inside(a, b) && !r[idx(a, b)] && self.stand_ok(a, b) {
+                    r[idx(a, b)] = true;
+                    q.push_back((a, b));
+                }
+            }
+        }
+        self.reach = r;
+    }
+
+    /// Can folk get to (or right beside) this tile?
+    pub fn reachable(&self, x: i32, y: i32) -> bool {
+        inside(x, y) && (self.reach[idx(x, y)] || around(x, y).any(|(a, b)| inside(a, b) && self.reach[idx(a, b)]))
+    }
 }
 
 pub fn wild_ripe(w: &Wild) -> bool {

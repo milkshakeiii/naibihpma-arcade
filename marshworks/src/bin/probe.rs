@@ -142,6 +142,11 @@ fn main() {
             println!("{:>3} {}", y, line);
         }
     }
+    let mut ch = 0;
+    while ch < marshworks::campaign::CHAPTERS.len() && marshworks::campaign::CHAPTERS[ch].goals.iter().all(|g| marshworks::campaign::done(&w, *g)) {
+        ch += 1;
+    }
+    println!("chapters done (by end state): {ch}");
     eprintln!("{:.2}s for {} ticks", t0.elapsed().as_secs_f32(), ticks);
 }
 
