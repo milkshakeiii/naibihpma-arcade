@@ -979,6 +979,28 @@ pub enum When {
     Night,
 }
 
+/// What the player calls a spot: the plant that grows there.
+pub fn spot_name(s: SpotKind) -> &'static str {
+    match s {
+        SpotKind::Fern => "FERN",
+        SpotKind::Red => "MOREL",
+        SpotKind::White => "IRONCAP",
+        SpotKind::Hybrid => "TOADSTOOL",
+        SpotKind::Puff => "PUFFBALL",
+    }
+}
+
+/// "2 CAECILIANS", "1 CHORUS TOAD", "THE OLM".
+pub fn count_of(n: i32, name: &str) -> String {
+    if name.starts_with("THE ") {
+        name.to_string()
+    } else if n == 1 {
+        format!("1 {name}")
+    } else {
+        format!("{n} {name}S")
+    }
+}
+
 pub struct SpotInfo {
     pub ripen: i32,
     pub work: i32,
@@ -1177,7 +1199,7 @@ pub fn bld(b: BKind) -> &'static BInfo {
         Burrow => &BInfo {
             name: "THE BURROW",
             hp: 150,
-            cost: &[(Dew, 20), (Fungiwood, 4)],
+            cost: &[(Dew, 60), (Fungiwood, 4)],
             src: Some(Hall),
             houses: &[(Kind::Caecilian, 2)],
             keeps: &[(Dew, 10)],
@@ -1188,7 +1210,7 @@ pub fn bld(b: BKind) -> &'static BInfo {
         TwigLoft => &BInfo {
             name: "TWIG LOFT",
             hp: 150,
-            cost: &[(Dew, 10)],
+            cost: &[(Dew, 30)],
             src: Some(Hall),
             houses: &[(Kind::TreeFrog, 2)],
             keeps: &[(Fungiwood, 3), (WoodenShovel, 3)],
@@ -1200,7 +1222,7 @@ pub fn bld(b: BKind) -> &'static BInfo {
         MorelCave => &BInfo {
             name: "MOREL CAVE",
             hp: 150,
-            cost: &[(Dew, 20), (Fungiwood, 4)],
+            cost: &[(Dew, 60), (Fungiwood, 4)],
             src: Some(Burrow),
             houses: &[(Kind::Caecilian, 2)],
             keeps: &[(Dew, 10)],
@@ -1212,7 +1234,7 @@ pub fn bld(b: BKind) -> &'static BInfo {
         FairyRing => &BInfo {
             name: "FAIRY RING",
             hp: 100,
-            cost: &[(Fungiwood, 1), (CapIngot, 1)],
+            cost: &[(Dew, 30), (Fungiwood, 1), (CapIngot, 1)],
             src: Some(Burrow),
             plot: Some((SpotKind::Hybrid, 2)),
             ..B0
@@ -1221,7 +1243,7 @@ pub fn bld(b: BKind) -> &'static BInfo {
             name: "CHORUS LOG",
             fp: (3, 2),
             hp: 500,
-            cost: &[(Dew, 50), (Fungiwood, 10)],
+            cost: &[(Dew, 150), (Fungiwood, 10)],
             src: Some(Hall),
             houses: &[(Kind::ChorusToad, 1)],
             hatch: 1500,
@@ -1233,7 +1255,7 @@ pub fn bld(b: BKind) -> &'static BInfo {
         EmberLog => &BInfo {
             name: "EMBER LOG",
             hp: 150,
-            cost: &[(Dew, 10)],
+            cost: &[(Dew, 30)],
             src: Some(ChorusLog),
             houses: &[(Kind::Salamander, 2)],
             keeps: &[(Dew, 10), (Fungiwood, 1), (CapIngot, 1), (IronShovel, 2)],
@@ -1244,7 +1266,7 @@ pub fn bld(b: BKind) -> &'static BInfo {
         IroncapCave => &BInfo {
             name: "IRONCAP CAVE",
             hp: 150,
-            cost: &[(Dew, 20), (Fungiwood, 4)],
+            cost: &[(Dew, 60), (Fungiwood, 4)],
             src: Some(ChorusLog),
             houses: &[(Kind::Caecilian, 2)],
             keeps: &[(Dew, 10)],
@@ -1257,7 +1279,7 @@ pub fn bld(b: BKind) -> &'static BInfo {
             name: "TOAD HALL",
             fp: (3, 2),
             hp: 350,
-            cost: &[(Fungiwood, 5)],
+            cost: &[(Dew, 90), (Fungiwood, 5)],
             src: Some(ChorusLog),
             houses: &[(Kind::Toad, 5)],
             hatch: 700,
@@ -1270,7 +1292,7 @@ pub fn bld(b: BKind) -> &'static BInfo {
             name: "SHELL FORGE",
             fp: (3, 2),
             hp: 350,
-            cost: &[(CapIngot, 5)],
+            cost: &[(Dew, 60), (CapIngot, 5)],
             src: Some(ToadHall),
             keeps: &[(CapIngot, 3), (Chanfron, 1), (Peytral, 1), (Croupiere, 1)],
             limits: &[(CapIngot, 10), (Chanfron, 5), (Peytral, 5), (Croupiere, 5)],
@@ -1280,7 +1302,7 @@ pub fn bld(b: BKind) -> &'static BInfo {
         Cauldron => &BInfo {
             name: "CAULDRON",
             hp: 300,
-            cost: &[(CapIngot, 5)],
+            cost: &[(Dew, 60), (CapIngot, 5)],
             src: Some(ToadHall),
             keeps: &[(Fungiwood, 2), (SpottedCap, 2), (VenomwoodShovel, 1), (VenomwoodSpear, 2)],
             limits: &[(Fungiwood, 5), (SpottedCap, 5), (VenomwoodShovel, 5), (VenomwoodSpear, 5)],
@@ -1291,7 +1313,7 @@ pub fn bld(b: BKind) -> &'static BInfo {
             name: "STAR POND",
             fp: (3, 3),
             hp: 500,
-            cost: &[(SunOrb, 1)],
+            cost: &[(Dew, 75), (SunOrb, 1)],
             src: Some(Hall),
             houses: &[(Kind::Axolotl, 4)],
             keeps: &[(Dew, 14), (Fungiwood, 2), (GlowSpores, 2), (DewBead, 2), (GlowCharm, 1)],
@@ -1305,7 +1327,7 @@ pub fn bld(b: BKind) -> &'static BInfo {
         NewtHouse => &BInfo {
             name: "NEWT HOUSE",
             hp: 150,
-            cost: &[(Dew, 10), (Fungiwood, 2)],
+            cost: &[(Dew, 30), (Fungiwood, 2)],
             src: Some(StarPond),
             houses: &[(Kind::Newt, 4)],
             spots: &[(SpotKind::Fern, 2)],
@@ -1316,7 +1338,7 @@ pub fn bld(b: BKind) -> &'static BInfo {
             name: "SPAWNING POOL",
             fp: (3, 3),
             hp: 500,
-            cost: &[(ClargentOrb, 1), (Fungiwood, 10), (Dew, 150)],
+            cost: &[(ClargentOrb, 1), (Fungiwood, 10), (Dew, 450)],
             src: Some(StarPond),
             houses: &[(Kind::Bullfrog, 2), (Kind::Goliath, 2)],
             keeps: &[(Dew, 20)],
@@ -1327,7 +1349,7 @@ pub fn bld(b: BKind) -> &'static BInfo {
             name: "DAOT'S GROTTO",
             fp: (3, 2),
             hp: 350,
-            cost: &[(Dew, 50), (Fungiwood, 5), (CapIngot, 2)],
+            cost: &[(Dew, 150), (Fungiwood, 5), (CapIngot, 2)],
             src: Some(StarPond),
             houses: &[(Kind::Daot, 1)],
             keeps: &[(Fungiwood, 1), (CapIngot, 2), (SpottedCap, 2), (GlowSpores, 2), (MeteorOrb, 1), (Catapult, 1),
@@ -1342,7 +1364,7 @@ pub fn bld(b: BKind) -> &'static BInfo {
             name: "THE OLM'S CAVE",
             fp: (3, 2),
             hp: 500,
-            cost: &[(ClargentOrb, 1), (Dew, 120)],
+            cost: &[(ClargentOrb, 1), (Dew, 360)],
             src: Some(SpawningPool),
             houses: &[(Kind::Olm, 1)],
             limits: &[(SunOrb, 5), (ClargentOrb, 5), (MeteorOrb, 5)],
@@ -1403,7 +1425,7 @@ pub fn bld(b: BKind) -> &'static BInfo {
         WatchStump => &BInfo {
             name: "WATCH STUMP",
             hp: 300,
-            cost: &[(Fungiwood, 6), (CapIngot, 2)],
+            cost: &[(Dew, 45), (Fungiwood, 6), (CapIngot, 2)],
             src: Some(Hall),
             houses: &[(Kind::Newt, 1)],
             limits: &[(Catapult, 1)],
@@ -1413,7 +1435,7 @@ pub fn bld(b: BKind) -> &'static BInfo {
             name: "FERN BED",
             fp: (2, 1),
             hp: 60,
-            cost: &[(Dew, 10)],
+            cost: &[(Dew, 30)],
             src: Some(Hall),
             spots: &[(SpotKind::Fern, 3)],
             ..B0
@@ -1488,6 +1510,12 @@ pub const REWARD_STEP: i32 = 10;
 pub const MAX_REWARDS: usize = 6;
 pub const TITHE_PCT: i32 = 10;
 pub const HATCH_PURSE: i32 = 10;
+/// What hatching a hero costs, besides its purse: about half a minute of the Hold's dew.
+pub const HATCH_PRICE: i32 = 40;
+/// What regrowing a hero at the Star Pond costs per level it had.
+pub const REGROW_PER_LEVEL: i32 = 30;
+/// The dew in the Hall when a scenario starts.
+pub const START_DEW: i32 = 200;
 pub const BUILDERS: usize = 4;
 pub const PUDDLE_COST: i32 = 5;
 

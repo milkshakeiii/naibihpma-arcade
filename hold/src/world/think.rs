@@ -1396,16 +1396,20 @@ impl World {
             return false;
         }
         self.cs[i].carry = None;
+        let t = self.t;
         let hh = &mut self.husks[hk];
         hh.pos = door;
         hh.home = true;
         hh.claim = None;
+        // Its time at the Pond starts now: without REGROW it rests there after a while.
+        hh.since = t;
         let name = hh.was.name.clone();
+        let cost = REGROW_PER_LEVEL * hh.was.level;
         let regrow = self.star_pond_bld().is_some_and(|sp| self.b(sp).regrow);
         if regrow {
-            self.say(format!("{name}'S HUSK IS AT THE STAR POND."));
+            self.say(format!("{name}'S HUSK IS AT THE STAR POND. REGROWING IT COSTS {cost} DEW."));
         } else {
-            self.say(format!("{name}'S HUSK IS AT THE STAR POND. REGROW:Y THERE REGROWS IT."));
+            self.say(format!("{name}'S HUSK IS AT THE STAR POND. REGROW:Y THERE REGROWS IT FOR {cost} DEW."));
         }
         self.complete_fetch(RTarget::Husk(h), self.cs[i].id);
         true

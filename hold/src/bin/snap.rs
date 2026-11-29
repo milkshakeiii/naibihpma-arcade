@@ -2,7 +2,8 @@
 //!     cargo run --release --bin snap -- <scene> out.ppm
 //! Scenes: title, start (the guided start), hold (ten minutes in, no lesson), night, stock, info,
 //! made (the next item a workshop finishes, its icon rising), dew (a refused reward and the
-//! Hall's set-aside dew), declared and attack (an assault coming, and under way).
+//! Hall's set-aside dew), declared and attack (an assault coming, and under way), hatch (the Toad
+//! Hall waiting for a toad's price).
 //! Prefix any scene with `sf-` for Starfall (`sf-start`, `sf-night`, `sf-lit`), and add `x,y` to
 //! centre the view on a square.
 
@@ -38,7 +39,7 @@ fn main() {
             g.lesson = hold::game::Lesson::Done;
             g.world.lesson = false;
             let mut bot = hold::bot::Bot::new(hold::bot::Style::Steady);
-            let mins = match scene { "night" => 4, "day" => 2, "late" => 25, "cloudy" => 12, "lit" => 0, _ => 10 };
+            let mins = match scene { "night" => 4, "day" => 2, "late" => 25, "cloudy" => 12, "lit" => 0, "hatch" => 1, _ => 10 };
             while g.world.played() < mins * 900 + 60 || scene == "lit" && !g.world.sky.lit && g.world.played() < 60 * 900 {
                 bot.step(&mut g.world);
                 g.world.tick();
@@ -83,15 +84,53 @@ fn main() {
                     g.look_at(if scene == "declared" { (c.0 + 8, c.1) } else { c });
                 }
             }
+            if scene == "build" || scene == "build-chorus" {
+                // The build menu from the Hall (or the Chorus Log), at ten minutes.
+                let k = if scene == "build" { hold::data::BKind::Hall } else { hold::data::BKind::ChorusLog };
+                let b = g.world.find_bld(k).unwrap();
+                g.sel = hold::game::Sel::B(b);
+                g.mode = Mode::BuildMenu(b);
+            }
+            if scene == "spot" {
+                // A fern of the Hall's selected, at 4X, with dew set aside for a site.
+                let hall = g.world.hall().unwrap();
+                let k = g.world.spots.iter().position(|s| s.owner == hall).unwrap();
+                g.sel = hold::game::Sel::Spot(k);
+                g.look_at(g.world.spots[k].pos);
+                g.speed = 2;
+            }
+            if scene == "queue" {
+                // Two sites from the Hall with 50 dew there: a Burrow, then a Twig Loft, which
+                // is selected and shows that it waits behind the Burrow.
+                use hold::data::{BKind, Item};
+                let hall = g.world.hall().unwrap();
+                let dew = g.world.b(hall).has(Item::Dew);
+                g.world.b_mut(hall).add(Item::Dew, 50 - dew);
+                let hc = g.world.b(hall).centre();
+                let at = hold::bot::Bot::site_for(&g.world, BKind::Burrow, hc).unwrap();
+                g.world.order_build(hall, BKind::Burrow, at).unwrap();
+                let at = hold::bot::Bot::site_for(&g.world, BKind::TwigLoft, hc).unwrap();
+                let second = g.world.order_build(hall, BKind::TwigLoft, at).unwrap();
+                g.sel = hold::game::Sel::B(second);
+                g.look_at(g.world.b(second).centre());
+            }
+            if scene == "hatch" {
+                // The Toad Hall waiting for a toad's price, its panel saying how much has come.
+                let b = g.world.find_bld(hold::data::BKind::ToadHall).unwrap();
+                g.sel = hold::game::Sel::B(b);
+                g.look_at(g.world.b(b).centre());
+            }
             if scene == "dew" {
-                // A Burrow site waiting on fungiwood sets 20 of the Hall's 30 dew aside, so an
-                // Explore reward (20) is refused, and the Hall's panel says what's set aside.
+                // A Burrow site waiting on fungiwood sets its dew aside, leaving at most 10 of the
+                // Hall's dew free, so an Explore reward (20) is refused, and the Hall's panel says
+                // what's set aside.
                 use hold::data::{BKind, Item};
                 let hall = g.world.hall().unwrap();
                 let fw = g.world.b(hall).has(Item::Fungiwood);
                 g.world.b_mut(hall).add(Item::Fungiwood, -fw);
                 let dew = g.world.b(hall).has(Item::Dew);
-                g.world.b_mut(hall).add(Item::Dew, 30 - dew);
+                let price = hold::data::bld(BKind::Burrow).cost.iter().find(|x| x.0 == Item::Dew).unwrap().1;
+                g.world.b_mut(hall).add(Item::Dew, price + 10 - dew);
                 let at = hold::bot::Bot::site_for(&g.world, BKind::Burrow, g.world.b(hall).centre()).unwrap();
                 g.world.order_build(hall, BKind::Burrow, at).unwrap();
                 g.sel = hold::game::Sel::B(hall);

@@ -305,6 +305,8 @@ pub struct Building {
     pub auto_hatch: bool,
     /// The Star Pond regrows fallen heroes only when the Elder says so (document 07).
     pub regrow: bool,
+    /// The dew the Star Pond has set aside for the next hero it regrows.
+    pub regrow_res: i32,
     pub routes: Vec<Id>,
     pub dead: bool,
     pub filled: bool,
@@ -799,7 +801,7 @@ impl World {
         let pond = self.place_bld(BKind::StarPond, STAR_POND, true);
         {
             let h = self.b_mut(hall);
-            h.add(Item::Dew, 100);
+            h.add(Item::Dew, START_DEW);
             h.add(Item::Fungiwood, 6);
             h.add(Item::CapIngot, 3);
             h.add(Item::WoodenShovel, 4);
@@ -954,7 +956,7 @@ impl World {
         let _ = (loft, chorus);
         {
             let h = self.b_mut(hall);
-            h.add(Item::Dew, 100);
+            h.add(Item::Dew, START_DEW);
             h.add(Item::Fungiwood, 6);
             h.add(Item::CapIngot, 3);
             h.add(Item::WoodenShovel, 4);
@@ -1056,6 +1058,7 @@ impl World {
             hatch_res: None,
             auto_hatch: info.team == Team::Hold,
             regrow: false,
+            regrow_res: 0,
             routes: Vec::new(),
             dead: false,
             filled: false,
