@@ -3,7 +3,14 @@
 //! pushing every good tile by tile from field and pit to pad, peg and mat.
 
 pub mod art;
+pub mod bot;
 pub mod defs;
+pub mod econ;
 pub mod fb;
 pub mod gen;
+pub mod map;
+pub mod plan;
 pub mod rng;
+pub mod sim;
+pub mod sprites;
+pub mod world;
