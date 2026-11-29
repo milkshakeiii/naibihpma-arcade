@@ -138,6 +138,7 @@ pub struct Game {
     toast: Option<(News, u32)>,
     market_page: usize,
     last_paint: Option<(i32, i32)>,
+    tip: Option<String>,
 }
 
 impl Game {
@@ -178,6 +179,7 @@ impl Game {
             toast: None,
             market_page: 0,
             last_paint: None,
+            tip: None,
         };
         g.clamp_cam();
         g
@@ -803,6 +805,7 @@ impl Game {
 
     pub fn draw(&mut self) {
         self.btns.clear();
+        self.tip = None;
         match self.screen {
             Screen::Title => self.draw_title(),
             Screen::Play => {
@@ -816,9 +819,45 @@ impl Game {
                 self.draw_end();
             }
         }
+        if self.screen == Screen::Play {
+            if self.tip.is_none() && self.mode == Mode::Look {
+                self.tip = self.map_tip();
+            }
+            if let Some(t) = self.tip.clone() {
+                let t = t.to_uppercase();
+                let w = Fb::text_width(&t, 1) + 6;
+                let x = (self.mouse.0 + 10).min(FB_W - w - 1);
+                let y = (self.mouse.1 - 14).max(TOP + 1);
+                self.fb.rect(x, y, w, 11, PANEL0);
+                self.fb.frame(x, y, w, 11, TRIM);
+                self.fb.text(&t, x + 3, y + 2, TEXT, 1);
+            }
+        }
         if let Some(fbk) = self.feedback.clone() {
             self.draw_feedback(&fbk);
         }
+    }
+
+    /// The name of whatever is under the pointer on the map.
+    fn map_tip(&self) -> Option<String> {
+        let (tx, ty) = self.tile_at(self.mouse.0, self.mouse.1)?;
+        let px = (self.mouse.0 + self.cam.0, self.mouse.1 - TOP + self.cam.1);
+        if let Some(f) = self.w.folk.iter().filter(|f| !f.gone).find(|f| {
+            let (fx, fy) = self.folk_px(f);
+            px.0 >= fx && px.0 < fx + 12 && px.1 >= fy - 14 && px.1 < fy + 1
+        }) {
+            return Some(format!("{} {}", f.name, kind_def(f.kind).name));
+        }
+        if let Some(it) = self.w.item(tx, ty) {
+            return Some(it.def().name.to_string());
+        }
+        if let Some(si) = self.w.site_of(tx, ty) {
+            return Some(self.w.sites[si].d().label.to_string());
+        }
+        if let Some(wi) = self.w.wild_of(tx, ty) {
+            return Some(GOODS[self.w.land.wilds[wi].g as usize].name.to_string());
+        }
+        None
     }
 
     fn rebuild_terrain(&mut self) {
@@ -1327,7 +1366,7 @@ impl Game {
             Bubble::None => {
                 if f.asleep {
                     Some(Icon::Zzz)
-                } else if f.fed < 0 && self.frame % 60 < 40 {
+                } else if f.hungry_days > 0 && self.frame % 60 < 40 {
                     Some(Icon::Food)
                 } else {
                     None
@@ -1488,6 +1527,19 @@ impl Game {
 
     fn panel_btn(&mut self, x: i32, y: i32, w: i32, h: i32, on: bool, act: Act) {
         let hover = self.mouse.0 >= x && self.mouse.1 >= y && self.mouse.0 < x + w && self.mouse.1 < y + h;
+        if hover {
+            self.tip = match act {
+                Act::Recipe(g) | Act::Crop(g) | Act::Sell(g) => Some(GOODS[g as usize].name.to_string()),
+                Act::Pick(d) => Some(SITES[d].label.to_string()),
+                Act::Tab(t) => Some(["TOWN", "LAND", "WOOD AND STONE", "CLOTH", "FOOD", "FIRE", "WORKS OF HEAVEN", "WAYS"][t].to_string()),
+                Act::Hire(i) => self.w.applicants.get(i).map(|f| kind_def(f.kind).name.to_string()),
+                Act::Auto => Some("LET THE TOWN CHOOSE".to_string()),
+                Act::Purse => Some("PURSE: 20".to_string()),
+                Act::Demolish => Some("CLEAR".to_string()),
+                Act::Remove => Some("PULL DOWN".to_string()),
+                _ => None,
+            };
+        }
         self.fb.bevel(x, y, w, h, if on { TRIM } else if hover { PANEL2 } else { PANEL1 }, if on { ROOFY2 } else { PANEL2 }, PANEL0);
         self.btns.push(Btn { x, y, w, h, act });
     }
