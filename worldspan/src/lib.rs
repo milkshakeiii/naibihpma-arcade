@@ -1,11 +1,8 @@
-//! Worldspan: a NetStorm-inspired PvP tower-building strategy game in early-1990s DOS style,
-//! with one faction for each album of Henry Solberg's *Many Worlds*.
+//! Worldspan: a real-time tower game in early-1990s DOS style, built up one tower at a time.
+//! So far: a field of plain dirt and one mortar that lobs a slow disc forward.
 
-pub mod data;
-pub mod rng;
-pub mod sim;
-pub mod bot;
 pub mod art;
 pub mod fb;
 pub mod game;
+pub mod sim;
 mod draw;

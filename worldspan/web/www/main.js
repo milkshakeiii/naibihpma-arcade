@@ -4,8 +4,8 @@
 //  - makes the hardware cursor from the game's pointer sprite at scale N,
 //  - latches every input event as it arrives and hands them over in order,
 //  - runs the game at a steady 15 FPS,
-//  - plays player 1's faction's album from Many Worlds in order as the soundtrack (it never
-//    steers the game), plus a few quiet sound effects in that world's timbre,
+//  - plays Many Worlds as the soundtrack, album after album (it never steers the game), plus a
+//    few quiet sound effects,
 //  - posts in-game feedback to /feedback (scripts/demo_server.py writes it to a file).
 
 const FB_W = 640, FB_H = 360, TICK_MS = 1000 / 15;
@@ -19,38 +19,41 @@ const { instance } = await WebAssembly.instantiate(bytes, {});
 const w = instance.exports;
 w.ws_init((Math.random() * 0xffffffff) >>> 0);
 
-// --- the soundtrack: the faction's album, in order ----------------------------------------
+// --- the soundtrack: the whole collection, album after album -------------------------------
 const ALBUMS = [
-  ['forms', ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta']],
   ['electric', ['The Corner of Maple St. and the Future', 'The Late Shuttle Home', 'The Lights Above Inventor Museum',
     'Transformer Junction No. 9', 'Starbridge', 'The Great Transoceanic Railway']],
-  ['marsh', ['The Underbrush', 'Daot the Enchanter', 'Twen, Dew Collector', 'Star Pond', 'Gorf, Dark Sorcerer', 'Ancient Magic']],
+  ['forms', ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta']],
   ['carto', ['Star 2 Object 25', "Star 0 Object 1 ('Oumuamua)", 'Star 1 Planet 2', 'Star 3 Planet 2', 'Star 0 Object 2',
     'Star 4 Planet 4.5 (Vesta)', 'Star 4 Planet 3 (Earth)']],
   ['chron', ['Prehistory', 'Stone Age', 'Golden Age', 'Space Age', 'A Myth', 'Posthistory']],
+  ['marsh', ['The Underbrush', 'Daot the Enchanter', 'Twen, Dew Collector', 'Star Pond', 'Gorf, Dark Sorcerer', 'Ancient Magic']],
   ['rad', ['Ultraviolet', 'Gravitational', 'Antimatter', 'Solar', 'Nebular', 'Microwave']],
   ['lost', ['Level 1', 'Level 2', 'Becoming Lost', 'The Hours', 'The Hours', 'Next Game, Until']],
 ];
-let album = -1, track = 0, musicOn = false;
-function loadTrack(a, i) {
-  album = a;
-  track = i % ALBUMS[a][1].length;
-  song.src = `assets/music/${ALBUMS[a][0]}-${track + 1}.m4a`;
+// Start on a different album each visit, then go on through the collection in order.
+let album = Math.floor(Math.random() * ALBUMS.length), track = 0, musicOn = false;
+function loadTrack() {
+  song.src = `assets/music/${ALBUMS[album][0]}-${track + 1}.m4a`;
 }
+loadTrack();
 song.addEventListener('ended', () => {
-  if (album >= 0) loadTrack(album, track + 1);
+  track += 1;
+  if (track >= ALBUMS[album][1].length) {
+    track = 0;
+    album = (album + 1) % ALBUMS.length;
+  }
+  loadTrack();
   if (musicOn) song.play().catch(() => {});
 });
 // Without the music files the game still runs, silently.
 song.addEventListener('error', () => console.warn('no soundtrack file', song.src));
 
+// Music starts with the first click or key (browsers allow sound only after one) and rests
+// while the tab is hidden.
+let heard = false;
 function syncMusic() {
-  const a = w.ws_album();
-  if (a >= 0 && a !== album) {
-    loadTrack(a, 0);
-    if (musicOn) song.play().catch(() => {});
-  }
-  const want = w.ws_wants_music() === 1 && !document.hidden && album >= 0;
+  const want = heard && !document.hidden;
   if (want && !musicOn) {
     musicOn = true;
     song.play().catch(() => {});
@@ -145,35 +148,8 @@ const SPECIAL = {
   ArrowUp: 5, ArrowDown: 6, ArrowLeft: 7, ArrowRight: 8, F2: 9,
   F3: 10, F4: 11, F5: 12, F6: 13, F7: 14, F8: 15, F9: 16, Home: 17,
 };
-// W A S D and the arrows scroll the view while held (18-21 down, 22-25 up). The arrows also
-// send their own code once per press (5-8) for menus. Other letters are the game's own keys.
-const SCROLL = { KeyW: 0, KeyA: 1, KeyS: 2, KeyD: 3, ArrowUp: 0, ArrowLeft: 1, ArrowDown: 2, ArrowRight: 3 };
-const held = new Set();
-function releaseScroll() {
-  for (const d of held) w.ws_key(22 + d, 0);
-  held.clear();
-}
-window.addEventListener('keyup', (e) => {
-  const d = SCROLL[e.code];
-  if (d !== undefined && held.has(d)) {
-    held.delete(d);
-    w.ws_key(22 + d, 0);
-  }
-});
-window.addEventListener('blur', releaseScroll);
 window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const d = SCROLL[e.code];
-  if (d !== undefined && w.ws_typing() !== 1) {
-    e.preventDefault();
-    if (!e.repeat) {
-      held.add(d);
-      w.ws_key(18 + d, 0);
-      if (SPECIAL[e.code]) w.ws_key(SPECIAL[e.code], e.shiftKey ? 1 : 0);
-    }
-    gesture();
-    return;
-  }
   const code = SPECIAL[e.code] ?? SPECIAL[e.key];
   if (code) {
     e.preventDefault();
@@ -206,6 +182,8 @@ if (location.hash === '#debug') {
 function gesture() {
   if (!ac) ac = new AudioContext();
   if (ac.state === 'suspended') ac.resume();
+  heard = true;
+  syncMusic();
 }
 
 // --- feedback ------------------------------------------------------------------------------
@@ -217,7 +195,7 @@ function sendFeedback() {
     w.ws_outbox_pop();
     let entry;
     try { entry = JSON.parse(text); } catch { entry = { kind: 'note', text }; }
-    entry.song = album >= 0 ? ALBUMS[album][1][track] : '';
+    entry.song = musicOn ? ALBUMS[album][1][track] : '';
     entry.song_time = Math.round(song.currentTime || 0);
     fetch('/feedback', { method: 'POST', body: JSON.stringify(entry) })
       .then((r) => { if (!r.ok) console.warn('feedback not saved (is demo_server.py serving?)', entry); })
@@ -226,7 +204,7 @@ function sendFeedback() {
   }
 }
 
-// --- quiet sound effects, in the player's world's timbre -----------------------------------
+// --- quiet sound effects -------------------------------------------------------------------
 let ac = null;
 const VOL = 0.6;
 function tone(freq, start, dur, vol, type = 'triangle', to = freq) {
@@ -258,43 +236,13 @@ function noise(start, dur, vol, cutoff = 700) {
   s.connect(f).connect(g).connect(ac.destination);
   s.start(t);
 }
-// Per world: [shot wave, shot pitch, beam wave].
-const TIMBRE = [
-  ['sine', 1760, 'sine'],          // Forms: glassy bells
-  ['square', 1200, 'sawtooth'],    // Tomorrow Electric: bright zaps
-  ['triangle', 520, 'triangle'],   // Marsh: soft plucks
-  ['sine', 2200, 'sine'],          // Cartographers: dry clicks
-  ['triangle', 330, 'square'],     // Chronicle: thumps
-  ['sine', 880, 'sawtooth'],       // Radiants: hums
-  ['square', 990, 'square'],       // Lost Wing: chip blips
-];
-let lastShot = 0;
 function sfx(bits) {
   if (!ac || !bits) return;
-  const [wave, pitch, beam] = TIMBRE[w.ws_faction()] || TIMBRE[0];
-  const now = ac.currentTime;
-  if (bits & 1) tone(1200, 0, 0.03, 0.015, 'square');                                  // click
-  if (bits & 2) { tone(660, 0, 0.06, 0.03); tone(990, 0.05, 0.08, 0.025); }            // placed
-  if (bits & 4) tone(150, 0, 0.12, 0.03, 'square');                                     // can't
-  if (bits & 8) [392, 523].forEach((f, i) => tone(f, i * 0.07, 0.16, 0.03));            // end turn
-  if (now - lastShot > 0.06) {
-    if (bits & 16) { tone(pitch, 0, 0.04, 0.008, wave, pitch * 0.8); lastShot = now; }   // ring/cone shot
-    if (bits & 32) { tone(pitch / 2, 0, 0.14, 0.012, beam, pitch / 4); lastShot = now; } // line beam
-    if (bits & 64) { tone(pitch / 3, 0, 0.1, 0.012, wave, pitch / 2); lastShot = now; }  // lob
-  }
-  if (bits & 128) noise(0, 0.12, 0.05, 600);                                            // blast
-  if (bits & 256) tone(880, 0, 0.7, 0.02, 'sine', 110);                                 // something falls
-  if (bits & 512) noise(0, 0.05, 0.025, 2400);                                          // a bridge breaks
-  if (bits & 1024) [523, 784].forEach((f, i) => tone(f, i * 0.05, 0.1, 0.015));         // built
-  if (bits & 2048) tone(2093, 0, 0.08, 0.006, 'sine', 2637);                            // light arrives
-  if (bits & 4096) { tone(70, 0, 0.5, 0.06, 'triangle', 55); noise(0, 0.3, 0.02, 200); } // a croak
-  if (bits & 8192) tone(pitch / 2, 0, 0.4, 0.02, beam, pitch);                          // a special
-  if (bits & 16384) [784, 988, 1319].forEach((f, i) => tone(f, i * 0.06, 0.12, 0.02));   // level up
-  if (bits & 32768) { tone(1047, 0, 0.5, 0.015, 'sine'); tone(1568, 0.12, 0.6, 0.01, 'sine'); } // a Well rises
-  if (bits & 65536) [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.14, 0.5, 0.04)); // won
-  if (bits & 131072) [392, 330, 262, 196].forEach((f, i) => tone(f, i * 0.18, 0.6, 0.04)); // lost
-  if (bits & 262144) [262, 330, 392, 523].forEach((f, i) => tone(f, i * 0.2, 0.7, 0.03, 'sine')); // an Age dawns
-  if (bits & 524288) { tone(300, 0, 0.1, 0.03, 'square'); tone(300, 0.12, 0.1, 0.03, 'square'); } // a clash
+  if (bits & 1) tone(1200, 0, 0.03, 0.015, 'square');                                   // click
+  if (bits & 2) { tone(240, 0, 0.14, 0.05, 'triangle', 120); noise(0, 0.06, 0.03, 900); } // a disc is lobbed
+  if (bits & 4) { noise(0, 0.18, 0.06, 380); tone(90, 0, 0.16, 0.05, 'triangle', 50); }   // it lands
+  if (bits & 8) { tone(700, 0, 0.02, 0.015, 'square'); tone(560, 0.04, 0.02, 0.015, 'square'); } // turn
+  if (bits & 16) { tone(440, 0, 0.05, 0.02); tone(660, 0.05, 0.07, 0.02); }               // move
 }
 
 // --- the 15 FPS loop -----------------------------------------------------------------------

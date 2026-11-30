@@ -1,8 +1,8 @@
 #!/bin/sh
 # Build Worldspan to WebAssembly into www/. Optionally make the soundtrack:
 #   ./build.sh                       the game only (it runs silently)
-#   ./build.sh path/to/remasters.zip  plus www/assets/music/<faction>-<n>.m4a: each faction's
-#                                     album, from Henry Solberg's Many Worlds, in album order
+#   ./build.sh path/to/remasters.zip  plus www/assets/music/<album>-<n>.m4a: the seven albums
+#                                     of Henry Solberg's Many Worlds, each in album order
 set -e
 cd "$(dirname "$0")"
 cargo build --release --target wasm32-unknown-unknown
@@ -12,7 +12,7 @@ if [ -n "$1" ]; then
   python3 -I - "$1" www/assets/music <<'PY'
 import subprocess, sys, zipfile
 src, out = sys.argv[1], sys.argv[2]
-# The collection's track numbers for each faction's album.
+# The collection's track numbers for each album.
 albums = {"electric": range(1, 7), "forms": range(7, 13), "carto": range(13, 20),
           "chron": range(20, 26), "marsh": range(26, 32), "rad": range(32, 38), "lost": range(38, 44)}
 with zipfile.ZipFile(src) as z:

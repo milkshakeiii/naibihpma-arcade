@@ -2,7 +2,7 @@
 name = "worldspan"
 version = "0.1.0"
 edition = "2021"
-description = "Worldspan: a NetStorm-inspired PvP tower-building strategy game, one faction per Many Worlds album."
+description = "Worldspan: a real-time tower game in early-1990s DOS style, built up one tower at a time."
 
 [dependencies]
 

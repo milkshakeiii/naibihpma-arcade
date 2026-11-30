@@ -2,7 +2,7 @@
 //! library. Pixels and text are handed over as pointers into WebAssembly memory.
 
 use std::cell::UnsafeCell;
-use worldspan::game::{Game, In, Screen};
+use worldspan::game::{Game, In};
 
 struct Slot(UnsafeCell<Option<Game>>, UnsafeCell<(i32, i32)>);
 
@@ -39,8 +39,7 @@ pub extern "C" fn ws_wheel(d: i32) {
     game().push(In::Wheel(d));
 }
 
-/// A special key: 1 Tab, 2 Enter, 3 Esc, 4 Backspace, 5-8 arrows, 9 F2, 10-16 F3-F9, 17 Home,
-/// 18-21 W A S D pressed, 22-25 released.
+/// A special key: 1 Tab, 2 Enter, 3 Esc, 4 Backspace, 5-8 arrows, 9 F2, 10-16 F3-F9, 17 Home.
 #[no_mangle]
 pub extern "C" fn ws_key(code: i32, shift: i32) {
     game().push(In::Key(code as u8, shift != 0));
@@ -84,20 +83,10 @@ pub extern "C" fn ws_cursor_h() -> i32 {
     unsafe { (*SLOT.1.get()).1 }
 }
 
+/// The tab was hidden: stop the clock.
 #[no_mangle]
 pub extern "C" fn ws_pause() {
-    game().pause();
-}
-
-#[no_mangle]
-pub extern "C" fn ws_wants_music() -> i32 {
-    game().wants_music() as i32
-}
-
-/// Which album to play: 0 Forms .. 6 Lost Wing, or -1 for none.
-#[no_mangle]
-pub extern "C" fn ws_album() -> i32 {
-    game().album()
+    game().paused = true;
 }
 
 #[no_mangle]
@@ -108,12 +97,6 @@ pub extern "C" fn ws_typing() -> i32 {
 #[no_mangle]
 pub extern "C" fn ws_take_sfx() -> u32 {
     std::mem::take(&mut game().sfx)
-}
-
-/// The faction whose sounds to use for shots (player 0's).
-#[no_mangle]
-pub extern "C" fn ws_faction() -> i32 {
-    game().world.faction(0) as i32
 }
 
 #[no_mangle]
@@ -136,17 +119,5 @@ pub extern "C" fn ws_outbox_pop() {
     let g = game();
     if !g.outbox.is_empty() {
         g.outbox.remove(0);
-    }
-}
-
-/// 0 title, 1 planning, 2 hand-over, 3 fighting, 4 the end.
-#[no_mangle]
-pub extern "C" fn ws_screen() -> i32 {
-    match game().screen {
-        Screen::Title => 0,
-        Screen::Plan => 1,
-        Screen::Pass(_) => 2,
-        Screen::Fight => 3,
-        Screen::End => 4,
     }
 }
