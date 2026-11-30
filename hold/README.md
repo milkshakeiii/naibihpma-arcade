@@ -313,6 +313,7 @@ Now:
 - **Carriers keep their usual priorities** (buildings with something set aside first, nearest first, then stock levels). A building is brought a site's material only when its site is first in line for that material. Carriers that served sites ahead of everything else starved hatching and gear deliveries: the steady Elder then won 0 to 1 of 10.
 - **The site panel shows its own share** as icons with have/need. If other sites are ahead of it, the panel says so: "2 SITES AHEAD OF IT".
 - Two tests cover it: a later, cheaper site doesn't finish first, and a carrier standing by a later site's source still brings the earliest site's dew.
+- **A site whose building is destroyed** waits at the nearest standing building of that kind, and sets its price aside there. With none standing, its panel says "ITS TOAD HALL WAS DESTROYED. IT WAITS FOR A NEW ONE." Found by Henry, 2026-11-29: a Cauldron sat at 1 of 5 cap ingots beside ripe ironcaps. The site was still tied to its destroyed Toad Hall, so nothing was carried for it. The picked ingots lay on the ground, and since lying ingots count against what the Hold wants, the caecilians stopped picking. A rebuilt Toad Hall is a new building, so it didn't help. In the bog, wisps take the Toad Hall on most first nights. A test covers it.
 
 The decisions test with the queue, won / lost / unfinished, with the run before it in brackets:
 
@@ -328,18 +329,183 @@ The decisions test with the queue, won / lost / unfinished, with the run before 
 | Steady without stumps | 2 / 6 / 2 (3 / 4 / 3) | 6 / 1 / 3 (7 / 1 / 2) |
 | Steady without gear | 0 / 10 / 0 (0 / 10 / 0) | 3 / 6 / 1 (3 / 6 / 1) |
 
+## RockCollector's combat, restored (Henry, 2026-11-29)
+
+Document 08's reviewer found that fights were decided by things the port had left out of RockCollector's combat (`GAME_RULES.md`, sections 13 and 14). Henry asked for just those omissions to be put back, with nothing invented:
+- **Enemies strike with their own weapons,** as Testario's skeletons and ghouls carry axes. Beaks, snake bites, pecks and jaws are melee weapon strikes, rolled against Defence (blocked), no longer weaponless strikes against Resistance. On buildings they start at RockCollector's melee multiplier of 2, not 1. This is a flag on those four abilities (`AbilityInfo::natural`), rather than items in the creatures' gear, so beaks can't be stocked, bought or dropped.
+- **Only the Hold gains experience and skill.** Foes keep the level and skills they hatched with, demolition included. The Hold's own cap that stopped enemies at level 6 is gone with it.
+- **Skill bonuses by kind of creature** (RockCollector's creature type bonuses) replace the turtle's single shell number. The turtle gets +6 to Defence, Dodge and Resistance, the v1 build's value; Testario's Ghoul has +10.
+- **A kill teaches the skill the killing blow used.** It used to teach the first weapon the hero carried, so a toad's spear never learned and an axolotl's Energy never grew.
+- **Condition protection from worn items and active conditions** joins the roll against a harmful condition: 10 + level + the guarding attribute + these. No item or condition gives any yet, as in RockCollector's Tribling data. The snakes' immunity to newt poison stays its own rule (document 03).
+
+What it did, from a strike log of six first-scenario games (before, then after):
+
+| Strikes | Before | After |
+|---|---|---|
+| Herons on toads | 50% hit | 12% |
+| Herons on axolotls | 6% | 32% |
+| Herons on bullfrogs | 35% | 6% |
+| Herons on newts | | 15% |
+| Turtles on toads | 74% | 17% |
+| Turtles on axolotls | 9 to 12% | 22% |
+| Toads' slings on herons, level 7 and up | 51% | 64% |
+| Axolotls' lightning on turtles, level 4 and up | 13 to 15% | 48% |
+
+- **Armour counts, and foes no longer harden.** Turtles don't learn Resistance from blocks, so light keeps working on them.
+- **The walls moved; they're still there.** RockCollector gives experience for every block, and foes' attack skills no longer grow. So whoever blocks best now climbs: the top toad reached level 40, a newt 42, the Chorus Toad 37 (axolotls 27). Under RockCollector's rules the lever against this is the foes' numbers, such as creature type bonuses to their attack skill, like the Ghoul's +10 to axes. That's tuning, not yet done.
+
+The decisions test, won / lost / unfinished, with the run before this change in brackets:
+
+| Elder | First scenario | Starfall |
+|---|---|---|
+| Steady | 5 / 1 / 4 (6 / 3 / 1) | 8 / 0 / 2 (8 / 0 / 2) |
+| Does nothing | 0 / 10 / 0 (0 / 10 / 0) | 0 / 6 / 4 (0 / 8 / 2) |
+| Random | 0 / 9 / 1 (0 / 10 / 0) | 3 / 1 / 6 (2 / 1 / 7) |
+| Heroes only | 0 / 8 / 2 (0 / 10 / 0) | **8 / 1 / 1** (2 / 8 / 0) |
+| Sprawl | 0 / 8 / 2 (0 / 10 / 0) | **9 / 1 / 0** (5 / 5 / 0) |
+| Steady without Guard | 2 / 5 / 3 (0 / 7 / 3) | 10 / 0 / 0 (8 / 2 / 0) |
+| Steady without CALL HOME | 5 / 0 / 5 (3 / 2 / 5) | 9 / 0 / 1 (8 / 0 / 2) |
+| Steady without stumps | **8 / 0 / 2** (2 / 6 / 2) | 9 / 0 / 1 (6 / 1 / 3) |
+| Steady without gear | 0 / 10 / 0 (0 / 10 / 0) | 6 / 0 / 4 (3 / 6 / 1) |
+
+- **Starfall got easy.** Its threat is herons, and herons now hit armoured heroes about one time in eight, so a Hold that only hatches heroes wins 8 of 10 and sprawling wins 9. Decisions barely matter there now.
+- **In the first scenario,** bad plans still lose. But the steady Elder leaves four games unfinished: it holds every assault and then stalls at the Hollow, where turtles keep hatching while the heroes kill them. Without stumps it does better (8 won). Stumps cost cap ingots and fungiwood that would otherwise become gear.
+- **The test `doing_nothing_loses_and_the_steady_elder_wins` fails** (the steady Elder won 1 of seeds 1 to 3). It's left failing until the numbers are tuned.
+- **Next:** tune the foes' numbers within RockCollector's rules, chiefly attack bonuses for herons and turtles by kind, as the Ghoul has for axes. Then rerun this table.
+
+## Foes that need countering, and Gorf's forces (Henry, 2026-11-29)
+
+Henry pointed out that after RockCollector's combat came back, every foe struck the same way. Beaks, bites, pecks and jaws were all melee weapon strikes against Defence, so armour answered everything. He asked for a mix that needs countering, built together with document 08's forces. Only RockCollector's three strikes and its skill bonuses by kind are used.
+
+**Each foe strikes one way and is strong in one defence:**
+
+| Foe | Strikes with | So the Hold needs | Strong in (skill bonus) | What beats it |
+|---|---|---|---|---|
+| Heron | beak: melee, its own weapon (+2 Spears) | Defence: armour, Constitution | Dodge +6 | spears, shovels, light |
+| Snapping turtle | jaws: melee, its own weapon | Defence | Defence +10, Resistance +4; no bonus to Dodge (slow) | slings, light |
+| Crow | dropped stones: ranged, its own weapon (range 3) | Dodge | Dodge +4, with its Dexterity | light |
+| Snake | bite: weaponless, as the Triblings' Bite | Resistance: Wisdom | Resistance +6 | slings, spears, shovels |
+| Wisp | chill (new): weaponless | Resistance | Defence +10, Dodge +10 | light only |
+| Gorf | spells: weaponless | Resistance | +6 to all three | many heroes |
+
+- **Heroes split by their attributes.** Toads and bullfrogs have Constitution and armour against beaks and jaws, but little Wisdom against bites and chills. Axolotls are the reverse.
+- **Heroes know what they can hurt.** A strike that would hit only on a natural 20 doesn't count. A hero won't pick a fight it can't win that way, and passes on such a reward: "CAN'T HURT IT", with the skull bubble.
+- **A foe's panel says what beats it,** worked out from its three defences: "LIGHT WORKS BEST".
+- **Crows now fight.** They pelt whoever struck them in the last 20 seconds, and anyone at their roost. Before, they never attacked.
+
+**Gorf's forces.** Each assault is one force, chosen by what provoked it:
+- **Clearing a nest** brings a heron flight from another nest.
+- **The Hold's growth** (8, 12 and 16 buildings) brings a wisp procession from a Gorf's Stone, if one stands, else herons.
+- **A hero on the Hollow's ground** brings a turtle column.
+- **A bold assault,** after two quiet days, is the force the Hold has the fewest heroes able to hurt.
+
+How each force works:
+- **Herons** come by day, as before.
+- **A turtle column** marches from the Hollow at 20 ticks a square, a quarter the size of a heron flight. Gorf's recall leaves it alone.
+- **A wisp procession** comes only at night and haunts its target till dawn. While its wisps are there, the building hatches nothing, crafts nothing, and nothing is carried in or out. They drink its dew and chill anyone close. It holds only if the wisps are broken before dawn ("THE TOAD HALL IS FREE: THE WISPS ARE BROKEN"), else "THE WISPS HAUNTED THE TOAD HALL TILL DAWN".
+- **Declarations name the force,** and the first one of each kind says what beats it: "GORF'S STONE WILL SEND 8 WISPS TO HAUNT THE IRONCAP CAVE TOMORROW AT DUSK. WISPS: LIGHT WORKS BEST."
+- **The map label** names the force: "6 HERONS IN 1:55", "6 WISPS HAUNTING".
+- **A haunted building's panel** says so: "HAUNTED BY 6 WISPS".
+
+**Tuning, and changes to the scripted Elder:**
+- **Herons' beaks get +2 to Spears.** Without it, herons hit armoured heroes about one time in eight, and Starfall was won by doing anything (10 of 10). With +4, too many heroes died.
+- **Turtle columns are a quarter of a heron flight.** At a third, six shelled turtles broke the Hall.
+- **The steady Elder withdraws a reward nobody would take at any price** after two minutes. It used to sit on an untaken turtle reward for the rest of the game, its dew tied up, and never reached the Hollow.
+- **The steady Elder no longer posts Explore rewards within 15 squares of the Hollow.** It had kept sending heroes past the Hollow to look for nests, and turtles took 36 heroes there in six games.
+
+Four tests cover it:
+- each foe strikes against its own defence
+- only light hurts a wisp, and heroes know it
+- Gorf sends the force that was provoked
+- a haunted building stops working until its wisps are broken
+
+The decisions test, won / lost / unfinished, with the run before (RockCollector's combat restored, every foe melee) in brackets:
+
+| Elder | First scenario | Starfall |
+|---|---|---|
+| Steady | 6 / 1 / 3 (5 / 1 / 4) | 8 / 0 / 2 (8 / 0 / 2) |
+| Does nothing | 0 / 10 / 0 (0 / 10 / 0) | 0 / 5 / 5 (0 / 6 / 4) |
+| Random | 0 / 2 / 8 (0 / 9 / 1) | 1 / 2 / 7 (3 / 1 / 6) |
+| Heroes only | 0 / 7 / 3 (0 / 8 / 2) | 2 / 8 / 0 (**8** / 1 / 1) |
+| Sprawl | 0 / 10 / 0 (0 / 8 / 2) | 1 / 9 / 0 (**9** / 1 / 0) |
+| Steady without Guard | 3 / 7 / 0 (2 / 5 / 3) | 6 / 1 / 3 (10 / 0 / 0) |
+| Steady without CALL HOME | 7 / 1 / 2 (5 / 0 / 5) | 7 / 0 / 3 (9 / 0 / 1) |
+| Steady without stumps | 7 / 1 / 2 (8 / 0 / 2) | 8 / 0 / 2 (9 / 0 / 1) |
+| Steady without gear | 0 / 10 / 0 (0 / 10 / 0) | 4 / 5 / 1 (6 / 0 / 4) |
+
+- **Better:** in Starfall, the bad plans lose again; heroes only and sprawling had won 8 and 9 of 10. Gear and Guard decide games in both scenarios.
+- **Not yet:**
+  - The steady Elder wins 6 and 8 of 10. By Henry's later rule, that's fine for these first two scenarios but isn't a target: a simple fixed plan shouldn't do well in later ones. What's missing is a smarter Elder that clearly beats it (document 08, "The decisions test").
+  - Random play in the first scenario mostly stalls (8 unfinished) rather than losing.
+  - CALL HOME and stumps still don't help the scripted Elder.
+  - The steady Elder never prepares for the force that's declared. It doesn't hatch axolotls for a procession or stock slings for a column. That's the next thing to teach it, and the decisions test for counters (an Elder that prepares against one that doesn't) needs it.
+
+## Gorf's bog (document 09)
+
+The third scenario, a harder one, built with document 09's defaults. Pick it on the title screen (MAP: BOG).
+
+**Goal:** break the Sunken Citadel, in deep water in the middle of the bog.
+
+**Gorf's eye.** A line at the top shows, for each force, how many rounds the Hold's heroes would need to beat one of that force's assaults: "GORF'S EYE: HERONS 45 · TURTLES 18 · WISPS 99+". NEVER means nothing of yours can hurt it. Gorf always sends the slowest one, drawn in red, and the declaration says why: "GORF'S EYE: NOTHING OF YOURS CAN HURT HIS WISPS."
+
+**Forces:**
+- Everything sets out from the citadel, its own garrison first. A held assault leaves its towers or gate empty until it hatches more.
+- **Assault size** is 2, plus 1 for each standing nest or stone, plus 2 for each of the last three assaults not held. It never grows with time alone.
+- **Wisps:** a building haunted till dawn is lost. The Hall haunted till dawn ends the game.
+- **The curse:** the citadel's curse spreads 3 squares for each assault not held, and pulls back 3 for each one held and each stone felled.
+
+**The answers:**
+- **Herons** (Dodge +6): spears, shovels, light.
+- **Turtles** (Defence +10, and Resistance +10 in the bog): slings; light only through blinding.
+- **Wisps** (Defence and Dodge +10): light only. Each light strike burns a dew from the Star Pond. When it runs dry the light goes out, and that's in the news.
+
+**The Hold's start:**
+- the Hall, Burrow, Twig Loft, Chorus Log, Toad Hall and the Star Pond
+- 150 dew and one Sun Orb
+- two sling toads, Pip and Bufo
+- every outlying lair holds a Sun Orb, so clearing lairs is how the Hold gets more light
+
+**The bog** is a new map, drawn by a map agent. The Hold starts on a low island in the west. Reed islands are joined by shallows. The citadel is reached by three causeways across deep water. Deep water stops walkers; only axolotls, the Olm and turtles swim it, twice as fast as they walk.
+
+**Habits:**
+- spear toads look for herons by day
+- axolotls hunt wisps round the Hold at night while the Pond has dew
+- herons fish folk wading in the shallows first
+
+**Showing why:** every strike that misses shows BLOCK, DODGE or RESIST over its target.
+
+**The citadel** has 2400 health, against the Hollow's 400. Practised heroes demolish about 10 a second each, so at 600 it fell in under a minute. Its garrison (3 herons, 3 turtles, and wisps at night) hatches at the strength of Gorf's current forces. While struck, it hatches four times as fast.
+
+**The decisions test,** on 30 seeds (1 to 30), as won / lost / unfinished:
+
+| Elder | Bog | Gate |
+|---|---|---|
+| Smart: steady-plus, keeps both answers stocked, feeds the Pond, pushes when the eye finds nothing slower than 8 rounds and its heroes average level 6 | 18 / 7 / 5 | 6 in 10 or more: **met (60%)** |
+| Steady plus one rule: raises the answer to the declared force | 19 / 6 / 5 | 3 in 10 or fewer: **not met (63%)** |
+| Steady | 11 / 14 / 5 | 3 in 10 or fewer: **not met (37%)** |
+| Builds everything, feeds nothing | 4 / 25 / 1 | met (13%) |
+| Does nothing | 0 / 30 / 0 | met |
+| Random | 0 / 30 / 0 | met |
+
+- **Not yet:**
+  - **Reading only the declaration is enough.** A day's warning is long enough to hatch an axolotl once the Hold has an orb. The smart Elder's extra rules don't beat plain steady-plus. Hatching axolotls ahead, to keep three, lost more: each hatch spends its price and purse before the first night, when dew is shortest.
+  - **Smart wins come too early,** from minute 23. The gate asks for 45 to 70.
+  - **Walls:** practised heroes reach levels 30 to 44 and then block, dodge or resist up to 93% of strikes. The gate is 75%. Dodge and Defence grow with every use, while Gorf's foes stop at level 6. The Hollow has the same problem.
+  - **Dew:** a Hold's free dew at 30 minutes has a median of 180 to 650, depending on the Elder. The gate is under 300.
+  - No fresh-player test yet.
+
 ## Files
 
 | File | What it holds |
 |---|---|
 | `src/data.rs` | Every number: items, kinds, abilities, conditions, spots, buildings, spells |
-| `src/terrain.rs` | The two 140 x 70 maps (the Hollow's marsh, and Starfall's Mere and heath): tiles, damp and dry, the curse, the wild patches, pathfinding, fog |
+| `src/terrain.rs` | The three 140 x 70 maps (the Hollow's marsh, Starfall's Mere and heath, and Gorf's bog): tiles, damp and dry, the curse, the wild patches, pathfinding (walkers, swimmers, flyers), fog |
 | `src/world/` | The rules: the world and its tick (`mod.rs`), the economy (`econ.rs`), combat and conditions (`fight.rs`), minds and tasks (`think.rs`), the marsh's dangers (`marsh.rs`), and the Elder's commands and rewards (`elder.rs`) |
 | `src/game.rs` | The screen: panel, windows, keys, the guided start, hints, feedback, title and end |
 | `src/art.rs` | The palette and every sprite and tile |
 | `src/fb.rs` | The 400 x 300 indexed framebuffer, font, and integer-scale presentation with scanlines |
 | `src/bot.rs` | Scripted Elders, and the balance tests |
-| `src/bin/probe.rs` | `cargo run --release --bin probe [seed] [-v] [--starfall]` plays a scenario headless and prints how it went |
+| `src/bin/probe.rs` | `cargo run --release --bin probe [seed] [-v] [--starfall\|--bog] [--ten\|--twenty] [--smart\|--plus\|--everything\|--idle\|--random]` plays a scenario headless and prints how it went, with each assault's force, size and result |
 | `src/bin/snap.rs` | `cargo run --release --bin snap -- <scene> out.ppm [x,y]` writes a 2x screenshot; `sf-` scenes are Starfall's |
 | `src/bin/play.rs` | `cargo run --release --bin play -- moves.txt out.ppm` replays a script of clicks, keys and waits, and writes the screen where it ends. The fresh-player tests used it. |
 | `design/` | The five design documents v1 was built from, document 06 (a second scenario, not built), the Majesty research, and the economy simulation they were tuned with |

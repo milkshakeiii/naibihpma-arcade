@@ -7,15 +7,15 @@ use super::*;
 impl World {
     /// Experience and practice from an activity at an encounter level (RockCollector's formulas).
     pub(crate) fn gain(&mut self, i: usize, skill: Option<Skill>, enc: i32) {
+        // Only the Hold gains experience, and skills grow only with it (RockCollector, section
+        // 14): a foe's level and skills are what it hatched with.
+        if self.cs[i].team != Team::Hold {
+            return;
+        }
         let c = &mut self.cs[i];
         if let Some(s) = skill {
             let cur = c.skills[s as usize];
             c.skills[s as usize] += ((enc - 8).max(1) as f32).ln().max(0.0) / (cur + 1.0);
-        }
-        // Enemies don't grow past level 6 (Gorf excepted): blocking would make the shells
-        // unbeatable, since in RockCollector every block teaches.
-        if c.team != Team::Hold && (c.level >= 6 || skill.is_some_and(|s| matches!(s, Skill::Defense | Skill::Dodge | Skill::Resistance))) {
-            return;
         }
         c.xp += (enc - 9).max(0).pow(2);
         if c.xp >= c.level * c.level {
@@ -51,7 +51,7 @@ impl World {
         let c = &self.cs[i];
         let mut d = 0;
         for o in self.cs.iter() {
-            if !o.alive() || o.id == c.id || dist(o.pos, c.pos) > 10 || o.kind == Kind::Wisp && c.team == Team::Hold {
+            if !o.alive() || o.id == c.id || dist(o.pos, c.pos) > 10 || o.kind == Kind::Wisp && c.team == Team::Hold && !o.wave {
                 continue;
             }
             if o.dug_in || o.stacks(Cond::Dreaming) >= 1.0 {
@@ -90,7 +90,7 @@ impl World {
                 continue;
             }
             let ai = ability(a);
-            if ai.kind != AKind::Attack || !c.ready(a, self.t) {
+            if ai.kind != AKind::Attack || !c.ready(a, self.t) || c.team == Team::Hold && !self.light_fed(a) {
                 continue;
             }
             let (range, weapon, score) = if ai.weapons.is_empty() {
@@ -122,6 +122,76 @@ impl World {
             }
         }
         best.map(|b| (b.0, b.1))
+    }
+
+    /// The defence each of creature `i`'s strikes rolls against, with the skill it rolls: a
+    /// held or natural weapon tests Defence up close and Dodge at range, a weaponless strike
+    /// Resistance (RockCollector).
+    pub fn strikes(&self, i: usize) -> Vec<(Skill, Skill)> {
+        self.strike_options(i).into_iter().map(|s| (s.0, s.1)).collect()
+    }
+
+    /// Each strike creature `i` can make now: the skill it rolls, the defence it tests, and its
+    /// damage dice. In the bog, light needs dew in the Star Pond (document 09).
+    pub fn strike_options(&self, i: usize) -> Vec<(Skill, Skill, (i32, i32))> {
+        let c = &self.cs[i];
+        let mut v = Vec::new();
+        for &(a, lvl) in c.info().abilities {
+            let ai = ability(a);
+            if c.level < lvl || !c.has_ability(a) || ai.kind != AKind::Attack {
+                continue;
+            }
+            if c.team == Team::Hold && !self.light_fed(a) {
+                continue;
+            }
+            if ai.weapons.is_empty() {
+                let def = if !ai.natural {
+                    Skill::Resistance
+                } else if ai.range > 1 {
+                    Skill::Dodge
+                } else {
+                    Skill::Defense
+                };
+                v.push((ai.skill, def, ai.dmg));
+            } else {
+                for (_, it) in &c.gear {
+                    let ii = item(*it);
+                    if let Some(ws) = ii.weapon.filter(|ws| ai.weapons.contains(ws)) {
+                        v.push((weapon_skill(ws), if ii.range > 1 { Skill::Dodge } else { Skill::Defense }, ii.dmg));
+                    }
+                }
+            }
+        }
+        v
+    }
+
+    /// Whether the Hold can use this strike as far as its fuel goes: in the bog, the axolotls'
+    /// lightning and pond light each burn a dew of the Star Pond's (document 09).
+    pub fn light_fed(&self, a: Ability) -> bool {
+        if self.scen != Scen::Bog || !matches!(a, Ability::Lightning | Ability::PondLight) {
+            return true;
+        }
+        self.find_bld(BKind::StarPond).is_some_and(|p| self.b(p).has(Item::Dew) > 0)
+    }
+
+    /// Whether creature `i` can hurt `target` at all: whether its best strike hits on better
+    /// than a natural 20 (d20 + skill against 10 + the defence it tests). Heroes don't take on
+    /// what they can't hurt, and say so on rewards: CAN'T HURT IT.
+    pub fn can_hurt(&self, i: usize, target: &Creature) -> bool {
+        let c = &self.cs[i];
+        self.strikes(i).iter().any(|&(s, d)| 19 + c.skill(s) > 10 + target.skill(d))
+    }
+
+    /// The nearest foe within `range` of creature `i` that it can hurt, for choosing a fight.
+    pub fn nearest_hurtable(&self, i: usize, range: i32) -> Option<Id> {
+        let c = &self.cs[i];
+        self.cs
+            .iter()
+            .filter(|o| o.alive() && o.team != c.team && dist(o.pos, c.pos) <= range && !o.dug_in && !(o.kind == Kind::Gorf && o.inside.is_some()))
+            .filter(|o| !(c.team == Team::Hold && o.team == Team::Wild && o.kind == Kind::Crow && dist(o.pos, c.pos) > 4))
+            .filter(|o| self.can_hurt(i, o))
+            .min_by_key(|o| dist(o.pos, c.pos))
+            .map(|o| o.id)
     }
 
     /// The longest reach this creature has with any attack (ready or not).
@@ -168,7 +238,8 @@ impl World {
                 let ii = item(it);
                 (weapon_skill(ii.weapon.unwrap()), ii.dmg, ii.poison, ii.range > 1)
             }
-            None => (ai.skill, ai.dmg, (0, 0), false),
+            // A creature's own weapon is ranged if it reaches (a crow's dropped stone).
+            None => (ai.skill, ai.dmg, (0, 0), ai.natural && ai.range > 1),
         };
         let atk = self.cs[i].skill(skill);
         let tpos = self.c(target).pos;
@@ -183,10 +254,18 @@ impl World {
             more.truncate(ai.targets as usize - 1);
             victims.extend(more);
         }
+        if (a == Ability::Lightning || a == Ability::PondLight) && self.scen == Scen::Bog && self.cs[i].team == Team::Hold {
+            if let Some(p) = self.find_bld(BKind::StarPond) {
+                self.b_mut(p).add(Item::Dew, -1);
+                if self.b(p).has(Item::Dew) <= 0 && !self.pond_dry {
+                    self.pond_dry = true;
+                    let at = self.b(p).centre();
+                    self.news(format!("THE STAR POND IS DRY. {}'S LIGHT WENT OUT.", self.cs[i].name), at);
+                }
+            }
+        }
         if a == Ability::Lightning || a == Ability::PondLight {
             self.events.push(Ev::Bolt);
-        } else {
-            self.events.push(Ev::Hit);
         }
         let look = match a {
             Ability::Lightning => 2,
@@ -204,7 +283,9 @@ impl World {
             // A dreamer wakes when hit, with no vision.
             self.cs[vi].conds.retain(|c| c.0 != Cond::Dreaming);
             let roll = self.rng.r(1, 21);
-            let def_skill = if weapon.is_some() {
+            // A weapon strike, the creature's own (a beak, jaws) or held, rolls against Defence
+            // up close and Dodge at range; a weaponless one against Resistance (RockCollector).
+            let def_skill = if weapon.is_some() || ai.natural {
                 if ranged {
                     Skill::Dodge
                 } else {
@@ -215,6 +296,13 @@ impl World {
             };
             let def = 10 + self.cs[vi].skill(def_skill);
             if roll != 20 && roll + atk <= def {
+                // It shows how it failed, in RockCollector's words (document 08, section 6).
+                let how = match def_skill {
+                    Skill::Defense => 1,
+                    Skill::Dodge => 2,
+                    _ => 3,
+                };
+                self.events.push(Ev::Struck(self.cs[vi].pos, how));
                 // Blocked: the defender learns from it (RockCollector).
                 let enc = roll + atk;
                 self.gain(vi, Some(def_skill), enc);
@@ -222,6 +310,9 @@ impl World {
             }
             let n = self.dice(dmg).max(if dmg.0 > 0 { 1 } else { 0 });
             total += n;
+            if a != Ability::Lightning && a != Ability::PondLight {
+                self.events.push(Ev::Hit);
+            }
             if poison.0 > 0 {
                 self.harm(i, vi, Cond::Poisoned, poison.0, poison.1, skill);
             }
@@ -242,6 +333,7 @@ impl World {
                     }
                 }
             }
+            self.cs[vi].struck = Some((me, skill));
             self.hurt(vi, n, me);
         }
         total
@@ -251,7 +343,11 @@ impl World {
     pub(crate) fn harm(&mut self, i: usize, vi: usize, cnd: Cond, base: i32, max: i32, skill: Skill) {
         let ci = cond(cnd);
         let guard = ci.guard.map_or(0, |a| mod_of(self.cs[vi].attr(a)));
-        let prot = 10 + self.cs[vi].level + guard;
+        // Protection from what it wears and from its own conditions (RockCollector).
+        let v = &self.cs[vi];
+        let from_items: i32 = v.gear.iter().flat_map(|g| item(g.1).protect.iter()).filter(|p| p.0 == cnd).map(|p| p.1).sum();
+        let from_conds: i32 = v.conds.iter().flat_map(|c| cond(c.0).protect.iter()).filter(|p| p.0 == cnd).map(|p| p.1).sum();
+        let prot = 10 + v.level + guard + from_items + from_conds;
         let roll = self.rng.r(1, 21) + self.cs[i].skill(skill);
         if roll >= prot {
             add_cond(&mut self.cs[vi], cnd, base as f32, max as f32);
@@ -293,7 +389,8 @@ impl World {
         // The killer's experience.
         if let Some(k) = by.and_then(|k| self.ci(k)) {
             let enc = 10 + c.level;
-            let ws = self.cs[k].gear.iter().find_map(|g| item(g.1).weapon).map(weapon_skill);
+            // The kill teaches the skill the killing blow used, not the first weapon carried.
+            let ws = c.struck.filter(|s| Some(s.0) == by).map(|s| s.1);
             self.gain(k, ws, enc);
         }
         // Anyone it swallowed comes out alive.
@@ -495,9 +592,11 @@ impl World {
         let diff = bld(self.bs[bi].kind).demolition;
         let roll = self.rng.r(1, 21);
         let r = roll + self.cs[i].skill(Skill::Demolition);
+        // Melee weapons, a creature's own included, start at 2 (RockCollector).
         let mut mult = match weapon {
             Some(it) if item(it).range <= 1 => 2,
             Some(_) => 1,
+            None if ai.natural && ai.range <= 1 => 2,
             None => 1,
         };
         for k in [0, 10, 20] {
@@ -517,7 +616,7 @@ impl World {
         let me = self.cs[i].id;
         // Each blow teaches demolition as before, but gives only a point of experience: the
         // lair's worth comes when it falls (document 07; it was up to a level a blow).
-        {
+        if self.cs[i].team == Team::Hold {
             let c = &mut self.cs[i];
             let cur = c.skills[Skill::Demolition as usize];
             c.skills[Skill::Demolition as usize] += ((diff - 8).max(1) as f32).ln().max(0.0) / (cur + 1.0);
@@ -530,8 +629,10 @@ impl World {
         if n <= 0 || self.bs[bi].dead {
             return;
         }
+        let t = self.t;
         let b = &mut self.bs[bi];
         b.hp -= n;
+        b.struck_at = Some(t);
         if let Some(by) = by {
             if let Some(h) = b.hits.iter_mut().find(|h| h.0 == by) {
                 h.1 += n;
@@ -605,7 +706,7 @@ impl World {
             }
             // Gorf answers a cleared nest (document 07).
             if matches!(b.kind, BKind::Nest | BKind::LoneNest) {
-                self.provoked += 1;
+                self.stirs.push(Force::Herons);
             }
             for (it, n) in b.stock.clone() {
                 self.drop_item(p, it, n);
@@ -621,11 +722,19 @@ impl World {
                     self.bs[bi].back_at = self.t + LEECH_BACK;
                 }
             }
-            if b.kind == BKind::Nest && self.scen == Scen::Hollow && self.rng.r(0, 2) == 0 {
+            // In the bog every outlying lair holds a Sun Orb: clearing lairs is how the Hold gets
+            // more light (document 09).
+            if self.scen == Scen::Bog && matches!(b.kind, BKind::Nest | BKind::LoneNest | BKind::GorfStone) {
+                self.drop_item(p, Item::SunOrb, 1);
+            } else if b.kind == BKind::Nest && self.scen != Scen::Starfall && self.rng.r(0, 2) == 0 {
                 let o = [Item::SunOrb, Item::ClargentOrb, Item::MeteorOrb][self.rng.r(0, 3) as usize];
                 self.drop_item(p, o, 1);
             }
             if b.kind == BKind::GorfStone {
+                // In the bog it also pulls the citadel's curse back (document 09).
+                if self.scen == Scen::Bog {
+                    self.bog_curse = (self.bog_curse - BOG_CURSE_STEP).max(BOG_CURSE_START);
+                }
                 for i in 0..self.map.curse.len() {
                     if self.map.curse[i] != u32::MAX && self.map.curse[i] > 0 {
                         self.map.curse[i] = self.map.curse[i].min(MINUTE);

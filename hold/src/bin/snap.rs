@@ -4,7 +4,7 @@
 //! made (the next item a workshop finishes, its icon rising), dew (a refused reward and the
 //! Hall's set-aside dew), declared and attack (an assault coming, and under way), hatch (the Toad
 //! Hall waiting for a toad's price).
-//! Prefix any scene with `sf-` for Starfall (`sf-start`, `sf-night`, `sf-lit`), and add `x,y` to
+//! Prefix any scene with `sf-` for Starfall (`sf-start`, `sf-night`, `sf-lit`) or `bg-` for Gorf's bog, and add `x,y` to
 //! centre the view on a square.
 
 use hold::art::palette;
@@ -17,12 +17,16 @@ fn main() {
     let out = args.get(2).map(String::as_str).unwrap_or("snap.ppm");
     let at: Option<(i32, i32)> = args.get(3).and_then(|s| s.split_once(',')).and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)));
     let mut g = Game::new(5);
-    let scene = match scene.strip_prefix("sf-") {
-        Some(rest) => {
+    let scene = match (scene.strip_prefix("sf-"), scene.strip_prefix("bg-")) {
+        (Some(rest), _) => {
             g.set_scen(hold::world::Scen::Starfall);
             rest
         }
-        None => scene,
+        (_, Some(rest)) => {
+            g.set_scen(hold::world::Scen::Bog);
+            rest
+        }
+        _ => scene,
     };
     match scene {
         "title" => {}
@@ -98,6 +102,34 @@ fn main() {
                 g.sel = hold::game::Sel::Spot(k);
                 g.look_at(g.world.spots[k].pos);
                 g.speed = 2;
+            }
+            if scene == "haunt" {
+                // The first wisp procession haunting its target, one of its wisps selected.
+                use hold::world::Force;
+                let haunting = |g: &Game| g.world.assaults.iter().find(|a| !a.done && a.force == Force::Wisps && !a.herons.is_empty()).map(|a| a.target).filter(|t| g.world.haunted(*t) > 0);
+                // A stone, and the Hold's growth answered with its procession.
+                if g.world.force_lair(Force::Wisps).is_none() {
+                    let hc = g.world.b(g.world.hall().unwrap()).centre();
+                    g.world.place_bld(hold::data::BKind::GorfStone, (hc.0 + 24, hc.1 + 6), true);
+                }
+                g.world.stirs.insert(0, Force::Wisps);
+                g.world.last_declared = 0;
+                for _ in 0..3 * 5400 {
+                    bot.step(&mut g.world);
+                    g.frame();
+                    if haunting(&g).is_some() {
+                        break;
+                    }
+                }
+                if let Some(t) = haunting(&g) {
+                    let tc = g.world.b(t).centre();
+                    g.look_at(tc);
+                    let wisp = g.world.cs.iter().find(|c| c.alive() && c.wave && c.aim == Some(t)).map(|c| c.id);
+                    if let Some(c) = wisp {
+                        g.sel = hold::game::Sel::C(c);
+                    }
+                    println!("haunting at {}", hold::world::clock(g.world.played()));
+                }
             }
             if scene == "queue" {
                 // Two sites from the Hall with 50 dew there: a Burrow, then a Twig Loft, which

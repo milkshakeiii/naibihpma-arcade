@@ -90,29 +90,50 @@ impl World {
             let id = b.id;
             if let Some((k, ready)) = b.hatching {
                 if t >= ready {
+                    let is_citadel = self.bs[bi].kind == BKind::Citadel;
                     self.bs[bi].hatching = None;
                     let team = self.bs[bi].team;
-                    self.spawn(k, id, team);
+                    let c = self.spawn(k, id, team);
+                    // The citadel's garrison is as strong as the forces it sends (document 09).
+                    if is_citadel {
+                        let level = self.garrison_level();
+                        if let Some(i) = self.ci(c) {
+                            self.cs[i].level = self.cs[i].level.max(level);
+                        }
+                    }
                 }
                 continue;
             }
-            let k = info.houses[0].0;
-            let mut n = info.houses[0].1;
-            if k == Kind::Wisp && !night {
-                continue;
-            }
-            if self.scen == Scen::Starfall {
-                // Two crows on the heath; and wisps can't leave their stones in rain (document 03).
-                if k == Kind::Crow {
-                    n = 2;
-                }
-                if k == Kind::Wisp && self.raining_at(b.centre()) {
+            // The first of its kinds that's short: a lair with several (the Sunken Citadel)
+            // hatches each in turn. Wisps come only at night, and Gorf never comes again.
+            let centre = b.centre();
+            let mut pick = None;
+            for &(k, n0) in info.houses {
+                let mut n = n0;
+                if k == Kind::Gorf || k == Kind::Wisp && !night {
                     continue;
                 }
+                if self.scen == Scen::Starfall {
+                    // Two crows on the heath; and wisps can't leave their stones in rain (document 03).
+                    if k == Kind::Crow {
+                        n = 2;
+                    }
+                    if k == Kind::Wisp && self.raining_at(centre) {
+                        continue;
+                    }
+                }
+                let have = self.cs.iter().filter(|c| c.home == Some(id) && c.kind == k && !c.dead).count() as i32;
+                if have < n {
+                    pick = Some(k);
+                    break;
+                }
             }
-            let have = self.cs.iter().filter(|c| c.home == Some(id) && c.kind == k && !c.dead).count() as i32;
-            if have < n {
-                self.bs[bi].hatching = Some((k, t + info.hatch as u32));
+            if let Some(k) = pick {
+                // The Sunken Citadel wakes when struck: under attack it hatches its garrison four
+                // times as fast, so a weak push is worn down and only a strong one breaks it.
+                let woke = b.kind == BKind::Citadel && b.struck_at.is_some_and(|s| t < s + CITADEL_WAKES);
+                let hatch = if woke { info.hatch / 4 } else { info.hatch };
+                self.bs[bi].hatching = Some((k, t + hatch as u32));
             }
         }
         // Gorf's assaults, in answer to what the Hold does (document 07).
@@ -207,6 +228,27 @@ impl World {
                 self.hint(hint::STONE);
             }
         }
+        // In the bog the Sunken Citadel curses the ground out to where the assaults' outcomes
+        // have pushed it (document 09), and the Pond's light comes back once it has dew.
+        if self.scen == Scen::Bog {
+            if let Some(cb) = self.find_bld(BKind::Citadel) {
+                let c = self.b(cb).centre();
+                let r = self.bog_curse;
+                for y in (c.1 - r).max(0)..=(c.1 + r).min(MH - 1) {
+                    for x in (c.0 - r).max(0)..=(c.0 + r).min(MW - 1) {
+                        if dist((x, y), c) <= r {
+                            let i = idx(x, y);
+                            if self.map.curse[i] != u32::MAX {
+                                self.map.curse[i] = self.map.curse[i].max(2 * MINUTE);
+                            }
+                        }
+                    }
+                }
+            }
+            if self.find_bld(BKind::StarPond).is_some_and(|p| self.b(p).has(Item::Dew) > 0) {
+                self.pond_dry = false;
+            }
+        }
         // Each standing stone curses the ground round it, a square wider every two minutes.
         let stones: Vec<(usize, (i32, i32))> = self.bs.iter().enumerate().filter(|(_, b)| b.kind == BKind::GorfStone && !b.dead).map(|(k, b)| (k, b.centre())).collect();
         for (k, c) in stones {
@@ -281,7 +323,7 @@ impl World {
     }
 
     fn gorf_tick(&mut self) {
-        let Some(hol) = self.find_bld(BKind::GorfHollow) else { return };
+        let Some(hol) = self.gorf_seat() else { return };
         let hb = self.b(hol).clone();
         let Some(gi) = self.cs.iter().position(|c| c.kind == Kind::Gorf && !c.dead) else { return };
         if self.cs[gi].inside.is_some() {
@@ -291,7 +333,8 @@ impl World {
                 g.inside = None;
                 g.pos = door;
                 g.from = door;
-                self.news("GORF COMES OUT OF THE HOLLOW!", door);
+                let from = if hb.kind == BKind::Citadel { "THE CITADEL" } else { "THE HOLLOW" };
+                self.news(format!("GORF COMES OUT OF {from}!"), door);
             }
             return;
         }
@@ -351,7 +394,8 @@ impl World {
         }
         // Summoning the turtles back.
         if spell_ready(&self.cs[gi], 4, 1200) && self.danger(gi) > 0 {
-            let ids: Vec<usize> = self.cs.iter().enumerate().filter(|(_, c)| c.alive() && c.kind == Kind::Turtle).map(|(k, _)| k).collect();
+            // Only the Hollow's guards: a column on the march isn't called back (document 08).
+            let ids: Vec<usize> = self.cs.iter().enumerate().filter(|(_, c)| c.alive() && c.kind == Kind::Turtle && !c.wave).map(|(k, _)| k).collect();
             for k in ids {
                 self.cs[k].pos = self.free_near(gp);
                 self.cs[k].from = self.cs[k].pos;
@@ -368,7 +412,7 @@ impl World {
         self.drop_item(pos, Item::Dew, purse);
         self.husks[h].gone = true;
         let name = self.husks[h].was.name.clone();
-        let Some(hol) = self.find_bld(BKind::GorfHollow) else { return };
+        let Some(hol) = self.gorf_seat() else { return };
         let w = self.spawn(Kind::Wisp, hol, Team::Gorf);
         let c = self.c_mut(w);
         c.home = None;
@@ -626,27 +670,40 @@ impl World {
         }
         if t % 15 == 0 {
             // The Hold growing stirs Gorf, and so does a hero on the Hollow's ground.
+            // What stirs Gorf decides the force he sends (document 08): the Hold's growth calls a
+            // procession from a Gorf's Stone, if one stands; a hero on the Hollow's ground calls
+            // the turtles; a cleared nest (in fight.rs) calls the herons.
             let n = self.hold_blds().filter(|b| !b.site).count();
             while self.grown_to < GROWTH_STIRS.len() && n >= GROWTH_STIRS[self.grown_to] {
                 self.grown_to += 1;
-                self.provoked += 1;
+                let f = if self.force_lair(Force::Wisps).is_some() { Force::Wisps } else { Force::Herons };
+                self.stirs.push(f);
             }
             if !self.hollow_reached {
-                if let Some(h) = self.find_bld(BKind::GorfHollow).map(|h| self.b(h).centre()) {
+                if let Some(h) = self.gorf_seat().map(|h| self.b(h).centre()) {
                     if self.cs.iter().any(|c| c.alive() && c.hero() && dist(c.pos, h) <= 15) {
                         self.hollow_reached = true;
-                        self.provoked += 1;
+                        self.stirs.push(Force::Turtles);
                     }
                 }
             }
-            // One at a time, at most one a day: provoked, or because the Hold has sat still.
+            // In the bog (document 09) Gorf's eye chooses every force, and he declares the next
+            // as soon as the last is over, from the first minute.
             let pending = self.assaults.iter().any(|a| !a.done);
-            if !pending && t >= self.last_declared + ASSAULT_GAP {
-                if self.provoked > 0 {
-                    self.provoked -= 1;
-                    self.declare_assault(false);
+            if self.scen == Scen::Bog {
+                self.stirs.clear();
+                if !pending && self.played() >= MINUTE {
+                    let f = self.eye_pick();
+                    self.declare_assault(Some(f));
+                }
+            } else if !pending && t >= self.last_declared + ASSAULT_GAP {
+                // Elsewhere one at a time, at most one a day: provoked, or because the Hold has
+                // sat still.
+                if !self.stirs.is_empty() {
+                    let f = self.stirs.remove(0);
+                    self.declare_assault(Some(f));
                 } else if t >= self.last_declared + ASSAULT_QUIET {
-                    self.declare_assault(true);
+                    self.declare_assault(None);
                 }
             }
         }
@@ -664,11 +721,15 @@ impl World {
                 }
                 continue;
             }
-            // Over: the target fell, or every heron is dead or has flown home.
+            // Over: the target fell, or every creature is dead or has gone home. A procession
+            // holds only if its wisps were broken before dawn sent them home.
             let target_down = self.bi(a.target).is_none_or(|bi| self.bs[bi].dead);
-            let flying = a.herons.iter().any(|h| self.ci(*h).is_some_and(|i| self.cs[i].alive() && self.cs[i].wave));
+            // Past its time a creature counts as gone, even if it's still busy with a fight (a
+            // wisp chilling a hero it can't kill would otherwise hold the assault open).
+            let flying = a.herons.iter().any(|h| self.ci(*h).is_some_and(|i| self.cs[i].alive() && self.cs[i].wave && t < self.cs[i].wave_until));
             if target_down || !flying {
-                self.end_assault(k, !target_down);
+                let held = !target_down && (a.force != Force::Wisps || is_night(t));
+                self.end_assault(k, held);
             }
         }
     }
@@ -696,36 +757,215 @@ impl World {
     }
 
     /// When an assault due at `at` really comes: in Starfall herons don't fly at night, so a
-    /// night assault waits for the morning.
-    fn assault_time(&self, at: u32) -> u32 {
-        if self.scen == Scen::Starfall && is_night(at) {
+    /// night assault waits for the morning; wisps come only at night, so a day one waits for dusk.
+    fn assault_time(&self, at: u32, force: Force) -> u32 {
+        if force == Force::Wisps && !is_night(at) {
+            return (at / DAY) * DAY + DUSK + MINUTE / 4;
+        }
+        if force == Force::Herons && self.scen == Scen::Starfall && is_night(at) {
             let next_dawn = (at / DAY + 1) * DAY;
             return next_dawn + MINUTE / 2;
         }
         at
     }
 
-    fn declare_assault(&mut self, quiet: bool) {
+    /// How big an assault of this force would be now. Elsewhere it grows with each one sent
+    /// (document 07). In the bog it follows what stands and how the last ones went: 2, plus 1
+    /// for each standing nest or stone, plus 2 for each of the last three not held (document
+    /// 09). Turtles are tough, so a column is a quarter the size.
+    pub fn assault_size(&self, force: Force, quiet: bool) -> i32 {
+        let size = if self.scen == Scen::Bog {
+            let lairs = self.bs.iter().filter(|b| !b.dead && matches!(b.kind, BKind::Nest | BKind::LoneNest | BKind::GorfStone)).count() as i32;
+            let lost = self.held_log.iter().rev().take(3).filter(|h| !**h).count() as i32;
+            2 + lairs + 2 * lost
+        } else {
+            let nests = self.bs.iter().filter(|b| !b.dead && matches!(b.kind, BKind::Nest | BKind::LoneNest)).count() as i32;
+            let sent = self.assaults.len() as i32;
+            let late = (sent - ASSAULT_HALL_FROM as i32).max(0);
+            ASSAULT_BASE + nests / 2 + ASSAULT_GROWTH * sent + late + if quiet { 2 } else { 0 }
+        };
+        if force == Force::Turtles {
+            ((size + 2) / 4).max(1)
+        } else {
+            size
+        }
+    }
+
+    /// "HERONS", "TURTLES", "WISPS": a force as Gorf's eye names it.
+    pub fn force_word(f: Force) -> &'static str {
+        match f {
+            Force::Herons => "HERONS",
+            Force::Turtles => "TURTLES",
+            Force::Wisps => "WISPS",
+        }
+    }
+
+    /// A typical foe of a kind, at a level: its defence in each of the three, as rolled
+    /// attributes average 11. In the bog turtles have the Ghoul's +10 Resistance (document 09).
+    pub fn typical_defence(&self, k: Kind, d: Skill) -> i32 {
+        let info = kind(k);
+        let bog = if self.scen == Scen::Bog && k == Kind::Turtle && d == Skill::Resistance { BOG_TURTLE_RESISTANCE } else { 0 };
+        mod_of(11 + info.attrs[key_attr(d)]) + info.skill_bonus.iter().filter(|b| b.0 == d).map(|b| b.1).sum::<i32>() + bog
+    }
+
+    /// Gorf's eye (document 09): how many rounds of blows the Hold's heroes and watch stumps
+    /// would need to break the force he'd send next. Each hero's best strike counts its chance
+    /// on the d20 (a strike that hits only on a natural 20 counts as nothing) times its average
+    /// damage. None means nothing of the Hold's can hurt it.
+    pub fn gorf_eye(&self, f: Force) -> Option<i32> {
+        let k = f.kind();
+        let info = kind(k);
+        let level = (ASSAULT_LEVEL + self.assaults.len() as i32).min(6);
+        let health = (info.hp.0 + level * info.hp.1) * self.assault_size(f, false);
+        // Hits out of 20 for a strike with this skill against this defence.
+        let hits = |atk: i32, def: i32| -> i32 {
+            let h = (20 - (10 + def - atk)).clamp(1, 20);
+            if h <= 1 {
+                0
+            } else {
+                h
+            }
+        };
+        // Damage a round, in twentieths of a tenth: hits out of 20 times ten times the mean.
+        let mut per: i64 = 0;
+        for i in 0..self.cs.len() {
+            let c = &self.cs[i];
+            if !c.alive() || !c.hero() || c.team != Team::Hold {
+                continue;
+            }
+            let best = self
+                .strike_options(i)
+                .iter()
+                .map(|&(s, d, dice)| hits(c.skill(s), self.typical_defence(k, d)) as i64 * (dice.0 * (dice.1 + 1) * 10 / 2) as i64)
+                .max()
+                .unwrap_or(0);
+            per += best;
+        }
+        for b in self.bs.iter().filter(|b| b.kind == BKind::WatchStump && !b.dead && b.done()) {
+            if self.cs.iter().any(|c| !c.dead && c.inside == Some(b.id)) {
+                let mean10 = if b.has(Item::Catapult) > 0 { 70 } else { 35 };
+                per += hits(STUMP_AIM, self.typical_defence(k, Skill::Dodge)) as i64 * mean10;
+            }
+        }
+        if per <= 0 {
+            return None;
+        }
+        Some(((health as i64 * 200 + per - 1) / per) as i32)
+    }
+
+    /// The force Gorf's eye finds the Hold slowest against: the most rounds, NEVER above all,
+    /// and on a tie the larger force.
+    pub fn eye_pick(&self) -> Force {
+        [Force::Herons, Force::Turtles, Force::Wisps]
+            .into_iter()
+            .max_by_key(|f| {
+                let r = self.gorf_eye(*f).unwrap_or(i32::MAX);
+                let info = kind(f.kind());
+                (r, self.assault_size(*f, false) * info.hp.0)
+            })
+            .unwrap_or(Force::Herons)
+    }
+
+    /// The lair a force would come from: the nearest standing nest, Gorf's Hollow, or the
+    /// nearest Gorf's Stone.
+    pub fn force_lair(&self, f: Force) -> Option<Id> {
+        // In the bog every force sets out from the Sunken Citadel (document 09).
+        if self.scen == Scen::Bog {
+            return self.find_bld(BKind::Citadel);
+        }
+        let hc = self.b(self.hall()?).centre();
+        let kinds: &[BKind] = match f {
+            Force::Herons => &[BKind::Nest, BKind::LoneNest],
+            Force::Turtles => &[BKind::GorfHollow],
+            Force::Wisps => &[BKind::GorfStone],
+        };
+        self.bs.iter().filter(|b| !b.dead && kinds.contains(&b.kind)).min_by_key(|b| b.dist_to(hc)).map(|b| b.id)
+    }
+
+    /// How ready the Hold is for a force: how many of its heroes could hurt a typical foe of
+    /// that kind (rolled attributes average 11).
+    pub fn readiness(&self, f: Force) -> usize {
+        let k = kind(f.kind());
+        let def = |d: Skill| mod_of(11 + k.attrs[key_attr(d)]) + k.skill_bonus.iter().filter(|b| b.0 == d).map(|b| b.1).sum::<i32>();
+        (0..self.cs.len())
+            .filter(|&i| self.cs[i].alive() && self.cs[i].hero() && self.cs[i].team == Team::Hold)
+            .filter(|&i| self.strikes(i).iter().any(|&(s, d)| 19 + self.cs[i].skill(s) > 10 + def(d)))
+            .count()
+    }
+
+    /// What works best on a kind of foe, from its three defences: "LIGHT WORKS BEST",
+    /// "SPEARS, SHOVELS AND LIGHT WORK BEST" (a typical foe's, rolled attributes averaging 11).
+    pub fn beat_with(k: Kind) -> String {
+        let info = kind(k);
+        let def = |d: Skill| mod_of(11 + info.attrs[key_attr(d)]) + info.skill_bonus.iter().filter(|b| b.0 == d).map(|b| b.1).sum::<i32>();
+        let all = [(Skill::Defense, "SPEARS", "SHOVELS"), (Skill::Dodge, "SLINGS", ""), (Skill::Resistance, "LIGHT", "")];
+        let low = all.iter().map(|a| def(a.0)).min().unwrap_or(0);
+        let mut names: Vec<&str> = Vec::new();
+        for (d, a, b) in all {
+            if def(d) <= low + 4 {
+                names.push(a);
+                if !b.is_empty() {
+                    names.push(b);
+                }
+            }
+        }
+        let list = match names.len() {
+            1 => names[0].to_string(),
+            n => format!("{} AND {}", names[..n - 1].join(", "), names[n - 1]),
+        };
+        format!("{list} {}", if names.len() == 1 && !list.ends_with('S') { "WORKS BEST" } else { "WORK BEST" })
+    }
+
+    /// Gorf declares an assault a day ahead: the force `stir` calls for, or, when he grows bold
+    /// with a Hold that sits still (`None`), the one the Hold is least ready for (document 08).
+    fn declare_assault(&mut self, stir: Option<Force>) {
         let t = self.t;
         let Some(hall) = self.hall() else { return };
         let hc = self.b(hall).centre();
-        let nests: Vec<(i32, Id)> = self.bs.iter().filter(|b| !b.dead && matches!(b.kind, BKind::Nest | BKind::LoneNest)).map(|b| (b.dist_to(hc), b.id)).collect();
-        let Some(&(_, from)) = nests.iter().min() else { return };
+        let quiet = stir.is_none();
+        let forces = [Force::Herons, Force::Turtles, Force::Wisps];
+        let force = match stir {
+            Some(f) if self.force_lair(f).is_some() => Some(f),
+            Some(_) => forces.into_iter().find(|f| self.force_lair(*f).is_some()),
+            None => forces.into_iter().filter(|f| self.force_lair(*f).is_some()).min_by_key(|f| self.readiness(*f)),
+        };
+        let Some(force) = force else { return };
+        let Some(from) = self.force_lair(force) else { return };
+        let _ = hc;
         // In the end Gorf comes for the Hall itself, so a Hold that can't win falls.
         let Some(target) = self.assault_target(quiet || self.assaults.len() >= ASSAULT_HALL_FROM) else { return };
-        let sent = self.assaults.len() as i32;
-        // Each assault is two herons bigger than the last, and Gorf grows bold with a Hold that
-        // sits still: two more (document 07).
-        let late = (sent - ASSAULT_HALL_FROM as i32).max(0);
-        let size = ASSAULT_BASE + nests.len() as i32 / 2 + ASSAULT_GROWTH * sent + late + if quiet { 2 } else { 0 };
-        let at = self.assault_time(t + DAY);
-        self.assaults.push(Assault { from, target, size, declared: t, at, herons: Vec::new(), done: false });
+        let size = self.assault_size(force, quiet);
+        let at = self.assault_time(t + DAY, force);
+        self.assaults.push(Assault { force, from, target, size, declared: t, at, herons: Vec::new(), done: false });
         self.last_declared = t;
         let (fname, tname) = (self.lair_name(from), World::the(bld(self.b(target).kind).name));
         let when = World::time_of_day(at);
-        let bold = if quiet { "GORF GROWS BOLD. " } else { "" };
+        let bold = if quiet && self.scen != Scen::Bog { "GORF GROWS BOLD. " } else { "" };
         let at_target = self.b(target).centre();
-        self.news(format!("{bold}{fname} WILL SEND {size} HERONS AT {tname} {when}."), at_target);
+        let verb = if force == Force::Wisps { "TO HAUNT" } else { "AT" };
+        let line = format!("{bold}{fname} WILL SEND {} {verb} {tname} {when}.", force.count(size));
+        // In the bog the declaration says first what Gorf's eye saw (document 09).
+        if self.scen == Scen::Bog {
+            let rounds = self.gorf_eye(force);
+            self.eye_saw = Some((force, rounds));
+            let saw = match rounds {
+                Some(r) => format!("GORF'S EYE: YOU ARE SLOWEST AGAINST {}, {r} ROUNDS.", World::force_word(force)),
+                None => format!("GORF'S EYE: NOTHING OF YOURS CAN HURT HIS {}.", World::force_word(force)),
+            };
+            self.news(saw, at_target);
+        }
+        // What beats them, the first time each force is declared: in the same line if it fits
+        // the top line's two lines, else next.
+        let first = !self.assaults[..self.assaults.len() - 1].iter().any(|a| a.force == force);
+        let hint = format!("{}: {}.", kind(force.kind()).name.to_string() + "S", World::beat_with(force.kind()));
+        if !first {
+            self.news(line, at_target);
+        } else if line.len() + 1 + hint.len() <= 124 {
+            self.news(format!("{line} {hint}"), at_target);
+        } else {
+            self.news(line, at_target);
+            self.news(hint, at_target);
+        }
     }
 
     /// "IN THE MORNING", "AT NOON" and so on, for when something will happen tomorrow.
@@ -747,6 +987,11 @@ impl World {
         format!("TOMORROW {part}")
     }
 
+    /// The level of Gorf's next force: each is a level stronger than the last, up to 6.
+    pub(crate) fn garrison_level(&self) -> i32 {
+        (ASSAULT_LEVEL + self.assaults.len() as i32).min(6)
+    }
+
     fn launch_assault(&mut self, k: usize) {
         let a = self.assaults[k].clone();
         let t = self.t;
@@ -761,20 +1006,49 @@ impl World {
             }
             return;
         }
-        // Herons stay on their nests in rain (Starfall): the assault waits until it stops.
-        if self.scen == Scen::Starfall && self.raining_at(self.b(a.from).centre()) {
+        // Herons stay on their nests in rain (Starfall), and wisps in their stones in any rain:
+        // the assault waits until it stops.
+        let rain_holds = a.force == Force::Wisps || self.scen == Scen::Starfall && a.force == Force::Herons;
+        if rain_holds && self.raining_at(self.b(a.from).centre()) {
             self.assaults[k].at = t + MINUTE / 2;
             return;
         }
         let mut herons = Vec::new();
-        // Each assault's herons are a level stronger than the last's (enemies stop at 6).
+        // Each assault's creatures are a level stronger than the last's, up to 6.
         let level = (ASSAULT_LEVEL + k as i32).min(6);
+        // A raid lasts four minutes; a column marches the length of the map first; a procession
+        // stays until dawn.
+        let until = match a.force {
+            Force::Herons => t + ASSAULT_LASTS,
+            Force::Turtles => t + 3 * ASSAULT_LASTS,
+            Force::Wisps => (t / DAY + 1) * DAY,
+        };
+        // In the bog the force sets out from the citadel's own garrison first (document 09), so a
+        // held assault leaves its towers or its gate empty until it hatches more.
+        let mut garrison: Vec<Id> = if self.scen == Scen::Bog {
+            self.cs.iter().filter(|c| c.alive() && c.home == Some(a.from) && c.kind == a.force.kind() && !c.wave).map(|c| c.id).collect()
+        } else {
+            Vec::new()
+        };
         for _ in 0..a.size {
-            let c = self.spawn(Kind::Heron, a.from, Team::Gorf);
+            let c = match garrison.pop() {
+                Some(g) => {
+                    if let Some(i) = self.ci(g) {
+                        if self.cs[i].inside.take().is_some() {
+                            let p = self.free_near(self.b(a.from).door());
+                            self.cs[i].pos = p;
+                            self.cs[i].from = p;
+                        }
+                        self.cs[i].path.clear();
+                    }
+                    g
+                }
+                None => self.spawn(a.force.kind(), a.from, Team::Gorf),
+            };
             if let Some(i) = self.ci(c) {
                 self.cs[i].level = self.cs[i].level.max(level);
                 self.cs[i].wave = true;
-                self.cs[i].wave_until = t + ASSAULT_LASTS;
+                self.cs[i].wave_until = until;
                 self.cs[i].aim = Some(a.target);
                 self.cs[i].task = Task::Idle { until: 0 };
             }
@@ -784,7 +1058,8 @@ impl World {
         self.events.push(Ev::Raid(a.from));
         let tc = self.b(a.target).centre();
         let (fname, tname) = (self.lair_name(a.from), World::the(bld(self.b(a.target).kind).name));
-        self.news(format!("{} HERONS FROM {fname} ARE ATTACKING {tname}!", a.size), tc);
+        let doing = if a.force == Force::Wisps { "ARE COMING TO HAUNT" } else { "ARE ATTACKING" };
+        self.news(format!("{} FROM {fname} {doing} {tname}!", a.force.count(a.size)), tc);
         // Everyone near the target sees them coming.
         let near: Vec<usize> = self.cs.iter().enumerate().filter(|(_, c)| c.alive() && c.team == Team::Hold && dist(c.pos, tc) <= 15).map(|(i, _)| i).collect();
         for i in near {
@@ -798,13 +1073,28 @@ impl World {
         let tb = self.b(a.target).clone();
         let tname = World::the(bld(tb.kind).name);
         let from = self.lair_name(a.from);
-        if held {
-            self.news(format!("{tname} HELD."), tb.centre());
-        } else {
-            self.news(format!("{tname} FELL TO THE HERONS."), tb.centre());
+        let foes = format!("{}S", kind(a.force.kind()).name);
+        match (a.force, held) {
+            (Force::Wisps, true) => self.news(format!("{tname} IS FREE: THE WISPS ARE BROKEN."), tb.centre()),
+            (Force::Wisps, false) => self.news(format!("THE WISPS HAUNTED {tname} TILL DAWN."), tb.centre()),
+            (_, true) => self.news(format!("{tname} HELD."), tb.centre()),
+            (_, false) => self.news(format!("{tname} FELL TO THE {foes}."), tb.centre()),
+        }
+        // The bog (document 09): the outcome moves the citadel's curse and sizes what comes
+        // next, and a building haunted till dawn is lost to the curse.
+        if self.scen == Scen::Bog {
+            self.held_log.push(held);
+            self.bog_curse = if held { (self.bog_curse - BOG_CURSE_STEP).max(BOG_CURSE_START) } else { self.bog_curse + BOG_CURSE_STEP };
+            if a.force == Force::Wisps && !held {
+                if let Some(bi) = self.bi(a.target).filter(|bi| !self.bs[*bi].dead) {
+                    let by = a.herons.first().copied();
+                    let hp = self.bs[bi].hp;
+                    self.damage_bld(bi, hp.max(1), by);
+                }
+            }
         }
         self.marks.push(((tb.pos.0 + tb.fp.0 / 2, tb.pos.1 + tb.fp.1), held));
-        self.chronicle.push(Rec::Assault { t: self.t, held, target: tb.kind, size: a.size, from });
+        self.chronicle.push(Rec::Assault { t: self.t, held, target: tb.kind, size: a.size, from, force: a.force });
         // Those still flying go home.
         for h in a.herons {
             if let Some(i) = self.ci(h) {
@@ -841,6 +1131,8 @@ impl World {
                 let by = self.cs[keeper].id;
                 self.events.push(Ev::Hit);
                 self.hurt(ti, dmg, by);
+            } else {
+                self.events.push(Ev::Struck(self.cs[ti].pos, 2));
             }
         }
     }
@@ -899,6 +1191,132 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each of the marsh's foes strikes one of RockCollector's three ways, so each tests a
+    /// different defence (document 08): beaks and jaws Defence, the crows' stones Dodge, the
+    /// snakes' bite and the wisps' chill Resistance.
+    #[test]
+    fn each_foe_strikes_against_its_own_defence() {
+        let mut w = World::new(1);
+        let nest = w.find_bld(BKind::Nest).unwrap();
+        let mut got = Vec::new();
+        for k in [Kind::Heron, Kind::Turtle, Kind::Crow, Kind::Snake, Kind::Wisp] {
+            let c = w.spawn(k, nest, Team::Gorf);
+            let i = w.ci(c).unwrap();
+            got.push((k, w.strikes(i).first().map(|s| s.1)));
+        }
+        assert_eq!(
+            got,
+            vec![
+                (Kind::Heron, Some(Skill::Defense)),
+                (Kind::Turtle, Some(Skill::Defense)),
+                (Kind::Crow, Some(Skill::Dodge)),
+                (Kind::Snake, Some(Skill::Resistance)),
+                (Kind::Wisp, Some(Skill::Resistance)),
+            ]
+        );
+    }
+
+    /// Weapons pass through a wisp: a toad with only its slingshot can't hurt one, says so on a
+    /// reward, and won't pick a fight with it; an axolotl's light can.
+    #[test]
+    fn only_light_hurts_a_wisp_and_heroes_know_it() {
+        let mut w = World::new(1);
+        let hall = w.hall().unwrap();
+        let nest = w.find_bld(BKind::Nest).unwrap();
+        let wisp = w.spawn(Kind::Wisp, nest, Team::Gorf);
+        let wi = w.ci(wisp).unwrap();
+        let toad = w.cs.iter().position(|c| c.kind == Kind::Toad).unwrap();
+        assert!(!w.can_hurt(toad, &w.cs[wi].clone()), "a sling passes through a spirit");
+        let ax = w.spawn(Kind::Axolotl, hall, Team::Hold);
+        let ai = w.ci(ax).unwrap();
+        assert!(w.can_hurt(ai, &w.cs[wi].clone()), "light touches it");
+        w.cs[wi].pos = w.cs[toad].pos;
+        assert_ne!(w.nearest_hurtable(toad, 7), Some(wisp), "the toad won't pick that fight");
+        let f = w.post_reward(RKind::Attack, RTarget::Creature(wisp), 200).unwrap();
+        let fl = w.flag(f).unwrap().clone();
+        assert_eq!(w.asking(toad, &fl), crate::world::elder::Answer::CantHurt);
+    }
+
+    /// Gorf answers each provocation with its own force: a hero at the Hollow brings turtles from
+    /// the Hollow, the Hold's growth a procession from a Gorf's Stone (document 08).
+    #[test]
+    fn gorf_sends_the_force_that_was_provoked() {
+        let mut w = World::new(1);
+        w.stirs.push(Force::Turtles);
+        w.last_declared = 0;
+        while w.t < DAY + MINUTE && w.assaults.is_empty() {
+            w.tick();
+            w.events.clear();
+        }
+        let a = w.assaults[0].clone();
+        assert_eq!(a.force, Force::Turtles);
+        assert_eq!(w.b(a.from).kind, BKind::GorfHollow);
+        // With a stone standing, growth calls a procession, at night.
+        let mut w = World::new(1);
+        let hc = w.b(w.hall().unwrap()).centre();
+        w.place_bld(BKind::GorfStone, (hc.0 + 25, hc.1), true);
+        w.grown_to = 0;
+        w.stirs.push(if w.force_lair(Force::Wisps).is_some() { Force::Wisps } else { Force::Herons });
+        w.last_declared = 0;
+        while w.t < DAY + MINUTE && w.assaults.is_empty() {
+            w.tick();
+            w.events.clear();
+        }
+        let a = w.assaults[0].clone();
+        assert_eq!(a.force, Force::Wisps);
+        assert!(is_night(a.at), "wisps come at night");
+    }
+
+    /// A site whose building is destroyed waits at another of that kind.
+    #[test]
+    fn a_site_moves_when_its_building_is_destroyed() {
+        // Henry's Cauldron sat at 1/5 ingots: the Toad Hall it was built from had been destroyed,
+        // so nothing was carried for it and the caecilians stopped picking ironcaps.
+        let mut w = World::new(1);
+        let th = w.find_bld(BKind::ToadHall).unwrap();
+        let site = w.place_bld(BKind::Cauldron, (30, 45), false);
+        w.b_mut(site).src = Some(th);
+        for (it, n) in bld(BKind::Cauldron).cost {
+            w.b_mut(th).reserve(*it, *n);
+        }
+        let bi = w.bi(th).unwrap();
+        let hp = w.bs[bi].hp;
+        w.damage_bld(bi, hp + 10, None);
+        assert!(w.b(th).dead);
+        w.sites_and_hatching();
+        assert_eq!(w.b(site).src, Some(th), "with no Toad Hall standing, it waits");
+        assert!(w.site_shares(false).iter().all(|s| w.bs[s.0].id != site), "and claims nothing from the ruin");
+        // A new Toad Hall: the site waits there, with its price set aside.
+        let th2 = w.place_bld(BKind::ToadHall, (40, 45), true);
+        w.sites_and_hatching();
+        assert_eq!(w.b(site).src, Some(th2));
+        assert_eq!(w.b(th2).reserved(Item::CapIngot), 5);
+        assert!(w.total_want(Item::CapIngot) > 0, "the caecilians have ironcaps to pick again");
+    }
+
+    /// A procession's wisps haunt their target: while they're there it hatches nothing; once
+    /// they're broken it works again.
+    #[test]
+    fn a_haunted_building_stops_working_until_its_wisps_are_broken() {
+        let mut w = World::new(1);
+        let th = w.find_bld(BKind::ToadHall).unwrap();
+        w.b_mut(th).add(Item::Dew, 500);
+        let stone = w.place_bld(BKind::GorfStone, (100, 20), true);
+        w.t = (w.t / DAY) * DAY + DUSK + 100;
+        let c = w.spawn(Kind::Wisp, stone, Team::Gorf);
+        let wi = w.ci(c).unwrap();
+        w.cs[wi].wave = true;
+        w.cs[wi].aim = Some(th);
+        w.cs[wi].pos = w.b(th).door();
+        assert_eq!(w.haunted(th), 1);
+        w.sites_and_hatching();
+        assert!(w.b(th).hatching.is_none(), "a haunted Toad Hall hatches nothing");
+        w.die(wi, None);
+        assert_eq!(w.haunted(th), 0);
+        w.sites_and_hatching();
+        assert!(w.b(th).hatching.is_some(), "free again, it hatches");
+    }
 
     /// A full Toad Hall whose bold toad PIP has died at level 12, its husk laid at the Star Pond.
     fn pip_at_the_pond() -> (World, Id, Id, usize) {
@@ -983,7 +1401,7 @@ mod tests {
     #[test]
     fn gorf_declares_an_assault_a_day_ahead_and_it_ends() {
         let mut w = World::new(1);
-        w.provoked = 1;
+        w.stirs.push(Force::Herons);
         w.last_declared = 0;
         while w.t < DAY + MINUTE && w.assaults.is_empty() {
             w.tick();

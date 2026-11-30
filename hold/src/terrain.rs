@@ -1,5 +1,5 @@
 //! The marshes, 140 x 70 squares of 16 px (document 07's roomier map): the first scenario's
-//! (document 05) and Starfall's (document 06). West is home. What each square is, what's damp and
+//! (document 05), Starfall's (document 06) and Gorf's bog (document 09). West is home. What each square is, what's damp and
 //! what's dry, what can be walked or flown, grid pathfinding, the wild patches, and what the Hold
 //! has seen.
 
@@ -102,6 +102,41 @@ pub mod starfall {
     ];
 }
 
+/// Fixed places in the third scenario, Gorf's bog (document 09).
+pub mod bog {
+    use crate::data::SpotKind;
+    pub const HALL: (i32, i32) = (12, 33);
+    /// The Hold's island: its middle, and its half-width and half-height.
+    pub const CLEARING: ((i32, i32), (i32, i32)) = ((15, 34), (15, 12));
+    /// A site on the island's deep pond, north-east of the Hall, for the Star Pond.
+    pub const STAR_POND: (i32, i32) = (23, 26);
+    pub const CHORUS_LOG: (i32, i32) = (19, 35);
+    pub const BURROW: (i32, i32) = (18, 30);
+    pub const TWIG_LOFT: (i32, i32) = (7, 30);
+    pub const TOAD_HALL: (i32, i32) = (6, 36);
+    /// The rock outcrops on the island, where its caves go: each one's west and east columns and
+    /// the row of its straight foot.
+    pub const OUTCROPS: [(i32, i32, i32); 2] = [(2, 19, 25), (7, 23, 43)];
+    /// Gorf's Sunken Citadel (5 x 4), on its island in the deep water in the middle of the bog.
+    pub const CITADEL: (i32, i32) = (62, 33);
+    pub const CITADEL_FP: (i32, i32) = (5, 4);
+    /// The three causeways to the citadel's island, from the west, the north and the south: where
+    /// each starts on the open bog.
+    pub const CAUSEWAYS: [(i32, i32); 3] = [(47, 34), (64, 20), (63, 50)];
+    pub const NESTS: [(i32, i32); 2] = [(47, 9), (45, 58)];
+    pub const STONES: [(i32, i32); 2] = [(37, 19), (39, 49)];
+    pub const ROOST: (i32, i32) = (120, 49);
+    /// Where the wild patches go, each on a reed island as near its mark as the bog allows.
+    pub const WILD: [(SpotKind, (i32, i32)); 6] = [
+        (SpotKind::Fern, (35, 41)),
+        (SpotKind::Fern, (35, 28)),
+        (SpotKind::Red, (43, 41)),
+        (SpotKind::White, (27, 55)),
+        (SpotKind::Hybrid, (47, 25)),
+        (SpotKind::Puff, (26, 12)),
+    ];
+}
+
 /// How many spots a wild patch of a kind has (document 07).
 pub fn wild_size(k: SpotKind) -> usize {
     match k {
@@ -126,6 +161,17 @@ pub struct Map {
     pub visible: Vec<bool>,
     /// The wild patches (document 07): the kind, and the squares of its spots.
     pub wild: Vec<(SpotKind, Vec<(i32, i32)>)>,
+    /// Deep water stops walkers (the bog, document 09): only swimmers and flyers cross it.
+    pub deep_walls: bool,
+}
+
+/// How a creature crosses the map.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mover {
+    Walks,
+    /// Crosses deep water, and is quicker in it (axolotls, the Olm, turtles).
+    Swims,
+    Flies,
 }
 
 /// A fixed place: the top-left square of its footprint, and the footprint's size.
@@ -203,6 +249,7 @@ impl Map {
             explored: vec![false; n],
             visible: vec![false; n],
             wild: Vec::new(),
+            deep_walls: false,
         }
     }
 
@@ -217,6 +264,14 @@ impl Map {
     pub fn starfall() -> Map {
         let mut m = Map::blank();
         m.generate_starfall();
+        m
+    }
+
+    /// The third scenario's: Gorf's bog and his Sunken Citadel (document 09).
+    pub fn bog() -> Map {
+        let mut m = Map::blank();
+        m.generate_bog();
+        m.deep_walls = true;
         m
     }
 
@@ -610,6 +665,248 @@ impl Map {
         self.place_wild(hall, &fixed, &lairs, &WILD);
     }
 
+    /// A rock outcrop from column `x0` to `x1`: rock from a ragged top, at most `high` squares up,
+    /// down to a straight foot on row `foot`, lower toward its ends, with two rows of ground under
+    /// the foot so caves fit along it.
+    fn outcrop(&mut self, x0: i32, x1: i32, foot: i32, high: i32, salt: i32) {
+        for x in x0..=x1 {
+            let end = (x - x0).min(x1 - x);
+            let tall = (2 + noise(x, foot, 3, salt) * (high - 1) / 1000).min(1 + end);
+            for y in foot - tall + 1..=foot {
+                self.set(x, y, Tile::Rock);
+            }
+            // A loose boulder on top now and then.
+            if end >= 2 && h(x, foot, salt) < 250 {
+                self.set(x, foot - tall, Tile::Rock);
+            }
+            for y in foot + 1..=foot + 2 {
+                if !matches!(self.at(x, y), Tile::Moss | Tile::Fern) {
+                    self.set(x, y, Tile::Moss);
+                }
+            }
+        }
+    }
+
+    /// A channel of deep water two squares wide along a polyline, with shallow banks: only
+    /// swimmers and flyers cross it.
+    fn deep_channel(&mut self, pts: &[(i32, i32)]) {
+        for deep in [false, true] {
+            for w in pts.windows(2) {
+                let ((x0, y0), (x1, y1)) = (w[0], w[1]);
+                let steps = (x1 - x0).abs().max((y1 - y0).abs()).max(1);
+                for s in 0..=steps {
+                    let x = x0 + (x1 - x0) * s / steps;
+                    let y = y0 + (y1 - y0) * s / steps;
+                    for dy in -1..=2 {
+                        for dx in -1..=2 {
+                            let core = (0..=1).contains(&dx) && (0..=1).contains(&dy);
+                            if deep && core {
+                                self.set(x + dx, y + dy, Tile::Deep);
+                            } else if !deep && !matches!(self.at(x + dx, y + dy), Tile::Rock | Tile::Deep) {
+                                self.set(x + dx, y + dy, Tile::Water);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A causeway two squares wide along a straight run: old paving, worn to sand in places, laid
+    /// over shallows and deep water alike. The second square is below a run east or west, and
+    /// beside one north or south.
+    fn causeway(&mut self, from: (i32, i32), to: (i32, i32), salt: i32) {
+        let steps = (to.0 - from.0).abs().max((to.1 - from.1).abs()).max(1);
+        let side = if (to.0 - from.0).abs() >= (to.1 - from.1).abs() { (0, 1) } else { (1, 0) };
+        for s in 0..=steps {
+            let x = from.0 + (to.0 - from.0) * s / steps;
+            let y = from.1 + (to.1 - from.1) * s / steps;
+            for (dx, dy) in [(0, 0), side] {
+                if self.at(x + dx, y + dy) != Tile::Rock {
+                    self.set(x + dx, y + dy, if h(x + dx, y + dy, salt) < 220 { Tile::Sand } else { Tile::Path });
+                }
+            }
+        }
+    }
+
+    /// A reed island: a mud bank, a bed of reeds, and a core of `core` ground.
+    fn reed_island(&mut self, c: (i32, i32), r: (i32, i32), core: Tile, salt: i32) {
+        self.blob(c.0, c.1, r.0 + 2, r.1 + 2, Tile::Mud, 300, salt);
+        self.blob(c.0, c.1, r.0 + 1, r.1 + 1, Tile::Reeds, 250, salt + 1);
+        self.blob(c.0, c.1, r.0, r.1, core, 150, salt + 2);
+    }
+
+    /// A mere: deep water ringed with shallows and a broken fringe of reeds.
+    fn mere(&mut self, c: (i32, i32), r: (i32, i32), salt: i32) {
+        self.blob(c.0, c.1, r.0 + 3, r.1 + 2, Tile::Reeds, 400, salt);
+        self.blob(c.0, c.1, r.0 + 2, r.1 + 1, Tile::Water, 150, salt + 1);
+        self.blob(c.0, c.1, r.0, r.1, Tile::Deep, 100, salt + 2);
+    }
+
+    /// Document 09's map: Gorf's own bog. The Hold's low island is at the west edge; the Sunken
+    /// Citadel stands in deep water in the middle, reached by three causeways; reed islands joined
+    /// by shallows lie everywhere between.
+    fn generate_bog(&mut self) {
+        use bog::*;
+        let hall = (HALL.0 + 2, HALL.1 + 1);
+        // The bog: shallow channels and reed beds, mud, and moss islands, damp everywhere. Toward
+        // Gorf's side it's muddier.
+        for y in 0..MH {
+            for x in 0..MW {
+                let n = (noise(x, y, 9, 41) * 2 + noise(x, y, 4, 42)) / 3;
+                let t = if n < 415 {
+                    Tile::Water
+                } else if n < 495 {
+                    Tile::Reeds
+                } else if n < 540 || x > 96 && n < 580 {
+                    Tile::Mud
+                } else if noise(x, y, 3, 43) > 600 {
+                    Tile::Fern
+                } else {
+                    Tile::Moss
+                };
+                self.set(x, y, t);
+            }
+        }
+        // Winding channels of open water through it all.
+        for y in 0..MH {
+            for x in 0..MW {
+                if (noise(x, y, 12, 44) - 500).abs() < 28 {
+                    self.set(x, y, Tile::Water);
+                }
+            }
+        }
+        // Meres: deep water in a few places, away from the lairs and the wild patches.
+        for (i, (c, r)) in [((35, 5), (4, 2)), ((30, 64), (5, 2)), ((87, 12), (4, 3)), ((91, 58), (4, 3)), ((104, 36), (5, 4)), ((128, 22), (4, 3)), ((132, 61), (3, 2))].into_iter().enumerate() {
+            self.mere(c, r, 45 + i as i32 * 3);
+        }
+        // The Sunken Citadel's moat: reeds, shallows, then deep water all round its island.
+        let cit = (CITADEL.0 + 2, CITADEL.1 + 2);
+        self.blob(cit.0, cit.1, 17, 14, Tile::Reeds, 200, 70);
+        self.blob(cit.0, cit.1, 15, 12, Tile::Water, 120, 71);
+        self.blob(cit.0, cit.1, 13, 10, Tile::Deep, 60, 72);
+        // Deep channels out from the moat to the meres on the far side: only swimmers cross them.
+        self.deep_channel(&[(76, 35), (86, 33), (100, 36)]);
+        self.deep_channel(&[(74, 28), (81, 20), (85, 14)]);
+        self.deep_channel(&[(74, 42), (82, 50), (89, 56)]);
+        // The citadel's island: solid mud two squares round its footprint, old stonework at its
+        // corners, and fallen stones in the deep water.
+        for y in CITADEL.1 - 2..CITADEL.1 + CITADEL_FP.1 + 2 {
+            for x in CITADEL.0 - 2..CITADEL.0 + CITADEL_FP.0 + 2 {
+                let (dx, dy) = ((CITADEL.0 - x).max(x - (CITADEL.0 + CITADEL_FP.0 - 1)), (CITADEL.1 - y).max(y - (CITADEL.1 + CITADEL_FP.1 - 1)));
+                self.set(x, y, if dx == 2 && dy == 2 { Tile::Rock } else { Tile::Mud });
+            }
+        }
+        for p in [(57, 28), (71, 29), (56, 41), (72, 42), (60, 26), (69, 44)] {
+            self.set(p.0, p.1, Tile::Rock);
+        }
+        // The three causeways, from mud landings on the open bog west, north and south onto the
+        // island.
+        for (i, p) in CAUSEWAYS.into_iter().enumerate() {
+            self.blob(p.0, p.1, 3, 2, Tile::Mud, 250, 76 + i as i32);
+        }
+        self.causeway(CAUSEWAYS[0], (CITADEL.0 - 2, CAUSEWAYS[0].1), 73);
+        self.causeway(CAUSEWAYS[1], (CAUSEWAYS[1].0, CITADEL.1 - 2), 74);
+        self.causeway(CAUSEWAYS[2], (CAUSEWAYS[2].0, CITADEL.1 + CITADEL_FP.1 + 1), 75);
+        // Reed islands for the lairs: the nests in ponds, so herons stand in water, Gorf's Stones
+        // on moss, and the crows' roost in the drowned wood on the far side.
+        for (i, p) in NESTS.into_iter().enumerate() {
+            self.reed_island((p.0 + 1, p.1 + 1), (5, 3), Tile::Reeds, 80 + i as i32 * 4);
+            self.blob(p.0 + 1, p.1 + 1, 3, 2, Tile::Water, 200, p.0 + p.1);
+        }
+        for (i, p) in STONES.into_iter().enumerate() {
+            self.reed_island((p.0, p.1 + 1), (3, 2), Tile::Moss, 90 + i as i32 * 4);
+        }
+        self.reed_island((ROOST.0 + 1, ROOST.1 + 1), (5, 4), Tile::Mud, 98);
+        // Reed islands for the wild patches, further out.
+        for (i, &(k, p)) in WILD.iter().enumerate() {
+            self.reed_island(p, (3, 3), if k == SpotKind::Fern { Tile::Fern } else { Tile::Moss }, 100 + i as i32 * 4);
+        }
+        // The old stones: an islet of alders south-west of the Hold, with the ley stones.
+        self.reed_island((7, 58), (5, 3), Tile::Moss, 130);
+        // The Hold's island: a mud bank and reeds round it, and moss and fern ground.
+        self.blob(CLEARING.0 .0, CLEARING.0 .1, CLEARING.1 .0 + 3, CLEARING.1 .1 + 3, Tile::Reeds, 250, 140);
+        self.blob(CLEARING.0 .0, CLEARING.0 .1, CLEARING.1 .0 + 1, CLEARING.1 .1 + 1, Tile::Mud, 200, 141);
+        self.clearing(CLEARING.0, CLEARING.1, 142);
+        // Its rock outcrops, where the caves go.
+        for (i, (x0, x1, foot)) in OUTCROPS.into_iter().enumerate() {
+            self.outcrop(x0, x1, foot, 4, 143 + i as i32);
+        }
+        // The Hall's pool.
+        self.blob(HALL.0 + 2, HALL.1 + 4, 3, 1, Tile::Water, 120, 145);
+        // The deep pond, north-east of the Hall, where the Star Pond goes.
+        self.blob(STAR_POND.0 + 1, STAR_POND.1 + 1, 4, 3, Tile::Water, 100, 146);
+        self.blob(STAR_POND.0 + 1, STAR_POND.1 + 1, 2, 1, Tile::Deep, 0, 147);
+        // Paths: dry ground from the Hall east to the shore and north-east to the pond.
+        self.path(&[(16, 34), (24, 34), (31, 34)]);
+        self.path(&[(14, 32), (17, 29), (21, 28)]);
+        // Scattered things: lilies and reed clumps, dead wood in the mud, a few trees and stones on
+        // the moss. Trees, stones and dead wood are kept off the Hold's island, and nothing goes on
+        // the causeways or the citadel's island.
+        let open = |x: i32, y: i32| oval(x, y, CLEARING.0, CLEARING.1, 120, 142);
+        for y in 0..MH {
+            for x in 0..MW {
+                let i = idx(x, y);
+                if self.deco[i].is_some() || matches!(self.t[i], Tile::Rock | Tile::Path | Tile::Sand) || dist((x, y), cit) <= 5 {
+                    continue;
+                }
+                let r = h(x, y, 148);
+                let d = match self.t[i] {
+                    Tile::Water if r < 80 => Some(Deco::Lily),
+                    Tile::Reeds if r < 280 => Some(Deco::ReedClump),
+                    Tile::Moss | Tile::Fern if !open(x, y) && r < 22 => Some(Deco::Tree),
+                    Tile::Moss | Tile::Fern if !open(x, y) && r < 32 => Some(Deco::Stone),
+                    Tile::Moss | Tile::Fern if r < 50 => Some(Deco::Mushroom),
+                    Tile::Moss | Tile::Mud if !open(x, y) && r < 64 => Some(Deco::Log),
+                    Tile::Moss | Tile::Mud if !open(x, y) && r < 80 => Some(Deco::Stump),
+                    _ => None,
+                };
+                self.deco[i] = d;
+            }
+        }
+        // The old stones' alders, and the ley stones among them.
+        for y in 54..63 {
+            for x in 1..14 {
+                if matches!(self.at(x, y), Tile::Moss | Tile::Fern) && h(x, y, 149) < 300 {
+                    self.deco[idx(x, y)] = Some(Deco::Tree);
+                }
+            }
+        }
+        for p in [(4, 57), (8, 56), (9, 60)] {
+            self.set(p.0, p.1, Tile::Moss);
+            self.deco[idx(p.0, p.1)] = Some(Deco::LeyStone);
+        }
+        // Keep the fixed places clear, and the start buildings on dry land.
+        let mut lairs = vec![(ROOST, (2, 2)), (CITADEL, CITADEL_FP)];
+        for p in NESTS {
+            lairs.push((p, (2, 2)));
+        }
+        for p in STONES {
+            lairs.push((p, (1, 2)));
+        }
+        let mut fixed = vec![(HALL, (4, 3)), (STAR_POND, (3, 3))];
+        for (p, fp) in [(CHORUS_LOG, (3, 2)), (BURROW, (2, 2)), (TWIG_LOFT, (2, 2)), (TOAD_HALL, (3, 2))] {
+            fixed.push((p, fp));
+            for y in p.1..p.1 + fp.1 {
+                for x in p.0..p.0 + fp.0 {
+                    self.set(x, y, Tile::Moss);
+                }
+            }
+        }
+        fixed.extend(lairs.iter().copied());
+        self.clear_round(&fixed);
+        self.clear_round(&[((CITADEL.0 - 2, CITADEL.1 - 2), (CITADEL_FP.0 + 4, CITADEL_FP.1 + 4))]);
+        self.place_wild(hall, &fixed, &lairs, &WILD);
+        // The Hold's island starts explored.
+        for y in 0..MH {
+            for x in 0..MW {
+                if oval(x, y, CLEARING.0, (CLEARING.1 .0 + 5, CLEARING.1 .1 + 5), 0, 0) {
+                    self.explored[idx(x, y)] = true;
+                }
+            }
+        }
+    }
+
     /// Whether a square can hold a wild patch's spot: open meadow (walkable, damp, not water), not
     /// on or beside a fixed place, 15 to 45 squares from the Hall and more than 6 from any lair.
     fn wild_ok(&self, p: (i32, i32), hall: (i32, i32), fixed: &[Footprint], lairs: &[Footprint]) -> bool {
@@ -723,6 +1020,26 @@ impl Map {
         }
     }
 
+    /// Ticks to step onto a square, by how the creature moves. In the bog a swimmer takes half the
+    /// time in deep water and less in the shallows (document 09's habits); elsewhere it walks.
+    pub fn step_cost_as(&self, x: i32, y: i32, m: Mover) -> i32 {
+        match (m, self.at(x, y)) {
+            (Mover::Flies, _) => 10,
+            (Mover::Swims, Tile::Deep) if self.deep_walls => 5,
+            (Mover::Swims, Tile::Water) if self.deep_walls => 7,
+            _ => self.step_cost(x, y),
+        }
+    }
+
+    /// Whether a creature that moves this way can't step onto a square.
+    pub fn blocks(&self, x: i32, y: i32, m: Mover) -> bool {
+        match m {
+            Mover::Flies => !on_map(x, y),
+            Mover::Swims => self.blocks_walk(x, y),
+            Mover::Walks => self.blocks_walk(x, y) || self.deep_walls && self.at(x, y) == Tile::Deep,
+        }
+    }
+
     /// Squares on a straight line between two squares that are dry ground (for asking prices).
     pub fn dry_between(&self, a: (i32, i32), b: (i32, i32)) -> i32 {
         let steps = dist(a, b).max(1);
@@ -740,6 +1057,12 @@ impl Map {
     /// A* over the grid, 8 directions. Returns the squares to step through (not including the
     /// start), ending next to `to` when `adjacent` (for buildings and creatures), or None.
     pub fn find_path(&self, from: (i32, i32), to: (i32, i32), adjacent: i32, flies: bool, limit: usize) -> Option<Vec<(i32, i32)>> {
+        self.find_path_as(from, to, adjacent, if flies { Mover::Flies } else { Mover::Walks }, limit)
+    }
+
+    /// `find_path`, for a creature that moves this way.
+    pub fn find_path_as(&self, from: (i32, i32), to: (i32, i32), adjacent: i32, m: Mover, limit: usize) -> Option<Vec<(i32, i32)>> {
+        let flies = m == Mover::Flies;
         if dist(from, to) <= adjacent {
             return Some(Vec::new());
         }
@@ -772,14 +1095,14 @@ impl Map {
                     continue;
                 }
                 let goal = dist((nx, ny), to) <= adjacent;
-                if !flies && self.blocks_walk(nx, ny) && !goal {
+                if !flies && self.blocks(nx, ny, m) && !goal {
                     continue;
                 }
-                if !flies && dx != 0 && dy != 0 && (self.blocks_walk(cx + dx, cy) || self.blocks_walk(cx, cy + dy)) {
+                if !flies && dx != 0 && dy != 0 && (self.blocks(cx + dx, cy, m) || self.blocks(cx, cy + dy, m)) {
                     continue;
                 }
                 let ni = idx(nx, ny);
-                let step = if flies { 10 } else { self.step_cost(nx, ny) };
+                let step = self.step_cost_as(nx, ny, m);
                 let ng = g[cur] + step;
                 if ng < g[ni] {
                     g[ni] = ng;
@@ -925,6 +1248,227 @@ mod tests {
         assert!(deep > 150, "the Mere's deep water: {deep}");
         assert_eq!(m.at(LESSON_STARS[1].0, LESSON_STARS[1].1), Tile::Deep, "the lesson's second star sinks");
         assert_ne!(m.at(LESSON_STARS[0].0, LESSON_STARS[0].1), Tile::Deep);
+    }
+
+    /// The squares a walker reaches from `from` without swimming: deep water counts as a wall, and
+    /// steps go only straight, so a diagonal gap between two deep squares doesn't let one through.
+    fn wading(m: &Map, from: (i32, i32)) -> Vec<bool> {
+        let mut seen = vec![false; (MW * MH) as usize];
+        let mut todo = vec![from];
+        seen[idx(from.0, from.1)] = true;
+        while let Some((x, y)) = todo.pop() {
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let (nx, ny) = (x + dx, y + dy);
+                if on_map(nx, ny) && !seen[idx(nx, ny)] && !m.blocks_walk(nx, ny) && m.at(nx, ny) != Tile::Deep {
+                    seen[idx(nx, ny)] = true;
+                    todo.push((nx, ny));
+                }
+            }
+        }
+        seen
+    }
+
+    /// The squares at exactly `r` from a footprint, clockwise from its north-west corner.
+    fn ring(p: (i32, i32), fp: (i32, i32), r: i32) -> Vec<(i32, i32)> {
+        let (x0, y0, x1, y1) = (p.0 - r, p.1 - r, p.0 + fp.0 - 1 + r, p.1 + fp.1 - 1 + r);
+        let mut out: Vec<(i32, i32)> = (x0..=x1).map(|x| (x, y0)).collect();
+        out.extend((y0 + 1..=y1).map(|y| (x1, y)));
+        out.extend((x0..x1).rev().map(|x| (x, y1)));
+        out.extend((y0 + 1..y1).rev().map(|y| (x0, y)));
+        out
+    }
+
+    /// The bog's start, standing on a map with nothing built: the Hold's buildings marked as
+    /// occupying their squares.
+    fn bog_with_the_start() -> Map {
+        use super::bog::*;
+        let mut m = Map::bog();
+        for (p, fp) in [(HALL, (4, 3)), (STAR_POND, (3, 3)), (CHORUS_LOG, (3, 2)), (BURROW, (2, 2)), (TWIG_LOFT, (2, 2)), (TOAD_HALL, (3, 2))] {
+            for y in p.1..p.1 + fp.1 {
+                for x in p.0..p.0 + fp.0 {
+                    m.occ[idx(x, y)] = 1;
+                }
+            }
+        }
+        m
+    }
+
+    /// The nearest free site to `near` for a footprint, with a free square round it, as the
+    /// scripted Elder chooses; marked as occupied once found.
+    fn take_site(m: &mut Map, near: (i32, i32), fp: (i32, i32), place: Place) -> Option<(i32, i32)> {
+        let mut best: Option<(i32, (i32, i32))> = None;
+        for y in 0..MH {
+            for x in 0..MW {
+                let d = dist((x, y), near);
+                if d > 20 || best.is_some_and(|b| d >= b.0) || !m.can_place(x, y, fp.0, fp.1, place) {
+                    continue;
+                }
+                let roomy = (y - 1..=y + fp.1).all(|yy| (x - 1..=x + fp.0).all(|xx| !on_map(xx, yy) || m.occ[idx(xx, yy)] == 0));
+                if roomy {
+                    best = Some((d, (x, y)));
+                }
+            }
+        }
+        let (_, p) = best?;
+        for y in p.1..p.1 + fp.1 {
+            for x in p.0..p.0 + fp.0 {
+                m.occ[idx(x, y)] = 1;
+            }
+        }
+        Some(p)
+    }
+
+    /// Document 09: from beside the Hall, walkers reach every nest, stone and the roost, and the
+    /// citadel's island by its causeways, without swimming a deep channel.
+    #[test]
+    fn the_bog_reaches_every_lair_and_the_citadel() {
+        use super::bog::*;
+        let m = Map::bog();
+        let from = (HALL.0 + 4, HALL.1 + 1);
+        let mut lairs: Vec<((i32, i32), (i32, i32))> = vec![(ROOST, (2, 2))];
+        lairs.extend(NESTS.iter().map(|p| (*p, (2, 2))));
+        lairs.extend(STONES.iter().map(|p| (*p, (1, 2))));
+        for &(p, _) in &lairs {
+            let path = m.find_path(from, p, 2, false, 60000).expect("a path");
+            let end = *path.last().unwrap();
+            assert!(dist(end, p) <= 2, "reached {p:?}, got to {end:?}");
+        }
+        let edge = (CITADEL.0 - 1, CITADEL.1 + 1);
+        let path = m.find_path(from, edge, 0, false, 60000).expect("a path to the citadel");
+        assert_eq!(path.last(), Some(&edge), "the citadel's edge");
+        // Without swimming: up to every lair, and all the way round the citadel.
+        let dry = wading(&m, from);
+        for (p, fp) in lairs {
+            assert!(ring(p, fp, 1).iter().any(|q| on_map(q.0, q.1) && dry[idx(q.0, q.1)]), "{p:?} only by swimming");
+        }
+        for q in ring(CITADEL, CITADEL_FP, 1) {
+            assert!(dry[idx(q.0, q.1)], "the citadel's edge at {q:?} only by swimming");
+        }
+        // Take the causeways away and only swimmers reach it.
+        let mut cut = Map::bog();
+        for y in 0..MH {
+            for x in 0..MW {
+                if matches!(cut.at(x, y), Tile::Path | Tile::Sand) && dist((x, y), (CITADEL.0 + 2, CITADEL.1 + 2)) <= 20 {
+                    cut.t[idx(x, y)] = Tile::Deep;
+                }
+            }
+        }
+        let dry = wading(&cut, from);
+        assert!(ring(CITADEL, CITADEL_FP, 1).iter().all(|q| !dry[idx(q.0, q.1)]), "the citadel can be waded to without its causeways");
+    }
+
+    /// The Sunken Citadel's site: solid ground, walkable all round, ringed by deep water broken
+    /// only where the three causeways come in, from the west, the north and the south.
+    #[test]
+    fn the_citadel_stands_in_deep_water() {
+        use super::bog::*;
+        let m = Map::bog();
+        assert!(m.can_place(CITADEL.0, CITADEL.1, CITADEL_FP.0, CITADEL_FP.1, Place::Anywhere), "the citadel's site");
+        for y in CITADEL.1..CITADEL.1 + CITADEL_FP.1 {
+            for x in CITADEL.0..CITADEL.0 + CITADEL_FP.0 {
+                assert!(matches!(m.at(x, y), Tile::Mud | Tile::Moss), "the citadel's site at {:?} is {:?}", (x, y), m.at(x, y));
+            }
+        }
+        for q in ring(CITADEL, CITADEL_FP, 1) {
+            assert!(!m.blocks_walk(q.0, q.1) && !matches!(m.at(q.0, q.1), Tile::Water | Tile::Deep), "the citadel's edge at {q:?}");
+        }
+        let gaps: Vec<(i32, i32)> = ring(CITADEL, CITADEL_FP, 3).into_iter().filter(|q| m.at(q.0, q.1) != Tile::Deep).collect();
+        for q in &gaps {
+            assert!(matches!(m.at(q.0, q.1), Tile::Path | Tile::Sand), "the moat at {q:?} is {:?}", m.at(q.0, q.1));
+        }
+        let (west, east) = (CITADEL.0 - 3, CITADEL.0 + CITADEL_FP.0 + 2);
+        let (north, south) = (CITADEL.1 - 3, CITADEL.1 + CITADEL_FP.1 + 2);
+        assert_eq!(gaps.iter().filter(|q| q.0 == west).count(), 2, "the west causeway: {gaps:?}");
+        assert_eq!(gaps.iter().filter(|q| q.1 == north).count(), 2, "the north causeway: {gaps:?}");
+        assert_eq!(gaps.iter().filter(|q| q.1 == south).count(), 2, "the south causeway: {gaps:?}");
+        assert_eq!(gaps.iter().filter(|q| q.0 == east).count(), 0, "no causeway from the east: {gaps:?}");
+        assert_eq!(gaps.len(), 6, "{gaps:?}");
+        let deep = m.t.iter().filter(|t| **t == Tile::Deep).count();
+        assert!(deep > 400, "the moat's and the meres' deep water: {deep}");
+    }
+
+    /// The Hold's island: the start buildings' sites, the Star Pond on deep water, and at least
+    /// six caves under its outcrops, each with a free square round it.
+    #[test]
+    fn the_bog_has_the_star_pond_caves_and_start_sites() {
+        use super::bog::*;
+        let m = Map::bog();
+        let hall = (HALL.0 + 2, HALL.1 + 1);
+        assert!(m.can_place(STAR_POND.0, STAR_POND.1, 3, 3, Place::Pond), "the Star Pond sits on deep water");
+        assert!(dist(STAR_POND, hall) <= 12, "the Star Pond is {} from the Hall", dist(STAR_POND, hall));
+        for (p, fp) in [(HALL, (4, 3)), (CHORUS_LOG, (3, 2)), (BURROW, (2, 2)), (TWIG_LOFT, (2, 2)), (TOAD_HALL, (3, 2))] {
+            assert!(m.can_place(p.0, p.1, fp.0, fp.1, Place::Anywhere), "a start building at {p:?}");
+            assert!(dist(p, hall) <= 10, "{p:?} is {} from the Hall", dist(p, hall));
+        }
+        let mut m = bog_with_the_start();
+        let mut caves = Vec::new();
+        while let Some(p) = take_site(&mut m, hall, (3, 2), Place::Rock) {
+            if dist(p, hall) > 14 {
+                break;
+            }
+            caves.push(p);
+        }
+        assert!(caves.len() >= 6, "cave sites: {caves:?}");
+        assert!(m.explored[idx(hall.0, hall.1)] && m.explored[idx(STAR_POND.0, STAR_POND.1)], "the Hold's island starts explored");
+        assert!(caves.iter().all(|c| m.explored[idx(c.0, c.1)]), "the caves' outcrops start explored");
+    }
+
+    /// Room for the scripted build order (document 07's test, for the bog): at least twenty more
+    /// 2 x 2 sites within 14 squares of the Hall, apart from the start and a free square round each;
+    /// and the scripted Elder's own order, chosen its way, all fits within 14.
+    #[test]
+    fn the_bog_has_room_for_the_build_order() {
+        use super::bog::*;
+        use crate::data::{bld, BKind};
+        let hall = (HALL.0 + 2, HALL.1 + 1);
+        let mut m = bog_with_the_start();
+        let mut sites = 0;
+        while let Some(p) = take_site(&mut m, hall, (2, 2), Place::Anywhere) {
+            if dist(p, hall) > 14 {
+                break;
+            }
+            sites += 1;
+        }
+        assert!(sites >= 20, "2 x 2 sites within 14 of the Hall: {sites}");
+        let mut m = bog_with_the_start();
+        let mut kinds: Vec<BKind> = crate::bot::ORDER.iter().copied().filter(|k| *k != BKind::StarPond).collect();
+        kinds.resize(20, BKind::NewtHouse);
+        for k in kinds {
+            let info = bld(k);
+            let p = take_site(&mut m, hall, info.fp, info.place).unwrap_or_else(|| panic!("no room for {k:?}"));
+            assert!(dist(p, hall) <= 14, "{k:?} had to go {} squares out", dist(p, hall));
+        }
+    }
+
+    /// The bog's six wild patches, on the reed islands: two fern glades, a morel log, an ironcap
+    /// rock, a fairy ring and a puffball hollow, each on open damp ground a walker can reach.
+    #[test]
+    fn the_bog_has_its_wild_patches_and_is_damp() {
+        use super::bog::*;
+        let m = Map::bog();
+        let hall = (HALL.0 + 2, HALL.1 + 1);
+        assert_eq!(m.wild.len(), 6);
+        let dry = wading(&m, (HALL.0 + 4, HALL.1 + 1));
+        let mut lairs: Vec<((i32, i32), (i32, i32))> = vec![(ROOST, (2, 2)), (CITADEL, CITADEL_FP)];
+        lairs.extend(NESTS.iter().map(|p| (*p, (2, 2))));
+        lairs.extend(STONES.iter().map(|p| (*p, (1, 2))));
+        for (k, want) in [(SpotKind::Fern, 2), (SpotKind::Red, 1), (SpotKind::White, 1), (SpotKind::Hybrid, 1), (SpotKind::Puff, 1)] {
+            assert_eq!(m.wild.iter().filter(|p| p.0 == k).count(), want, "{k:?} patches");
+        }
+        for (k, sq) in &m.wild {
+            assert_eq!(sq.len(), wild_size(*k), "a {k:?} patch has {} spots", sq.len());
+            for &(x, y) in sq {
+                assert!(matches!(m.at(x, y), Tile::Moss | Tile::Fern) && m.damp(x, y), "{k:?} at {:?}", (x, y));
+                assert!(dry[idx(x, y)], "{k:?} at {:?} only by swimming", (x, y));
+                assert!((15..=45).contains(&dist((x, y), hall)), "{k:?} at {:?}", (x, y));
+                for &(p, fp) in &lairs {
+                    let near = (x.clamp(p.0, p.0 + fp.0 - 1), y.clamp(p.1, p.1 + fp.1 - 1));
+                    assert!(dist((x, y), near) > 6, "{k:?} at {:?} is by the lair at {p:?}", (x, y));
+                }
+            }
+        }
+        let damp = (0..MW).flat_map(|x| (0..MH).map(move |y| (x, y))).filter(|&(x, y)| m.damp(x, y)).count();
+        assert!(damp * 100 >= (MW * MH) as usize * 97, "damp squares: {damp}");
     }
 
     #[test]

@@ -72,6 +72,8 @@ const MINI_AT: (i32, i32) = (314, 243);
 /// How long a finished item's icon rises from its workshop, and holds, in frames.
 const MADE_RISE: u32 = 12;
 const MADE_HOLD: u32 = 8;
+/// How long a failed strike's word shows: half a second.
+const STRIKE_MARK: u32 = 8;
 
 #[derive(Clone, Copy, Debug)]
 pub enum In {
@@ -196,6 +198,11 @@ pub enum Lesson {
     SfDive,
     SfDiver,
     SfAlone,
+    // Gorf's bog's (document 09).
+    BgEye,
+    BgWait,
+    BgDusk,
+    BgLight,
     Done,
 }
 
@@ -220,6 +227,8 @@ pub struct Game {
     pub hints_on: bool,
     pub lesson: Lesson,
     lesson_t: u32,
+    /// ENTER on a first lesson's goal line moved it on to its second line.
+    goal_seen: bool,
     line: Option<(String, u32)>,
     buttons: Vec<Button>,
     stock_line: usize,
@@ -245,6 +254,8 @@ pub struct Game {
     lesson_g: [Option<usize>; 2],
     /// Items just made: where the icon rises from (map pixels), what it is, and when.
     mades: Vec<((i32, i32), Item, u32)>,
+    /// Strikes that failed lately: where, how (1 block, 2 dodge, 3 resist) and when.
+    strike_marks: Vec<((i32, i32), u8, u32)>,
     /// Where the top line's news happened, if it's news (document 07: jump to it).
     line_at: Option<(i32, i32)>,
     /// The latest news: where, and the frame it came (the minimap pings them; J steps back
@@ -282,6 +293,7 @@ impl Game {
             hints_on: true,
             lesson: Lesson::Elder,
             lesson_t: 0,
+            goal_seen: false,
             line: None,
             buttons: Vec::new(),
             stock_line: 0,
@@ -301,6 +313,7 @@ impl Game {
             streaks: Vec::new(),
             lesson_g: [None, None],
             mades: Vec::new(),
+            strike_marks: Vec::new(),
             line_at: None,
             news: Vec::new(),
             news_pick: 0,
@@ -318,6 +331,7 @@ impl Game {
         self.streaks.clear();
         self.shots.clear();
         self.mades.clear();
+        self.strike_marks.clear();
         self.news.clear();
         self.news_queue.clear();
         self.line_at = None;
@@ -331,15 +345,16 @@ impl Game {
         self.lesson = if lesson { self.first_lesson() } else { Lesson::Done };
         self.world.lesson = lesson;
         self.lesson_t = 0;
+        self.goal_seen = false;
         self.screen = Screen::Play;
         self.centre_on_hall();
     }
 
     fn first_lesson(&self) -> Lesson {
-        if self.scen == Scen::Starfall {
-            Lesson::SfGoal
-        } else {
-            Lesson::Elder
+        match self.scen {
+            Scen::Starfall => Lesson::SfGoal,
+            Scen::Bog => Lesson::BgEye,
+            Scen::Hollow => Lesson::Elder,
         }
     }
 
@@ -358,6 +373,7 @@ impl Game {
         self.lesson = if lesson { self.first_lesson() } else { Lesson::Done };
         self.world.lesson = lesson;
         self.lesson_t = 0;
+        self.goal_seen = false;
         self.centre_on_hall();
     }
 
@@ -494,6 +510,13 @@ impl Game {
                     self.news_pick = 0;
                 }
                 Ev::Hit => self.sfx |= sfx::HIT,
+                // At most eight at once, as with bubbles; a new one on the same square replaces.
+                Ev::Struck(p, how) => {
+                    self.strike_marks.retain(|m| m.0 != p);
+                    if self.strike_marks.len() < 8 {
+                        self.strike_marks.push((p, how, self.tick));
+                    }
+                }
                 Ev::Bolt => self.sfx |= sfx::BOLT,
                 Ev::Died(_, hold) => self.sfx |= if hold { sfx::FELL } else { sfx::DOWN },
                 Ev::Paid(_) => self.sfx |= sfx::PAID,
@@ -636,7 +659,7 @@ impl Game {
     pub fn lesson_line(&self) -> Option<&'static str> {
         let since = self.tick.saturating_sub(self.lesson_t);
         Some(match self.lesson {
-            Lesson::Elder if since < 70 => "YOUR GOAL: BREAK GORF'S HOLLOW, FAR TO THE EAST.",
+            Lesson::Elder if since < 70 && !self.goal_seen => "YOUR GOAL: BREAK GORF'S HOLLOW, FAR TO THE EAST.",
             Lesson::Elder => "YOU ARE THE ELDER. YOU CANNOT ORDER ANYONE.",
             Lesson::Offer => "A HERON NESTS CLOSE. OFFER DEW FOR IT.",
             Lesson::Weigh => "PIP WILL GO. BUFO WANTS MORE.",
@@ -644,13 +667,19 @@ impl Game {
             Lesson::Cave => "THE CHORUS LOG CAN BUILD AN IRONCAP CAVE, UNDER THE CLIFFS.",
             // The test `the_lesson_quotes_the_caves_price` keeps this in step with data.rs.
             Lesson::Wait => "IT WAITS FOR 60 DEW AND 4 FUNGIWOOD. NEWTS WILL CARRY THEM.",
-            Lesson::SfGoal if since < 70 => "THE STARS ARE FALLING. KEEP TWELVE IN THE STAR POND.",
+            Lesson::SfGoal if since < 70 && !self.goal_seen => "THE STARS ARE FALLING. KEEP TWELVE IN THE STAR POND.",
             Lesson::SfGoal => "YOU ARE THE ELDER. YOU CANNOT ORDER ANYONE.",
             Lesson::SfFetch => "A STAR FELL FAR OUT, BY THE REEDS. OFFER DEW TO FETCH IT.",
             Lesson::SfNight => "AT NIGHT THE HERONS ROOST ON THEIR NESTS. A TOAD WILL GO.",
             Lesson::SfDive => "THAT ONE SANK. ONLY AXOLOTLS DIVE. OFFER DEW FOR IT TOO.",
             Lesson::SfDiver => "ONLY XOLO CAN DIVE. PRESS MORE IF XOLO WANTS MORE.",
             Lesson::SfAlone => "NEAR STARS THEY FETCH ALONE. BY DAY, THE HERONS HUNT.",
+            Lesson::BgEye if since < 70 && !self.goal_seen => "YOUR GOAL: BREAK GORF'S SUNKEN CITADEL.",
+            Lesson::BgEye => "THIS IS GORF'S BOG. THE LINE AT THE TOP IS GORF'S EYE.",
+            // While Gorf declares, his own line shows.
+            Lesson::BgWait => return None,
+            Lesson::BgDusk => "HE SENDS WHAT YOUR HEROES ARE SLOWEST AGAINST. YOU HAVE TILL DUSK.",
+            Lesson::BgLight => "LIGHT HURTS WISPS. NOW WATCH HIS EYE MOVE.",
             Lesson::Done => return None,
         })
     }
@@ -667,6 +696,9 @@ impl Game {
             Lesson::SfNight => Lesson::SfDive,
             Lesson::SfDive => Lesson::SfDiver,
             Lesson::SfDiver => Lesson::SfAlone,
+            Lesson::BgEye => Lesson::BgWait,
+            Lesson::BgWait => Lesson::BgDusk,
+            Lesson::BgDusk => Lesson::BgLight,
             _ => Lesson::Done,
         }
     }
@@ -718,6 +750,20 @@ impl Game {
             }
             Lesson::SfDiver => (taken(self, 1) && since > 60) || since > 600,
             Lesson::SfAlone => since > 150,
+            Lesson::BgEye => since > 140,
+            Lesson::BgWait => !self.world.assaults.is_empty() && since > 30 || since > 1800,
+            Lesson::BgDusk => {
+                // Show the Star Pond, whose HATCH button makes the first axolotl.
+                if since == 1 {
+                    if let Some(p) = self.world.find_bld(BKind::StarPond) {
+                        let c = self.world.b(p).centre();
+                        self.pan_to(c);
+                        self.sel = Sel::B(p);
+                    }
+                }
+                self.world.cs.iter().any(|c| c.kind == Kind::Axolotl && c.alive()) || since > 1350
+            }
+            Lesson::BgLight => since > 150,
             Lesson::Elder => since > 140,
             Lesson::Offer => {
                 if since == 1 {
@@ -758,9 +804,17 @@ impl Game {
         if next {
             self.lesson = Self::next_lesson(self.lesson);
             self.lesson_t = t;
+            // In the bog only the first line holds Gorf back: he declares while you learn.
+            if self.lesson == Lesson::BgWait {
+                self.world.lesson = false;
+            }
             if self.lesson == Lesson::Done {
                 self.world.lesson = false;
-                self.say(if self.scen == Scen::Starfall { "THE MARSH WAKES. MORE STARS WILL FALL TONIGHT." } else { "THE MARSH WAKES. HERONS AND WORSE WILL COME." });
+                self.say(match self.scen {
+                    Scen::Starfall => "THE MARSH WAKES. MORE STARS WILL FALL TONIGHT.",
+                    Scen::Bog => "THE BOG STIRS. WATCH HIS EYE.",
+                    Scen::Hollow => "THE MARSH WAKES. HERONS AND WORSE WILL COME.",
+                });
             }
         }
     }
@@ -1072,7 +1126,13 @@ impl Game {
             K_F9 => self.mode = Mode::Feedback,
             K_HOME => self.centre_on_hall(),
             K_TAB => self.tab(shift),
-            K_ENTER if self.lesson != Lesson::Done && self.cursor_sq.is_none() && matches!(self.mode, Mode::Normal) => {
+            K_ENTER if self.lesson != Lesson::Done && self.lesson_line().is_some() && self.cursor_sq.is_none() && matches!(self.mode, Mode::Normal) => {
+                // A first lesson's goal line goes on to its second line, not past it.
+                let since = self.tick.saturating_sub(self.lesson_t);
+                if matches!(self.lesson, Lesson::Elder | Lesson::SfGoal | Lesson::BgEye) && since < 70 && !self.goal_seen {
+                    self.goal_seen = true;
+                    return;
+                }
                 self.lesson_t = 0;
                 // Skipping a step that drops a star still drops it.
                 if self.lesson == Lesson::SfFetch {
@@ -1082,7 +1142,8 @@ impl Game {
                     self.lesson_drop(1);
                 }
                 self.lesson = Self::next_lesson(self.lesson);
-                if self.lesson == Lesson::Done {
+                // In the bog Gorf declares while you learn, from the second lesson on.
+                if matches!(self.lesson, Lesson::Done | Lesson::BgWait) {
                     self.world.lesson = false;
                 }
             }
@@ -1284,7 +1345,11 @@ impl Game {
             Act::Resume => self.mode = Mode::Normal,
             Act::Hints => self.hints_on = !self.hints_on,
             Act::Scenario => {
-                let s = if self.scen == Scen::Starfall { Scen::Hollow } else { Scen::Starfall };
+                let s = match self.scen {
+                    Scen::Hollow => Scen::Starfall,
+                    Scen::Starfall => Scen::Bog,
+                    Scen::Bog => Scen::Hollow,
+                };
                 self.set_scen(s);
             }
             Act::Pause => self.paused = !self.paused,
@@ -1674,6 +1739,8 @@ impl Game {
             LeechPool => BLook::LeechPool,
             CrowRoost => BLook::CrowRoost,
             GorfHollow => BLook::GorfHollow,
+            // Until the citadel's own art is in.
+            Citadel => BLook::Citadel,
             WatchStump => BLook::WatchStump,
             FernBed => BLook::FernBed,
         }
@@ -1948,6 +2015,22 @@ impl Game {
             let rise = ((tick - born).min(MADE_RISE)) as i32;
             let s = self.art.item(Self::item_look(it)).clone();
             self.fb.blit(&s, p.0 - s.w / 2 - cx, p.1 - s.h - 8 - rise - cy);
+        }
+        // A failed strike's word, BLOCK, DODGE or RESIST, rising a pixel a frame for half a
+        // second over its target: calm, no flashing (document 08, section 6).
+        self.strike_marks.retain(|m| tick < m.2 + STRIKE_MARK);
+        for &(p, how, born) in self.strike_marks.clone().iter() {
+            if !self.seen(p) {
+                continue;
+            }
+            let word = match how {
+                1 => "BLOCK",
+                2 => "DODGE",
+                _ => "RESIST",
+            };
+            let rise = (tick - born) as i32;
+            let x = p.0 * SQ + SQ / 2 - text_w(word) / 2 - cx;
+            self.fb.text_shadow(word, x, p.1 * SQ - 9 - rise - cy, TEXT_DIM, 1);
         }
         // Marks left by assaults: a heron's feather where one fell, a pennant where it held.
         for &(p, held) in self.world.marks.clone().iter() {
@@ -2264,11 +2347,13 @@ impl Game {
                 let from = w.bi(a.from).map(|bi| w.bs[bi].centre())?;
                 let tb = w.bi(a.target).filter(|bi| !w.bs[*bi].dead).map(|bi| &w.bs[bi])?;
                 let (to, top) = (tb.centre(), tb.pos.1);
+                // Which force, how many, and when: "6 HERONS IN 1:55", "3 WISPS HAUNTING".
                 let label = if a.herons.is_empty() {
-                    format!("{} IN {}", a.size, clock(a.at.saturating_sub(t)))
+                    format!("{} IN {}", a.force.count(a.size), clock(a.at.saturating_sub(t)))
                 } else {
-                    let left = a.herons.iter().filter(|h| w.ci(**h).is_some_and(|i| w.cs[i].alive() && w.cs[i].wave)).count();
-                    format!("{left} ATTACKING")
+                    let left = a.herons.iter().filter(|h| w.ci(**h).is_some_and(|i| w.cs[i].alive() && w.cs[i].wave)).count() as i32;
+                    let doing = if a.force == crate::world::Force::Wisps { "HAUNTING" } else { "ATTACKING" };
+                    format!("{} {doing}", a.force.count(left))
                 };
                 Some((from, to, top, label))
             })
@@ -2333,7 +2418,41 @@ impl Game {
 
     /// The first scenario's progress toward winning (document 07): nests cleared, and the
     /// Hollow's health once it's been seen.
+    /// The bog's goal line (document 09): the citadel's health, then Gorf's eye, how many rounds
+    /// the Hold would need against each force, the slowest (the one he'll send) in red.
+    fn draw_eye_line(&mut self) {
+        use crate::world::Force;
+        let w = &self.world;
+        // The citadel's health is on its own bar and its panel; this line is only the eye, so it
+        // fits beside the lessons' ENTER: NEXT.
+        let pick = w.eye_pick();
+        let mut parts: Vec<(String, u8)> = vec![("GORF'S EYE:".to_string(), KEY)];
+        for f in [Force::Herons, Force::Turtles, Force::Wisps] {
+            let n = match w.gorf_eye(f) {
+                Some(r) if r > 99 => "99+".to_string(),
+                Some(r) => r.to_string(),
+                None => "NEVER".to_string(),
+            };
+            parts.push((format!("{} {n}", World::force_word(f)), if f == pick { BAD } else { KEY }));
+        }
+        let y = self.top_line_bottom();
+        let mut x = 4;
+        for (k, (s, col)) in parts.iter().enumerate() {
+            if k > 1 {
+                // A dot between the forces, as the build menu's facts have.
+                self.fb.rect(x + 1, y + 3, 2, 2, TEXT_DIM);
+                x += 6;
+            }
+            self.fb.text_shadow(s, x, y, *col, 1);
+            x += text_w(s) + 6;
+        }
+    }
+
     fn draw_progress_line(&mut self) {
+        if self.world.scen == Scen::Bog {
+            self.draw_eye_line();
+            return;
+        }
         let w = &self.world;
         let nests: Vec<&crate::world::Building> = w.bs.iter().filter(|b| matches!(b.kind, BKind::Nest | BKind::LoneNest)).collect();
         let cleared = nests.iter().filter(|b| b.dead).count();
@@ -2449,8 +2568,10 @@ impl Game {
             }
         }
         if self.paused && !matches!(self.mode, Mode::Menu | Mode::Info(_)) {
-            self.fb.bevel(FB_W / 2 - 30, 18, 60, 13, PANEL, PANEL_HI, PANEL_LO);
-            self.fb.text_centered("PAUSED", FB_W / 2, 21, KEY, 1);
+            // Below Gorf's eye in the bog, so it doesn't cover the numbers.
+            let y = if self.world.scen == Scen::Bog { self.top_line_bottom() + 11 } else { 18 };
+            self.fb.bevel(FB_W / 2 - 30, y, 60, 13, PANEL, PANEL_HI, PANEL_LO);
+            self.fb.text_centered("PAUSED", FB_W / 2, y + 3, KEY, 1);
         }
         match self.mode {
             Mode::Stock(b) => self.draw_stock(b),
@@ -2805,7 +2926,11 @@ impl Game {
         match self.screen {
             Screen::Title => {
                 v.push(Button { label: "START".into(), key: 'S', x: 152, y: 220, w: 96, h: 15, act: Act::Start, enabled: true, icon: None });
-                let ml = format!("MAP: {}", if self.scen == Scen::Starfall { "STARFALL" } else { "HOLLOW" });
+                let ml = format!("MAP: {}", match self.scen {
+                    Scen::Starfall => "STARFALL",
+                    Scen::Bog => "BOG",
+                    Scen::Hollow => "HOLLOW",
+                });
                 v.push(Button { label: ml, key: 'M', x: 152, y: 238, w: 96, h: 15, act: Act::Scenario, enabled: true, icon: None });
                 let hl = if self.hints_on { "HINTS ON" } else { "HINTS OFF" };
                 v.push(Button { label: hl.into(), key: 'H', x: 152, y: 256, w: 96, h: 15, act: Act::Hints, enabled: true, icon: None });
@@ -3120,6 +3245,8 @@ impl Game {
             Sel::None => {
                 let lines = if w.scen == Scen::Starfall {
                     ["GOAL: KEEP TWELVE", "STARS IN THE POND.", "CLICK A STAR: FETCH.", "F5 HEROES F7 REWARDS", "F4 ANCIENT MAGIC"]
+                } else if w.scen == Scen::Bog {
+                    ["GOAL: BREAK GORF'S", "SUNKEN CITADEL.", "CLICK THINGS, OR TAB.", "F5 HEROES F7 REWARDS", "F4 ANCIENT MAGIC"]
                 } else {
                     ["GOAL: BREAK GORF'S", "HOLLOW, FAR EAST.", "CLICK THINGS, OR TAB.", "F5 HEROES F7 REWARDS", "F4 ANCIENT MAGIC"]
                 };
@@ -3165,6 +3292,13 @@ impl Game {
                 if let Some(o) = cr.orb.filter(|_| w.cs.iter().any(|h| h.dreamt == Some(crate::world::Vision::Orb(cr.id)))) {
                     doing = format!("CARRIES {}", with_a(item(o).name));
                 }
+                if cr.role() == crate::data::Role::Enemy {
+                    // What beats it, from its three defences (RockCollector), then what it's doing.
+                    let beat = World::beat_with(cr.kind);
+                    self.wrap(&beat, x, y + 25, 21, 2, GOOD);
+                    self.wrap(&doing, x, y + 44, 21, 1, TEXT);
+                    return;
+                }
                 self.wrap(&doing, x, y + 34, 21, 2, TEXT);
             }
             Sel::B(b) => {
@@ -3184,7 +3318,21 @@ impl Game {
                 let progress = |label: String, need: &[(Item, i32)], at: &crate::world::Building| -> (String, Vec<(Item, String, bool)>) {
                     (label, need.iter().map(|(i, n)| (*i, format!("{}/{n}", at.has(*i).min(*n)), false)).collect())
                 };
+                // A haunted building says so, and what drives the wisps out (document 08).
+                let ghosts = w.haunted(b);
+                if ghosts > 0 && !bb.site {
+                    let s = format!("HAUNTED BY {}. IT STOPS WORKING TILL LIGHT DRIVES THEM OUT.", count_of(ghosts as i32, "WISP"));
+                    self.wrap(&s, x, y + 18, 21, 3, BAD);
+                    return;
+                }
                 let mut shown: Option<(String, Vec<(Item, String, bool)>)> = None;
+                // A site whose building was destroyed waits for another (see `move_site`).
+                if let Some(gone) = bb.src.and_then(|s| w.bi(s)).map(|k| &w.bs[k]).filter(|s| bb.site && s.dead) {
+                    let name = bld(gone.kind).name.trim_start_matches("THE ");
+                    let s = format!("ITS {name} WAS DESTROYED. IT WAITS FOR A NEW ONE.");
+                    self.wrap(&s, x, y + 18, 21, 3, BAD);
+                    return;
+                }
                 if bb.site {
                     let src = bb.src.and_then(|s| w.bi(s)).map(|k| w.bs[k].clone());
                     if let Some(s) = src {
@@ -3329,7 +3477,7 @@ impl Game {
                 });
                 let text = lines.join(" ");
                 // The title, then what a pick gives, as prices are shown.
-                let left = (info.n - sp.drained).max(0);
+                let left = (w.pick_yield(&sp) - sp.drained).max(0);
                 self.fb.text(&title, x, y, KEY, 1);
                 self.draw_amounts(x, y + 10, &[(info.gives, format!("{left} A PICK"), false)]);
                 self.wrap(&text, x, y + 20, 21, 3, TEXT);
@@ -3405,10 +3553,11 @@ pub fn bld_facts(k: BKind, named: bool) -> Vec<Vec<Seg>> {
         v.push(vec![T(format!("HOUSES {}", count_of(*n, kind(*kd).name)))]);
     }
     for (s, n) in info.spots {
-        v.push(vec![T(format!("GROWS {}", count_of(*n, spot_name(*s)))), I(spot(*s).gives)]);
+        // What each gives a pick, as prices are shown: "GROWS 3 FERNS [dew]10".
+        v.push(vec![T(format!("GROWS {}", count_of(*n, spot_name(*s)))), I(spot(*s).gives), T(format!("{}", spot_yield(Some(k), *s)))]);
     }
     if let Some((s, n)) = info.plot {
-        v.push(vec![T(format!("PLANTS {}", count_of(n, spot_name(s)))), I(spot(s).gives)]);
+        v.push(vec![T(format!("PLANTS {}", count_of(n, spot_name(s)))), I(spot(s).gives), T(format!("{}", spot_yield(Some(k), s)))]);
     }
     if !info.makes.is_empty() {
         let mut g = vec![T("MAKES".into())];
@@ -3552,6 +3701,35 @@ mod tests {
 
     /// Starfall's guided start (document 06), with the mouse: choose the map, fetch a star, then a
     /// sunk one, which only the axolotl takes.
+    #[test]
+    fn the_bogs_guided_start_survives_enter() {
+        let mut g = Game::new(7);
+        g.push(In::Char('m'));
+        g.push(In::Char('m'));
+        frames(&mut g, 1);
+        assert_eq!(g.scen, Scen::Bog);
+        g.push(In::Char('s'));
+        frames(&mut g, 5);
+        assert_eq!(g.lesson, Lesson::BgEye);
+        // ENTER on the goal line shows the eye line, not past it.
+        g.push(In::Key(K_ENTER, false));
+        frames(&mut g, 1);
+        assert_eq!(g.lesson, Lesson::BgEye);
+        assert_eq!(g.lesson_line(), Some("THIS IS GORF'S BOG. THE LINE AT THE TOP IS GORF'S EYE."));
+        // ENTER again: Gorf is free to declare, and does within the first minute or so.
+        g.push(In::Key(K_ENTER, false));
+        frames(&mut g, 1);
+        assert_eq!(g.lesson, Lesson::BgWait);
+        assert!(!g.world.lesson, "the world isn't held for the lessons any more");
+        // ENTER while no lesson line shows does nothing.
+        g.push(In::Key(K_ENTER, false));
+        frames(&mut g, 1);
+        assert_eq!(g.lesson, Lesson::BgWait);
+        frames(&mut g, 1100);
+        assert!(!g.world.assaults.is_empty(), "Gorf declared");
+        assert_eq!(g.lesson, Lesson::BgDusk);
+    }
+
     #[test]
     fn starfalls_guided_start_plays_with_the_mouse() {
         let mut g = Game::new(7);

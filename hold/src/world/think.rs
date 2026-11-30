@@ -197,7 +197,7 @@ impl World {
             let range = if k == Kind::ChorusToad { 40 } else { 20 };
             let armed = k == Kind::ChorusToad || self.cs[i].has_ability(Ability::ShovelBlow) && self.cs[i].has_shovel().is_some();
             if let Some(home) = self.home_door(i).filter(|_| armed) {
-                if let Some(e) = self.enemy_near_point(home, range, self.cs[i].team).filter(|e| self.c(*e).wave || self.c(*e).kind == Kind::Snake || self.wisp_worth_striking(self.c(*e))) {
+                if let Some(e) = self.hurtable_near_point(i, home, range).filter(|e| self.c(*e).wave || self.c(*e).kind == Kind::Snake || self.wisp_worth_striking(self.c(*e))) {
                     if self.danger(i) <= self.cs[i].enc() {
                         self.cs[i].said = "DEFENDING HOME".into();
                         self.bubble(i, Bubble::Spear);
@@ -330,6 +330,18 @@ impl World {
             && (o.carry.is_some_and(|c| is_orb(c.0)) || self.star_pond().is_some_and(|p| self.b(p).dist_to(o.pos) <= 3))
     }
 
+    /// The nearest enemy near `p` that creature `i` can hurt (see `can_hurt`).
+    pub(crate) fn hurtable_near_point(&self, i: usize, p: (i32, i32), range: i32) -> Option<Id> {
+        let team = self.cs[i].team;
+        self.cs
+            .iter()
+            .filter(|o| o.alive() && o.team != team && o.team != Team::Wild && dist(o.pos, p) <= range && (o.kind != Kind::Wisp || o.wave || self.wisp_worth_striking(o)) && !(o.kind == Kind::Gorf && o.inside.is_some()))
+            .chain(self.cs.iter().filter(|o| o.alive() && o.team == Team::Wild && o.kind == Kind::Snake && dist(o.pos, p) <= range))
+            .filter(|o| self.can_hurt(i, o))
+            .min_by_key(|o| dist(o.pos, p))
+            .map(|o| o.id)
+    }
+
     pub(crate) fn enemy_near_point(&self, p: (i32, i32), range: i32, team: Team) -> Option<Id> {
         self.cs
             .iter()
@@ -354,11 +366,12 @@ impl World {
         let raider = self
             .cs
             .iter()
-            .filter(|o| o.alive() && o.team != Team::Hold && o.kind != Kind::Wisp && dist(o.pos, me) <= DEFEND_RANGE)
+            .filter(|o| o.alive() && o.team != Team::Hold && (o.kind != Kind::Wisp || o.wave) && dist(o.pos, me) <= DEFEND_RANGE)
             .filter(|o| (o.wave || o.kind == Kind::Snake) && self.hold_blds().any(|b| b.dist_to(o.pos) <= 8))
+            .filter(|o| self.can_hurt(i, o))
             .min_by_key(|o| dist(o.pos, me))
             .map(|o| o.id);
-        let at_home = self.home_door(i).and_then(|home| self.enemy_near_point(home, 10, Team::Hold));
+        let at_home = self.home_door(i).and_then(|home| self.hurtable_near_point(i, home, 10));
         if let Some(e) = raider.or(at_home) {
             if self.odds_ok(i, e) {
                 self.cs[i].said = "DEFENDING THE HOLD".into();
@@ -398,7 +411,7 @@ impl World {
         }
         // 5. Fight what it can see, if not outnumbered.
 
-        if let Some(e) = self.nearest_enemy(i, 7) {
+        if let Some(e) = self.nearest_hurtable(i, 7) {
             if self.odds_ok(i, e) && self.level_ok(i, e) {
                 self.cs[i].said = format!("FIGHTING {}", with_a(self.c(e).info().name));
                 self.bubble(i, Bubble::Spear);
@@ -477,10 +490,39 @@ impl World {
                 }
             }
         }
+        // The bog's habits (document 09): a spearman looks for herons by day, and an axolotl
+        // hunts wisps round the Hold at night while the Star Pond has dew for its light.
+        if self.scen == Scen::Bog {
+            let me = self.cs[i].pos;
+            if k == Kind::Toad && !is_night(t) && self.cs[i].gear.iter().any(|g| g.1 == Item::IronSpear) && self.chance(60) {
+                let heron = self.cs.iter().filter(|o| o.alive() && o.kind == Kind::Heron && o.inside.is_none() && dist(o.pos, me) <= BOG_HABIT_RANGE).filter(|o| self.can_hurt(i, o)).min_by_key(|o| dist(o.pos, me)).map(|o| o.id);
+                if let Some(e) = heron.filter(|e| self.level_ok(i, *e) && self.odds_ok(i, *e)) {
+                    self.cs[i].said = "LOOKING FOR HERONS".into();
+                    self.bubble(i, Bubble::Spear);
+                    return Task::Fight { t: e };
+                }
+            }
+            let fed = self.find_bld(BKind::StarPond).is_some_and(|p| self.b(p).has(Item::Dew) > 0);
+            if k == Kind::Axolotl && is_night(t) && fed && self.chance(70) {
+                let wisp = self
+                    .cs
+                    .iter()
+                    .filter(|o| o.alive() && o.kind == Kind::Wisp && o.team == Team::Gorf && dist(o.pos, me) <= BOG_HABIT_RANGE)
+                    .filter(|o| self.hold_blds().any(|b| b.dist_to(o.pos) <= 10))
+                    .filter(|o| self.can_hurt(i, o))
+                    .min_by_key(|o| dist(o.pos, me))
+                    .map(|o| o.id);
+                if let Some(e) = wisp {
+                    self.cs[i].said = "HUNTING WISPS IN THE FERNS".into();
+                    self.bubble(i, Bubble::Spear);
+                    return Task::Fight { t: e };
+                }
+            }
+        }
         match k {
             Kind::Toad => {
                 if self.chance(85) {
-                    if let Some(e) = self.nearest_enemy(i, 12) {
+                    if let Some(e) = self.nearest_hurtable(i, 12) {
                         if self.level_ok(i, e) && self.odds_ok(i, e) {
                             self.cs[i].said = "HUNTING".into();
                             self.bubble(i, Bubble::Spear);
@@ -541,7 +583,7 @@ impl World {
             }
             Kind::Bullfrog => {
                 if let Some(home) = self.home_door(i) {
-                    if let Some(e) = self.enemy_near_point(home, 8, Team::Hold) {
+                    if let Some(e) = self.hurtable_near_point(i, home, 8) {
                         self.cs[i].said = "HOLDING ITS GROUND".into();
                         self.bubble(i, Bubble::Spear);
                         return Task::Fight { t: e };
@@ -633,7 +675,7 @@ impl World {
         let c = &self.cs[i];
         let Some(ei) = self.ci(e) else { return false };
         let tp = self.cs[ei].pos;
-        let foes: i32 = self.cs.iter().filter(|o| o.alive() && o.team != Team::Hold && o.kind != Kind::Wisp && dist(o.pos, tp) <= 4).map(|o| o.enc()).sum();
+        let foes: i32 = self.cs.iter().filter(|o| o.alive() && o.team != Team::Hold && (o.kind != Kind::Wisp || o.wave) && dist(o.pos, tp) <= 4).map(|o| o.enc()).sum();
         let friends: i32 = self.cs.iter().filter(|o| o.alive() && o.team == Team::Hold && o.id != c.id && (o.hero() || o.kind == Kind::ChorusToad) && dist(o.pos, tp) <= 7).map(|o| o.enc()).sum::<i32>() + c.enc();
         foes * 100 <= friends * c.trait_.nerve()
     }
@@ -662,7 +704,7 @@ impl World {
         let p = self.cs[i].pos;
         self.bs
             .iter()
-            .filter(|b| !b.dead && b.team != Team::Hold && b.kind != BKind::GorfHollow && b.dist_to(p) <= r && self.map.explored[idx(b.centre().0, b.centre().1)])
+            .filter(|b| !b.dead && b.team != Team::Hold && !matches!(b.kind, BKind::GorfHollow | BKind::Citadel) && b.dist_to(p) <= r && self.map.explored[idx(b.centre().0, b.centre().1)])
             .filter(|b| b.kind != BKind::CrowRoost || b.has(Item::Dew) + b.stock.len() as i32 > 0)
             .min_by_key(|b| b.dist_to(p))
             .map(|b| b.id)
@@ -840,11 +882,13 @@ impl World {
                 if brooders.contains(&self.cs[i].id) {
                     return Task::Roost;
                 }
+                // In the bog herons fish the shallows: folk wading in open water first (document 09).
+                let bog = self.scen == Scen::Bog;
                 let prey = self
                     .cs
                     .iter()
                     .filter(|o| o.alive() && o.team == Team::Hold && dist(o.pos, home) <= HERON_HUNT && dist(o.pos, self.cs[i].pos) <= HERON_LOOK && !o.dug_in && o.kind != Kind::Olm)
-                    .min_by_key(|o| (o.carry.is_none() as i32, (o.role() != Role::Folk) as i32, dist(o.pos, self.cs[i].pos)))
+                    .min_by_key(|o| ((bog && self.map.at(o.pos.0, o.pos.1) != Tile::Water) as i32, o.carry.is_none() as i32, (o.role() != Role::Folk) as i32, dist(o.pos, self.cs[i].pos)))
                     .map(|o| o.id);
                 if let Some(p) = prey {
                     self.cs[i].said = "HUNTING FOLK".into();
@@ -880,6 +924,20 @@ impl World {
                 Task::Wander { to: (to.0.clamp(0, MW - 1), to.1.clamp(0, MH - 1)), until: t + 200 }
             }
             Kind::Crow => {
+                // Crows mob, with stones from the air (document 08's ranged foe): they pelt
+                // whoever struck them in the last 20 seconds, and anyone at their roost.
+                let me = self.cs[i].pos;
+                let striker = self.cs[i].struck.map(|s| s.0).filter(|_| t < self.cs[i].last_hit + 300).filter(|e| self.ci(*e).is_some_and(|k| self.cs[k].alive() && dist(self.cs[k].pos, me) <= 6));
+                if let Some(e) = striker {
+                    self.cs[i].said = "MOBBING".into();
+                    return Task::Hunt { t: e };
+                }
+                if let Some(h) = home {
+                    if let Some(e) = self.cs.iter().filter(|o| o.alive() && o.team == Team::Hold && !o.dug_in && dist(o.pos, h) <= 5).min_by_key(|o| dist(o.pos, me)).map(|o| o.id) {
+                        self.cs[i].said = "DEFENDING ITS ROOST".into();
+                        return Task::Hunt { t: e };
+                    }
+                }
                 self.cs[i].said = if self.cs[i].carry.is_some() { "FLYING HOME WITH LOOT".into() } else { "LOOKING FOR THINGS LEFT LYING".into() };
                 let dt = day_tick(t);
                 let flying = dt < 900 || (DUSK..DUSK + 900).contains(&dt);
@@ -905,9 +963,25 @@ impl World {
             }
             Kind::Wisp => {
                 if self.cs[i].name.starts_with("SPIRIT OF ") {
-                    let hol = self.find_bld(BKind::GorfHollow).map(|b| self.b(b).centre()).unwrap_or(self.cs[i].pos);
+                    let hol = self.gorf_seat().map(|b| self.b(b).centre()).unwrap_or(self.cs[i].pos);
                     let to = (hol.0 + self.rng.r(-7, 8), hol.1 + self.rng.r(-7, 8));
                     return Task::Wander { to, until: t + 300 };
+                }
+                // A procession (document 08) haunts its target till dawn, and chills whoever
+                // comes close.
+                if self.cs[i].wave {
+                    if !night || t >= self.cs[i].wave_until {
+                        self.cs[i].wave = false;
+                        return Task::Gone;
+                    }
+                    if let Some(e) = self.nearest_enemy(i, 1) {
+                        self.cs[i].said = "CHILLING".into();
+                        return Task::Hunt { t: e };
+                    }
+                    if let Some(b) = self.cs[i].aim.filter(|b| self.bi(*b).is_some_and(|bi| !self.bs[bi].dead)) {
+                        return Task::Drain { b: Some(b), s: None, until: self.cs[i].wave_until };
+                    }
+                    self.cs[i].wave = false;
                 }
                 if !night {
                     return Task::Gone;
@@ -938,7 +1012,7 @@ impl World {
                         return Task::Steal { g: Some(g), h: None };
                     }
                 }
-                let fern = self.spots.iter().enumerate().filter(|(_, s)| s.kind == SpotKind::Fern && s.state == 2 && s.drained < spot(SpotKind::Fern).n && dist(s.pos, p) <= 30).min_by_key(|(_, s)| dist(s.pos, p)).map(|(si, _)| si);
+                let fern = self.spots.iter().enumerate().filter(|(_, s)| s.kind == SpotKind::Fern && s.state == 2 && s.drained < self.pick_yield(s) && dist(s.pos, p) <= 30).min_by_key(|(_, s)| dist(s.pos, p)).map(|(si, _)| si);
                 let bld_dew = self.bs.iter().filter(|b| b.team == Team::Hold && b.done() && b.has(Item::Dew) > 0 && b.dist_to(p) <= 30).min_by_key(|b| b.dist_to(p)).map(|b| b.id);
                 match (fern, bld_dew) {
                     (Some(s), _) => Task::Drain { b: None, s: Some(s), until: t + 900 },
@@ -947,6 +1021,28 @@ impl World {
                 }
             }
             Kind::Turtle => {
+                // A column on the march (document 08): it bites what stands in its way, then
+                // breaks its target, until its time is up or it's badly hurt.
+                if self.cs[i].wave {
+                    if t >= self.cs[i].wave_until || self.cs[i].hp() * 4 < self.cs[i].max_hp() {
+                        self.cs[i].wave = false;
+                    } else {
+                        if let Some(e) = self.nearest_enemy(i, 2) {
+                            self.cs[i].said = "MARCHING ON THE HOLD".into();
+                            return Task::Hunt { t: e };
+                        }
+                        if let Some(b) = self.cs[i].aim.filter(|b| self.bi(*b).is_some_and(|bi| !self.bs[bi].dead)) {
+                            self.cs[i].said = format!("MARCHING ON {}", World::the(bld(self.b(b).kind).name));
+                            return Task::Raid { b };
+                        }
+                        let p = self.cs[i].pos;
+                        if let Some(b) = self.hold_blds().min_by_key(|b| b.dist_to(p)).map(|b| b.id) {
+                            self.cs[i].said = "MARCHING ON THE HOLD".into();
+                            return Task::Raid { b };
+                        }
+                        self.cs[i].wave = false;
+                    }
+                }
                 self.cs[i].said = "GUARDING GORF'S HOLLOW".into();
                 let hol = home.unwrap_or(self.cs[i].pos);
                 if let Some(e) = self.enemy_near_point(hol, TURTLE_GUARD, Team::Gorf) {
@@ -1513,6 +1609,25 @@ impl World {
         if !is_night(self.t) || self.t >= until {
             return true;
         }
+        // A procession's wisp haunts its target (document 08): it stays by it, dew or no dew,
+        // drinking what dew there is; the building stops working while it's haunted.
+        if let (Some(b), true) = (b, self.cs[i].wave) {
+            if self.cs[i].aim == Some(b) {
+                let Some(bi) = self.bi(b).filter(|bi| !self.bs[*bi].dead) else { return true };
+                let door = self.bs[bi].door();
+                if !self.approach(i, door, 2) {
+                    return false;
+                }
+                self.cs[i].said = format!("HAUNTING {}", World::the(bld(self.bs[bi].kind).name));
+                self.cs[i].busy = WISP_DRAIN_EVERY as i32 * 10;
+                if self.bs[bi].has(Item::Dew) > 0 {
+                    self.bs[bi].add(Item::Dew, -1);
+                    self.cs[i].drained += 1;
+                }
+                // Back to choosing, so it chills anyone who comes close.
+                return true;
+            }
+        }
         // The Lighting (document 06): a wisp hangs at the Star Pond, then takes a star home.
         if let (Some(b), true) = (b, self.scen == Scen::Starfall) {
             if self.bi(b).is_some_and(|bi| self.bs[bi].kind == BKind::StarPond) {
@@ -1541,7 +1656,7 @@ impl World {
         }
         let p = match (b, s) {
             (_, Some(s)) => {
-                if self.spots[s].state != 2 || self.spots[s].drained >= spot(SpotKind::Fern).n {
+                if self.spots[s].state != 2 || self.spots[s].drained >= self.pick_yield(&self.spots[s]) {
                     return true;
                 }
                 self.spots[s].pos

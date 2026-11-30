@@ -21,6 +21,15 @@ pub enum Style {
     HeroesOnly,
     /// Builds outward as fast as it can, and rewards as the steady Elder does.
     Sprawl,
+    /// Document 09's smart Elder: the steady Elder, plus it reads Gorf's eye and the declared
+    /// force and prepares the answer, keeps every kind of answer, feeds the Star Pond, clears the
+    /// lairs that make assaults bigger, and pushes the citadel when no force is slow.
+    Smart,
+    /// The steady Elder plus one rule: raise the answer to the force that's declared.
+    SteadyPlus,
+    /// Builds every answer building and hatches from them, but feeds nothing and prepares
+    /// nothing.
+    Everything,
 }
 
 /// A lever taken away from the steady Elder, to see whether it decides anything (document 07).
@@ -55,6 +64,10 @@ pub const ORDER_ALT: [BKind; 11] = [
 
 /// The dew the steady Elder keeps free for rewards when it builds.
 const KEEP_FOR_REWARDS: i32 = 60;
+/// The smart Elder pushes the citadel when Gorf's eye finds no force slower than this.
+const SMART_PUSH_ROUNDS: i32 = 8;
+/// ...and its heroes' mean level is at least this.
+const SMART_PUSH_LEVEL: i32 = 6;
 
 pub const ORDER: [BKind; 11] = [
     BKind::MorelCave,
@@ -121,6 +134,82 @@ impl Bot {
             }
         }
         best.map(|b| b.1)
+    }
+
+    /// The Elders that build and defend as the steady one does.
+    fn steady_like(&self) -> bool {
+        matches!(self.style, Style::Steady | Style::Smart | Style::SteadyPlus | Style::Everything)
+    }
+
+    /// Document 09's answers, for the Elders that have them. Steady plus one rule raises the
+    /// answer to the declared force; builds-everything hatches from every house; the smart
+    /// Elder does both, keeps every answer at hand, feeds the Pond, and pushes the citadel.
+    fn answers(&mut self, w: &mut World) {
+        use crate::world::Force;
+        let smart = self.style == Style::Smart;
+        let coming = w.next_assault().map(|a| a.force);
+        let pond = w.find_bld(BKind::StarPond).filter(|p| w.b(*p).done());
+        let axolotls = w.cs.iter().filter(|c| c.alive() && c.kind == Kind::Axolotl).count();
+        let orbs: i32 = w.hold_blds().map(|b| b.has(Item::SunOrb)).sum();
+        // Light: hatch axolotls when wisps are coming (builds-everything: whenever there's an orb).
+        // Hatching ahead "to have three" was tried for the smart Elder and lost more: each hatch
+        // spends its price and purse before the first night, when dew is shortest.
+        let _ = axolotls;
+        if let Some(p) = pond {
+            let want = match self.style {
+                Style::Everything => orbs > 0,
+                _ => coming == Some(Force::Wisps) && orbs > 0,
+            };
+            if w.b(p).auto_hatch != want {
+                w.toggle_auto_hatch(p);
+            }
+            // Feed the light: a little by day, more for a night of wisps.
+            if smart {
+                let night_soon = coming == Some(Force::Wisps) && w.next_assault().is_some_and(|a| a.at <= w.t + 3 * MINUTE || !a.herons.is_empty());
+                let want = if night_soon { 120 } else { 40 };
+                if w.b(p).keep(Item::Dew) != want {
+                    w.set_keep(p, Item::Dew, want);
+                }
+            }
+        }
+        // Slings for turtles, spears for herons, at the Toad Hall.
+        if let Some(th) = w.find_bld(BKind::ToadHall) {
+            let (sling, spear) = match (self.style, coming) {
+                (Style::Smart, _) => (if coming == Some(Force::Turtles) { 5 } else { 3 }, if coming == Some(Force::Herons) { 5 } else { 3 }),
+                (Style::SteadyPlus, Some(Force::Turtles)) => (5, 2),
+                (Style::SteadyPlus, Some(Force::Herons)) => (3, 5),
+                _ => (w.b(th).keep(Item::Slingshot), w.b(th).keep(Item::IronSpear)),
+            };
+            if w.b(th).keep(Item::Slingshot) != sling {
+                w.set_keep(th, Item::Slingshot, sling);
+            }
+            if w.b(th).keep(Item::IronSpear) != spear {
+                w.set_keep(th, Item::IronSpear, spear);
+            }
+        }
+        if !smart {
+            return;
+        }
+        // The push: when Gorf's eye finds nothing slow, the heroes are many and practised, and no
+        // assault is about to come, a big reward on the citadel. If one is coming after all, the
+        // push waits.
+        if let Some(cit) = w.find_bld(BKind::Citadel) {
+            let slow = [Force::Herons, Force::Turtles, Force::Wisps].iter().map(|f| w.gorf_eye(*f).unwrap_or(999)).max().unwrap_or(999);
+            let levels: Vec<i32> = w.cs.iter().filter(|c| c.alive() && c.hero()).map(|c| c.level).collect();
+            let heroes = levels.len() as i32;
+            let mean = levels.iter().sum::<i32>() / heroes.max(1);
+            let push = w.flags.iter().find(|f| !f.done && f.target == RTarget::Bldg(cit)).map(|f| f.id);
+            let free = w.free_dew();
+            let calm = w.next_assault().is_none_or(|a| a.herons.is_empty() && a.at > w.t + 3 * MINUTE);
+            let ready = slow <= SMART_PUSH_ROUNDS && heroes >= 8 && mean >= SMART_PUSH_LEVEL;
+            match push {
+                None if ready && calm && free >= 150 => {
+                    let _ = w.post_reward(RKind::Attack, RTarget::Bldg(cit), 150);
+                }
+                Some(f) if !calm && w.flag(f).is_some_and(|f| f.takers.is_empty()) => w.cancel_reward(f),
+                _ => {}
+            }
+        }
     }
 
     /// Whether the Hall can pay for a building and still keep `KEEP_FOR_REWARDS` free.
@@ -200,8 +289,11 @@ impl Bot {
                 }
             }
         }
-        if matches!(self.style, Style::Steady | Style::HeroesOnly) {
+        if self.steady_like() || self.style == Style::HeroesOnly {
             self.defend(w);
+        }
+        if w.scen == crate::world::Scen::Bog && matches!(self.style, Style::Smart | Style::SteadyPlus | Style::Everything) {
+            self.answers(w);
         }
         if self.style == Style::NoRewards {
             return;
@@ -224,11 +316,11 @@ impl Bot {
             .filter(|b| !b.dead && b.team == Team::Gorf && b.kind != BKind::GorfStone || !b.dead && b.kind == BKind::GorfStone)
             .filter(|b| b.team != Team::Hold && b.kind != BKind::LeechPool)
             .filter(|b| w.map.explored[crate::terrain::idx(b.centre().0, b.centre().1)] || b.kind == BKind::LoneNest)
-            .map(|b| (b.dist_to(hc) + if b.kind == BKind::GorfHollow { 1000 } else { 0 }, b.id))
+            .map(|b| (b.dist_to(hc) + if matches!(b.kind, BKind::GorfHollow | BKind::Citadel) { 1000 } else { 0 }, b.id))
             .collect();
         lairs.sort();
         // Nothing left in sight: send someone to look further east.
-        let seen_lairs = lairs.iter().filter(|(_, b)| w.b(*b).kind != BKind::GorfHollow).count();
+        let seen_lairs = lairs.iter().filter(|(_, b)| !matches!(w.b(*b).kind, BKind::GorfHollow | BKind::Citadel)).count();
         let heroes_now = w.cs.iter().filter(|c| c.alive() && c.hero()).count();
         if seen_lairs < 2 && heroes_now >= 5 && w.played() > 12 * MINUTE && !w.flags.iter().any(|f| !f.done && f.kind == RKind::Explore) && dew >= 40 {
             let mut east = 0;
@@ -240,7 +332,11 @@ impl Bot {
                 }
             }
             let p = ((east + 8).min(MW - 2), hc.1);
-            let _ = w.post_reward(RKind::Explore, RTarget::Square(p), 30);
+            // Not into the Hollow's guards: past it there's nothing left to find.
+            let by_hollow = w.gorf_seat().is_some_and(|h| w.b(h).dist_to(p) <= 15);
+            if !by_hollow {
+                let _ = w.post_reward(RKind::Explore, RTarget::Square(p), 30);
+            }
         }
         if w.starfall() {
             return;
@@ -261,9 +357,9 @@ impl Bot {
                 if w.flags.iter().any(|f| !f.done && f.target == RTarget::Bldg(*b)) {
                     continue;
                 }
-                let is_hollow = w.b(*b).kind == BKind::GorfHollow;
+                let is_hollow = matches!(w.b(*b).kind, BKind::GorfHollow | BKind::Citadel);
                 let turtles = w.cs.iter().filter(|c| c.alive() && c.kind == Kind::Turtle).count();
-                if is_hollow && (heroes < 8 || w.played() < 30 * MINUTE) {
+                if is_hollow && (heroes < 8 || w.played() < 30 * MINUTE || self.style == Style::Smart) {
                     continue;
                 }
                 let _ = turtles;
@@ -271,6 +367,18 @@ impl Bot {
                 let _ = w.post_reward(RKind::Attack, RTarget::Bldg(*b), dew);
                 break;
             }
+        }
+        // Nobody would take it at any price (all CAN'T HURT IT, TOO WEAK and the like) for two
+        // minutes: withdraw it and think again, as a player would.
+        let hopeless: Vec<u32> = w
+            .flags
+            .iter()
+            .filter(|f| !f.done && f.takers.is_empty() && w.t >= f.posted + 2 * MINUTE)
+            .filter(|f| !w.candidates(f.id).iter().any(|(_, a)| matches!(a, crate::world::elder::Answer::Wants(_))))
+            .map(|f| f.id)
+            .collect();
+        for f in hopeless {
+            w.cancel_reward(f);
         }
         // Nobody's taking it: raise it, now and then.
         if w.t >= self.last_raise + 900 {
@@ -322,7 +430,7 @@ impl Bot {
                     let _ = w.call_home();
                 }
             }
-            if self.uses(Lever::Stumps) && self.style == Style::Steady && target_up {
+            if self.uses(Lever::Stumps) && self.steady_like() && target_up {
                 let tc = w.b(a.target).centre();
                 let near = w.bs.iter().any(|b| !b.dead && b.kind == BKind::WatchStump && b.dist_to(tc) <= 8);
                 // Only with cap ingots to hand or a cave to dig them: a stump site that can't get
@@ -337,7 +445,7 @@ impl Bot {
                 }
             }
         }
-        if self.style == Style::Steady {
+        if self.steady_like() {
             // Two fern beds, on damp ground near the Hall, once there's dew to spare.
             let beds = w.bs.iter().filter(|b| !b.dead && b.kind == BKind::FernBed).count();
             let pending = w.bs.iter().any(|b| b.team == Team::Hold && !b.dead && b.site);
@@ -536,10 +644,11 @@ mod tests {
         assert!(alive >= 4, "only {alive} of 5 seeds kept the Hall for 30 minutes");
     }
 
-    /// Document 07's decisions gate, cut down: an Elder who does nothing loses, and the steady
-    /// Elder wins. (`bin/probe --ten` runs the whole test, with the bad plans and the levers.)
+    /// Document 07's decisions gate, cut down: an Elder who does nothing loses, and the scenario
+    /// can be won. The steady Elder needn't win often: a simple fixed plan shouldn't do well
+    /// (Henry, 2026-11-29). (`bin/probe --ten` runs the whole test, with the bad plans.)
     #[test]
-    fn doing_nothing_loses_and_the_steady_elder_wins() {
+    fn doing_nothing_loses_and_the_first_scenario_can_be_won() {
         let run = |seed: u64, style: Style| -> Option<bool> {
             let mut w = World::new(seed);
             let mut bot = Bot::new(style);
@@ -553,18 +662,18 @@ mod tests {
         let idle_lost = [1, 2, 3].iter().filter(|s| run(**s, Style::Idle) == Some(false)).count();
         assert_eq!(idle_lost, 3, "an Elder who does nothing survived");
         let won = [1, 2, 3].iter().filter(|s| run(**s, Style::Steady) == Some(true)).count();
-        assert!(won >= 2, "the steady Elder won only {won} of 3");
+        assert!(won >= 1, "the steady Elder won none of 3: can the scenario be won?");
     }
 
-    /// Starfall's gate: a steady Elder lights the Star Pond within 60 minutes on most seeds, and
-    /// one who never posts a reward doesn't (document 06).
+    /// Starfall's gate: the Star Pond can be lit, and an Elder who never posts a reward never
+    /// lights it (document 06). The steady Elder needn't light it often (see above).
     #[test]
-    fn a_steady_elder_lights_the_star_pond() {
+    fn the_star_pond_can_be_lit_but_not_without_rewards() {
         use crate::world::Scen;
         let run = |seed: u64, style: Style| -> Option<bool> {
             let mut w = World::new_in(seed, Scen::Starfall);
             let mut bot = Bot::new(style);
-            while w.over.is_none() && w.played() < 60 * MINUTE {
+            while w.over.is_none() && w.played() < 75 * MINUTE {
                 bot.step(&mut w);
                 w.tick();
                 w.events.clear();
@@ -572,7 +681,7 @@ mod tests {
             w.over
         };
         let lit = [1, 2, 3, 4, 5].iter().filter(|s| run(**s, Style::Steady) == Some(true)).count();
-        assert!(lit >= 4, "only {lit} of 5 seeds lit the Pond in an hour");
+        assert!(lit >= 1, "no seed lit the Pond in 75 minutes: can Starfall be won?");
         let idle = [1, 2].iter().filter(|s| run(**s, Style::NoRewards) == Some(true)).count();
         assert_eq!(idle, 0, "an Elder who posts no rewards lit the Pond");
     }

@@ -839,10 +839,11 @@ pub enum BLook {
     GorfHollow,
     WatchStump,
     FernBed,
+    Citadel,
 }
 
 impl BLook {
-    pub const ALL: [BLook; 24] = [
+    pub const ALL: [BLook; 25] = [
         BLook::Hall,
         BLook::Burrow,
         BLook::TwigLoft,
@@ -867,6 +868,7 @@ impl BLook {
         BLook::GorfHollow,
         BLook::WatchStump,
         BLook::FernBed,
+        BLook::Citadel,
     ];
 }
 
@@ -1110,6 +1112,7 @@ impl MarkLook {
 pub fn footprint(b: BLook) -> (i32, i32) {
     use BLook::*;
     match b {
+        Citadel => (5, 4),
         Hall | GorfHollow => (4, 3),
         ChorusLog | ToadHall | ShellForge | DaotsGrotto | OlmsCave => (3, 2),
         StarPond | SpawningPool => (3, 3),
@@ -1177,7 +1180,8 @@ impl Art {
         }
         let mut sites = HashMap::new();
         let mut ruins = HashMap::new();
-        for w in 1..=4 {
+        // Up to five squares wide, for the Sunken Citadel.
+        for w in 1..=5 {
             for h in 1..=4 {
                 sites.insert((w, h), site(w, h));
                 ruins.insert((w, h), ruin(w, h));
@@ -1233,12 +1237,12 @@ impl Art {
 
     /// A building site of that footprint (squares): dug earth and stakes.
     pub fn site(&self, w: i32, h: i32) -> &Sprite {
-        &self.sites[&(w.clamp(1, 4), h.clamp(1, 4))]
+        &self.sites[&(w.clamp(1, 5), h.clamp(1, 4))]
     }
 
     /// Rubble of that footprint (squares).
     pub fn ruin(&self, w: i32, h: i32) -> &Sprite {
-        &self.ruins[&(w.clamp(1, 4), h.clamp(1, 4))]
+        &self.ruins[&(w.clamp(1, 5), h.clamp(1, 4))]
     }
 
     /// A growing spot, 16 x 16: stage 0 bare, 1 sprouting, 2 ripening, 3 ripe.
@@ -3123,6 +3127,7 @@ fn building(b: BLook) -> Sprite {
         BLook::LeechPool => leech_pool(),
         BLook::CrowRoost => crow_roost(),
         BLook::GorfHollow => gorf_hollow(),
+        BLook::Citadel => sunken_citadel(),
         BLook::WatchStump => watch_stump(),
         BLook::FernBed => fern_bed(),
     };
@@ -4384,6 +4389,571 @@ fn gorf_hollow() -> Sprite {
         (5, 30, WISP0),
         (57, 24, WISP0),
     ] {
+        glow.set(x + 1, y + 1, c);
+    }
+    finish(s, Some(glow))
+}
+
+/// One step down the citadel's stone ramp: lit stone, stone, shade, violet shade, deep shade.
+fn darker(c: u8) -> u8 {
+    match c {
+        STONE2 => STONE1,
+        STONE1 => STONE0,
+        STONE0 => GROBE1,
+        GROBE1 => GROBE0,
+        c => c,
+    }
+}
+
+/// One step up the citadel's stone ramp.
+fn lighter(c: u8) -> u8 {
+    match c {
+        GROBE0 => GROBE1,
+        GROBE1 => STONE0,
+        STONE0 => STONE1,
+        STONE1 => STONE2,
+        c => c,
+    }
+}
+
+/// Old coursed stone for the citadel: a column `x0..=x1` wide at its foot `y1`, rising to `y0`,
+/// its top shifted `lean` pixels as a tower settles in the mud. A round tower is lit on its left
+/// and shaded on its right; a flat wall has a lit left edge and a shaded right one, and is a step
+/// darker when `deep` (set back in shadow). The courses are uneven and follow the lean, each stone
+/// a little lighter or darker than its neighbours, some fallen out; near the water the stone is
+/// wet, dark and green with weed.
+#[allow(clippy::too_many_arguments)]
+fn masonry(
+    s: &mut Sprite,
+    x0: i32,
+    x1: i32,
+    y0: i32,
+    y1: i32,
+    lean: i32,
+    round: bool,
+    deep: bool,
+    seed: u32,
+) {
+    let w = x1 - x0 + 1;
+    // Uneven courses, counted up from the foot: (first row, height).
+    let mut courses = vec![];
+    let mut at = 0;
+    while at <= y1 - y0 {
+        let h = 3 + (hash(courses.len() as i32, 1, seed) % 3) as i32;
+        courses.push((at, h));
+        at += h;
+    }
+    for y in y0..=y1 {
+        let up = y1 - y;
+        let off = lean * up / (y1 - y0).max(1);
+        let k = courses.iter().rposition(|c| c.0 <= up).unwrap_or(0);
+        let (start, ch) = courses[k];
+        let row = up - start; // 0 at the course's foot, ch - 1 its mortar line on top
+        let len = 4 + (hash(k as i32, 2, seed) % 4) as i32;
+        let shift = (hash(k as i32, 3, seed) % len as u32) as i32;
+        for i in 0..w {
+            let x = x0 + off + i;
+            let f = i * 16 / w;
+            let mut c = if round {
+                match f {
+                    0 => STONE0,
+                    1..=5 => STONE1,
+                    6..=8 => {
+                        if (x + y) & 1 == 0 {
+                            STONE0
+                        } else {
+                            STONE1
+                        }
+                    }
+                    9..=12 => STONE0,
+                    13 => {
+                        if (x + y) & 1 == 0 {
+                            GROBE1
+                        } else {
+                            STONE0
+                        }
+                    }
+                    _ => GROBE1,
+                }
+            } else {
+                let base = if deep { STONE0 } else { STONE1 };
+                if i == 0 {
+                    lighter(base)
+                } else if i >= w - 2 {
+                    darker(base)
+                } else {
+                    base
+                }
+            };
+            let block = (i + shift) / len;
+            let joint = (i + shift) % len == 0 && i > 0 && i < w - 1;
+            let tone = hash(block, k as i32, seed) % 10;
+            if row == ch - 1 || joint || tone == 0 {
+                c = darker(c);
+            } else if tone == 2 && c != STONE1 {
+                c = lighter(c);
+            } else if tone == 1 && i > 1 && i < w - 2 && row == ch - 2 {
+                // A stone fallen out, leaving a dark hole.
+                c = darker(darker(c));
+            } else if row == ch - 2 && (i + shift) % len == 1 && f < 9 {
+                // The lit top-left corner of a stone.
+                c = lighter(c);
+            }
+            // Wet stone near the water, and weed at the waterline.
+            if up < 9 && (x + y) & 1 == 0 && hash(x, y, seed + 7) % 9 < (9 - up) as u32 {
+                c = darker(c);
+            }
+            if up < 3 && hash(x, y, seed + 3) % 3 != 0 {
+                c = if up == 0 || hash(x, y, seed + 5) % 2 == 0 {
+                    GORF0
+                } else {
+                    GORF1
+                };
+            }
+            s.set(x, y, c);
+        }
+    }
+}
+
+/// A patch of moss over the citadel's stone: thick in the middle, ragged at the edge, lit on top.
+fn moss_patch(s: &mut Sprite, cx: i32, cy: i32, rx: i32, ry: i32, seed: u32) {
+    for y in cy - ry..=cy + ry {
+        for x in cx - rx..=cx + rx {
+            let c = s.get(x, y);
+            if !matches!(c, STONE0 | STONE1 | STONE2 | GROBE0 | GROBE1) {
+                continue;
+            }
+            let (dx, dy) = (x - cx, y - cy);
+            let d = (dx * dx * 64) / (rx * rx).max(1) + (dy * dy * 64) / (ry * ry).max(1);
+            let r = (hash(x, y, seed) % 40) as i32;
+            if d + r < 60 {
+                let top = !matches!(
+                    s.get(x, y - 1),
+                    STONE0 | STONE1 | STONE2 | GROBE0 | GROBE1 | GORF0 | GORF1 | GORF2
+                );
+                let m = if top || (dy < 0 && hash(x, y, seed + 1) % 3 == 0) {
+                    GORF2
+                } else if matches!(c, STONE0 | GROBE0 | GROBE1) || dy > ry / 2 {
+                    GORF0
+                } else {
+                    GORF1
+                };
+                s.set(x, y, m);
+            }
+        }
+    }
+}
+
+/// Battlements along `x0..=x1` standing on row `y`: merlons `mw` wide and `h` tall with gaps of
+/// `gap`; the merlons numbered in `broken` have crumbled to stumps.
+#[allow(clippy::too_many_arguments)]
+fn merlons(s: &mut Sprite, x0: i32, x1: i32, y: i32, h: i32, mw: i32, gap: i32, broken: &[i32]) {
+    let (mut x, mut k) = (x0, 0);
+    while x <= x1 {
+        let hh = if broken.contains(&k) { 1 } else { h };
+        let w = mw.min(x1 - x + 1);
+        for i in 0..w {
+            for j in 0..hh {
+                let c = if i == 0 {
+                    STONE2
+                } else if i == w - 1 && w > 2 {
+                    STONE0
+                } else {
+                    STONE1
+                };
+                s.set(x + i, y - 1 - j, c);
+            }
+        }
+        x += mw + gap;
+        k += 1;
+    }
+}
+
+/// Fill a pointed (gothic) arch `hw` either side of `cx`, springing at row `spring`, with straight
+/// sides down to `bottom`.
+fn pointed_arch(s: &mut Sprite, cx: i32, spring: i32, hw: i32, bottom: i32, c: u8) {
+    let r = (hw * 3 / 2).max(1);
+    for y in spring - r..=bottom {
+        for x in cx - hw..=cx + hw {
+            let inside = y >= spring || {
+                let dy = y - spring;
+                let (l, rr) = (x - (cx - hw + r), x - (cx + hw - r));
+                l * l + dy * dy <= r * r && rr * rr + dy * dy <= r * r
+            };
+            if inside {
+                s.set(x, y, c);
+            }
+        }
+    }
+}
+
+/// A lancet window, its centre column `x`, its sill on row `y`, `h` tall: a pointed slit in a dark
+/// reveal under a lit stone hood, glowing with wisps when `lit`.
+fn lancet(s: &mut Sprite, x: i32, y: i32, h: i32, lit: bool) {
+    s.rect(x - 1, y - h + 2, 3, h - 1, INK);
+    s.set(x, y - h + 1, INK);
+    s.set(x - 2, y - h + 2, STONE2);
+    s.set(x - 1, y - h + 1, STONE2);
+    s.set(x, y - h, STONE2);
+    s.rect(x - 2, y + 1, 5, 1, STONE2);
+    if lit {
+        s.rect(x, y - h + 3, 1, h - 3, WISP1);
+        s.set(x, y - h + 3, WISP2);
+        s.set(x + 1, y - h + 4, WISP0);
+        s.set(x, y - 1, WISP0);
+    }
+}
+
+/// A ragged heron's nest of sticks on a tower top, `rx` either side of `cx`, its rim on row `y`.
+fn ragged_nest(s: &mut Sprite, cx: i32, y: i32, rx: i32, seed: u32) {
+    // The bowl: widest under its rim, tapering to its foot, woven light and dark.
+    for (j, inset) in [(0, 1), (1, 0), (2, 0), (3, 2), (4, 4)] {
+        for x in cx - rx + inset..=cx + rx - inset {
+            let h = hash(x, y + j, seed);
+            let c = match (h % 5, j) {
+                (0 | 1, _) => TWIG1,
+                (2, 0) => TWIG1,
+                (2, _) => WOOD0,
+                _ => TWIG0,
+            };
+            s.set(x, y + j, c);
+        }
+    }
+    // Sticks poking out every way, and some hanging down the stone.
+    for k in 0..8 {
+        let h = hash(k, 5, seed);
+        let side = if k % 2 == 0 { -1 } else { 1 };
+        let yy = y + (h % 4) as i32;
+        let x = cx + side * (rx - 2 - (h / 5 % 3) as i32);
+        let len = 2 + (h / 11 % 3) as i32;
+        let rise = [-2, -1, 0, 1][(h / 3 % 4) as usize];
+        s.line(
+            x,
+            yy,
+            x + side * len,
+            yy + rise,
+            if k % 3 == 0 { TWIG0 } else { TWIG1 },
+        );
+    }
+    for k in 0..3 {
+        let h = hash(k, 9, seed);
+        let x = cx - rx + 3 + (h % (2 * rx as u32 - 5)) as i32;
+        s.rect(x, y + 5, 1, 1 + (h / 7 % 3) as i32, TWIG0);
+    }
+    // The hollow of the bowl, dark between the rim's sticks.
+    for x in cx - rx + 3..=cx + rx - 3 {
+        if hash(x, y, seed + 2) % 3 != 0 {
+            s.set(x, y, TWIG0);
+        }
+    }
+}
+
+/// The Sunken Citadel: Gorf's seat, old stone towers rising half-drowned out of the deep bog,
+/// leaning and mossy, a spired keep between them. Herons roost in ragged nests on its towers, a
+/// dark gate at the waterline is kept by snapping turtles, and its windows glow faintly with the
+/// wisps trapped inside.
+fn sunken_citadel() -> Sprite {
+    let mut s = canvas(BLook::Citadel, 90);
+    let mut glow = Sprite::new(s.w + 2, s.h + 2);
+    let wl = 76; // the waterline
+    let wet = |x: i32, y: i32, rx: i32, ry: i32| {
+        let (dx, dy) = (x - 38, y - wl);
+        dx * dx * ry * ry + dy * dy * rx * rx <= rx * rx * ry * ry
+    };
+    // The deep water it stands in.
+    for y in wl - 2..s.h {
+        for x in 0..s.w {
+            if wet(x, y, 39, 13) {
+                s.set(x, y, if wet(x, y, 37, 12) { POOL0 } else { POOL1 });
+            }
+        }
+    }
+    // Curtain walls between the towers and the keep, set back in shadow, the left one broken.
+    masonry(&mut s, 14, 27, 49, wl, 0, false, true, 3);
+    masonry(&mut s, 51, 63, 55, wl, 0, false, true, 4);
+    s.rect(14, 48, 14, 1, STONE1);
+    merlons(&mut s, 14, 27, 48, 3, 3, 2, &[]);
+    for (x, d) in [(17, 2), (18, 4), (19, 5), (20, 5), (21, 3), (22, 1)] {
+        s.rect(x, 44, 1, 4 + d, 0);
+        s.set(x, 48 + d, STONE1);
+    }
+    s.rect(51, 54, 13, 1, STONE1);
+    merlons(&mut s, 51, 63, 54, 3, 3, 2, &[2]);
+    for (x, y) in [(24, 58), (56, 62)] {
+        s.rect(x, y, 1, 5, INK);
+    }
+    // The keep's spire of violet slate, crooked with age.
+    for y in 3..=30 {
+        let hw = (y - 3) * 12 / 27;
+        let cx = 39 + (30 - y) / 11;
+        for x in cx - hw..=cx + hw {
+            let mut c = if x < cx {
+                if x == cx - hw && (y & 1) == 0 {
+                    WISP0
+                } else {
+                    GROBE1
+                }
+            } else if x == cx {
+                WISP0
+            } else {
+                GROBE0
+            };
+            if y % 3 == 0 && ((x + y / 3) & 1) == 0 && x != cx {
+                c = if x < cx { GROBE0 } else { INK };
+            }
+            s.set(x, y, c);
+        }
+    }
+    // A tattered pennant on its tip.
+    s.rect(41, 0, 1, 4, IRON1);
+    s.rect(42, 0, 5, 2, GROBE1);
+    s.rect(42, 2, 3, 1, GROBE1);
+    s.set(47, 0, GROBE1);
+    s.set(43, 1, GORF2);
+    // The keep.
+    masonry(&mut s, 25, 53, 31, wl, 0, false, false, 5);
+    // Corner pinnacles, each with an orb burning on its tip.
+    for x in [24, 50] {
+        masonry(&mut s, x, x + 5, 20, 31, 0, true, false, 6 + x as u32);
+        for y in 12..20 {
+            let hw = (y - 12) * 3 / 7;
+            for xx in x + 2 - hw..=x + 3 + hw {
+                s.set(xx, y, if xx <= x + 2 { GROBE1 } else { GROBE0 });
+            }
+        }
+        s.set(x + 2, 13, WISP0);
+        s.set(x + 2, 11, WISP2);
+        s.set(x + 3, 11, WISP1);
+        s.rect(x - 1, 20, 8, 1, STONE2);
+        s.rect(x + 2, 24, 2, 4, INK);
+        s.set(x + 2, 25, WISP1);
+    }
+    // The parapet: a lit ledge and battlements, a gargoyle at each corner.
+    s.rect(24, 31, 31, 1, STONE2);
+    s.rect(24, 32, 31, 1, STONE0);
+    merlons(&mut s, 29, 49, 31, 3, 3, 2, &[]);
+    for (x, d) in [(23, -1), (55, 1)] {
+        s.rect(x - d.max(0), 33, 2, 2, GORF1);
+        s.set(x + d, 33, GORF1);
+        s.set(x + d, 32, GORF2);
+        s.set(x, 34, INK);
+    }
+    // The rose window, its tracery dark against the wisps' light.
+    let (rcx, rcy) = (39, 41);
+    s.ellipse(rcx, rcy, 6, 6, STONE2);
+    s.ellipse(rcx + 1, rcy + 1, 5, 5, STONE0);
+    s.ellipse(rcx, rcy, 5, 5, INK);
+    s.ellipse(rcx, rcy, 4, 4, WISP1);
+    s.dither_in(rcx + 1, rcy + 1, 3, 3, WISP1, WISP0);
+    for (dx, dy) in [
+        (4, 0),
+        (-4, 0),
+        (0, 4),
+        (0, -4),
+        (3, 3),
+        (-3, 3),
+        (3, -3),
+        (-3, -3),
+    ] {
+        s.line(rcx, rcy, rcx + dx, rcy + dy, INK);
+    }
+    s.set(rcx, rcy, WISP2);
+    // Lancets either side, one gone dark.
+    lancet(&mut s, 30, 48, 11, true);
+    lancet(&mut s, 48, 48, 11, false);
+    // The gate: a pointed arch of dressed stone going down into black water, its portcullis up.
+    pointed_arch(&mut s, 39, 67, 9, wl, STONE0);
+    pointed_arch(&mut s, 38, 67, 8, wl, STONE2);
+    pointed_arch(&mut s, 39, 67, 8, wl, STONE1);
+    pointed_arch(&mut s, 39, 67, 7, wl, INK);
+    for y in 54..wl {
+        for x in 30..48 {
+            if s.get(x, y) == STONE1 && (hash(x / 2, y / 2, 61) % 3 == 0) {
+                s.set(x, y, STONE2);
+            }
+        }
+    }
+    s.dither_rect(32, 55, 15, 6, INK, GROBE0);
+    for x in (33..46i32).step_by(2) {
+        let top = 57 + (x - 39).abs() / 2;
+        s.rect(x, top, 1, 3, IRON0);
+        s.set(x, top + 3, IRON1);
+    }
+    s.rect(32, wl - 2, 15, 3, POOL0);
+    s.rect(34, wl - 2, 4, 1, POOL1);
+    s.set(41, wl - 1, WISP0);
+    // The keystone: Gorf's own face, eyes burning.
+    s.rect(37, 50, 5, 3, GORF1);
+    s.rect(37, 50, 5, 1, GORF2);
+    s.set(37, 51, WISP2);
+    s.set(41, 51, WISP2);
+    s.rect(38, 52, 3, 1, INK);
+    // The left tower, tall and leaning out.
+    let (lx, ly, ll) = (4, 18, -3);
+    masonry(&mut s, lx, lx + 14, ly, wl, ll, true, false, 7);
+    s.rect(lx + ll - 1, ly - 1, 17, 1, STONE2);
+    for i in 0..17 {
+        s.set(lx + ll - 1 + i, ly, if i % 3 == 1 { INK } else { STONE0 });
+    }
+    merlons(&mut s, lx + ll - 1, lx + ll + 15, ly - 1, 4, 3, 2, &[0, 3]);
+    lancet(&mut s, lx + 5, 35, 8, true);
+    lancet(&mut s, lx + 6, 55, 8, false);
+    // A crack running down it.
+    for (i, y) in (40..52).enumerate() {
+        let off = ll * (wl - y) / (wl - ly);
+        s.set(
+            lx + 10 + off + [0, 1, 1, 0, -1, -1, 0, 0, 1, 2, 2, 1][i],
+            y,
+            INK,
+        );
+    }
+    // The right tower, shorter, leaning the other way.
+    let (rx, ry, rl) = (59, 34, 3);
+    masonry(&mut s, rx, rx + 14, ry, wl, rl, true, false, 9);
+    s.rect(rx + rl - 1, ry - 1, 17, 1, STONE2);
+    for i in 0..17 {
+        s.set(rx + rl - 1 + i, ry, if i % 3 == 1 { INK } else { STONE0 });
+    }
+    merlons(&mut s, rx + rl - 1, rx + rl + 15, ry - 1, 4, 3, 2, &[1]);
+    lancet(&mut s, rx + 8, 52, 8, true);
+    lancet(&mut s, rx + 7, 72, 6, true);
+    // Moss over the old stone: on ledges, round the windows, thick down by the water.
+    for (cx, cy, mrx, mry, seed) in [
+        (8, 20, 5, 3, 1),
+        (14, 46, 3, 4, 2),
+        (5, 64, 4, 6, 3),
+        (16, 70, 6, 5, 4),
+        (22, 50, 3, 2, 5),
+        (27, 34, 4, 3, 6),
+        (52, 35, 3, 2, 7),
+        (46, 63, 4, 7, 8),
+        (30, 70, 3, 5, 9),
+        (64, 36, 4, 3, 10),
+        (71, 60, 3, 8, 11),
+        (58, 70, 5, 5, 12),
+        (36, 31, 5, 1, 13),
+    ] {
+        moss_patch(&mut s, cx, cy, mrx, mry, seed);
+    }
+    // Ivy climbing out of the water up both towers and the keep.
+    for (x0, len, seed) in [(63, 26, 21), (27, 18, 22), (10, 14, 23)] {
+        let mut x = x0;
+        for i in 0..len {
+            let y = wl - i;
+            if hash(i, 0, seed) % 4 == 0 {
+                x += if hash(i, 1, seed) % 2 == 0 { 1 } else { -1 };
+            }
+            s.set(x, y, GORF0);
+            if i % 3 == 1 {
+                let side = if hash(i, 2, seed) % 2 == 0 { 1 } else { -1 };
+                s.set(x + side, y, LEAF0);
+                s.set(x + side, y - 1, LEAF1);
+            }
+        }
+    }
+    // Hanging weed from the battlements.
+    for (x, y, l) in [
+        (5, 22, 6),
+        (10, 21, 3),
+        (63, 38, 5),
+        (70, 37, 3),
+        (19, 49, 4),
+        (58, 55, 3),
+        (33, 33, 3),
+        (45, 33, 4),
+    ] {
+        for i in 0..l {
+            s.set(x, y + i, if i == l - 1 { GORF2 } else { GORF1 });
+        }
+    }
+    // Herons at roost in ragged nests: one standing tall on the left tower, one sitting on the
+    // right, the nests' rims in front of them.
+    let her = heron(Pose::Walk0);
+    let (ny, nx) = (ly - 7, lx + ll + 7);
+    s.blit(&her, nx - 7, ny - 9);
+    ragged_nest(&mut s, nx, ny, 8, 11);
+    let sit = heron(Pose::Walk0).flipped();
+    let (my, mx) = (ry - 7, rx + rl + 7);
+    s.blit(&sit, mx - 7, my - 6);
+    ragged_nest(&mut s, mx, my, 7, 12);
+    // A snapping turtle surfacing by the gate, on watch: its shell awash, its head up.
+    let tur = grid(
+        &[
+            ".................SSs.",
+            "................SeSSb",
+            "................sSkbb",
+            "....l...l...l...sS...",
+            "..ddlmmmlmmmlddsS....",
+            ".dmmmmmmmmmmmmmdS....",
+            "dmmlmmmlmmmlmmmmd....",
+        ],
+        &[
+            ('d', TURT0),
+            ('m', TURT1),
+            ('l', TURT2),
+            ('s', TSKIN0),
+            ('S', TSKIN1),
+            ('k', INK),
+            ('e', EYE),
+            ('b', STONE2),
+        ],
+    );
+    let (tx, ty) = (10, wl);
+    s.blit(&tur.outlined(), tx - 1, ty - 1);
+    for x in tx - 2..tx + 19 {
+        s.set(x, ty + 7, if (x / 2) % 2 == 0 { POOL2 } else { POOL1 });
+    }
+    // Fallen stones awash, mossy on top.
+    for (x, y, w) in [(70, 81, 4), (2, 80, 3)] {
+        s.rect(x, y, w, 2, STONE1);
+        s.rect(x, y, w, 1, GORF2);
+        s.rect(x + 1, y, w - 2, 1, GORF1);
+        s.rect(x + w - 1, y + 1, 1, 1, STONE0);
+        for xx in x - 1..x + w + 1 {
+            s.set(xx, y + 2, if (xx & 1) == 0 { POOL2 } else { POOL1 });
+        }
+    }
+    // Ripples where the water laps the stone, and the citadel's reflection.
+    for y in wl + 1..s.h {
+        for x in 0..s.w {
+            if s.get(x, y) != POOL0 {
+                continue;
+            }
+            let src = s.get(x, 2 * wl - y);
+            let d = y - wl;
+            if matches!(src, WISP0 | WISP1 | WISP2) {
+                glow.set(x + 1, y + 1, WISP0);
+            } else if !matches!(src, 0 | POOL0 | POOL1 | POOL2)
+                && d < 10
+                && d % 2 == 1
+                && (x + y / 2) % 4 != 0
+            {
+                s.set(x, y, POOL1);
+            }
+        }
+    }
+    for x in 0..s.w {
+        if s.get(x, wl + 1) == POOL0 && s.get(x, wl) != POOL0 && (x / 2) % 2 == 0 {
+            s.set(x, wl + 1, POOL2);
+        }
+    }
+    for (x, y) in [(10, 84), (62, 86), (27, 87), (51, 85)] {
+        s.set(x, y, WGLINT[(x % 3) as usize]);
+    }
+    // The trapped spirits' procession circling the spire like a music box, bright in front and
+    // dim behind, and a few strays by the windows; all unhulled.
+    for (dx, dy, c) in [
+        (13, 0, WISP1),
+        (9, 3, WISP2),
+        (0, 4, WISP2),
+        (-9, 3, WISP2),
+        (-13, 0, WISP1),
+        (-9, -3, WISP0),
+        (9, -3, WISP0),
+    ] {
+        glow.set(40 + dx + 1, 9 + dy + 1, c);
+    }
+    for (x, y, c) in [(20, 31, WISP0), (58, 46, WISP1), (14, 40, WISP0)] {
         glow.set(x + 1, y + 1, c);
     }
     finish(s, Some(glow))
@@ -6510,6 +7080,13 @@ mod tests {
         }
         assert_eq!(footprint(BLook::WatchStump), (2, 2));
         assert_eq!(footprint(BLook::FernBed), (2, 1));
+        assert_eq!(footprint(BLook::Citadel), (5, 4));
+        // Gorf's citadel stands bigger than his Hollow.
+        let (cit, hol) = (a.building(BLook::Citadel), a.building(BLook::GorfHollow));
+        assert!(
+            cit.w > hol.w && cit.h > hol.h,
+            "citadel bigger than the Hollow"
+        );
         assert_eq!((a.bubble().w, a.bubble().h), (13, 14), "bubble");
         for b in BubbleLook::ALL {
             let s = a.bubble_icon(b);
@@ -6519,7 +7096,7 @@ mod tests {
             let s = a.mark(m);
             assert_eq!((s.w, s.h), (9, 12), "{m:?}");
         }
-        for w in 1..=4 {
+        for w in 1..=5 {
             for h in 1..=4 {
                 assert_eq!(a.site(w, h).w, w * TILE);
                 assert_eq!(a.site(w, h).h, h * TILE);

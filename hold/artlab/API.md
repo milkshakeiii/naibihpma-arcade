@@ -16,7 +16,8 @@ pub enum Pose { Walk0, Walk1, Work0, Work1, Strike, Fly0, Fly1, DugIn, Dream }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum BLook { Hall, Burrow, TwigLoft, MorelCave, FairyRing, ChorusLog, EmberLog, IroncapCave,
                  ToadHall, ShellForge, Cauldron, StarPond, NewtHouse, SpawningPool, DaotsGrotto,
-                 OlmsCave, Nest, LoneNest, GorfStone, LeechPool, CrowRoost, GorfHollow }
+                 OlmsCave, Nest, LoneNest, GorfStone, LeechPool, CrowRoost, GorfHollow,
+                 WatchStump, FernBed, Citadel }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum SpotLook { Fern, RedFungus, WhiteFungus, HybridFungus, Puffball }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -67,5 +68,6 @@ impl Art {
 ```
 
 Footprints (squares): Hall 4x3; Burrow, TwigLoft, MorelCave, FairyRing, EmberLog, IroncapCave,
-Cauldron, NewtHouse, Nest, LoneNest, LeechPool, CrowRoost 2x2; ChorusLog, ToadHall, ShellForge,
-DaotsGrotto, OlmsCave 3x2; StarPond, SpawningPool 3x3; GorfStone 1x2; GorfHollow 4x3.
+Cauldron, NewtHouse, Nest, LoneNest, LeechPool, CrowRoost, WatchStump 2x2; ChorusLog, ToadHall,
+ShellForge, DaotsGrotto, OlmsCave 3x2; StarPond, SpawningPool 3x3; GorfStone 1x2; FernBed 2x1;
+GorfHollow 4x3; Citadel (the Sunken Citadel, document 09) 5x4. Sites and ruins come up to 5 x 4.

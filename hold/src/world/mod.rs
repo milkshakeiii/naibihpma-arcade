@@ -24,6 +24,9 @@ pub enum Scen {
     Hollow,
     /// The second: keep twelve falling stars in the Star Pond (document 06).
     Starfall,
+    /// The third: break Gorf's Sunken Citadel in his own bog, where Gorf's eye picks every
+    /// force (document 09).
+    Bog,
 }
 
 impl Scen {
@@ -31,12 +34,14 @@ impl Scen {
         match self {
             Scen::Hollow => "THE HOLLOW",
             Scen::Starfall => "STARFALL",
+            Scen::Bog => "GORF'S BOG",
         }
     }
     pub fn goal(self) -> &'static str {
         match self {
             Scen::Hollow => "BREAK GORF'S HOLLOW, FAR TO THE EAST.",
             Scen::Starfall => "KEEP TWELVE FALLING STARS IN THE STAR POND.",
+            Scen::Bog => "BREAK GORF'S SUNKEN CITADEL, IN THE MIDDLE OF HIS BOG.",
         }
     }
 }
@@ -217,6 +222,8 @@ pub struct Creature {
     /// When a raider gives up and flies home.
     pub wave_until: u32,
     pub regrown: i32,
+    /// Who last struck this creature, and with which skill, so a kill teaches that skill.
+    pub struck: Option<(Id, Skill)>,
     pub last_hit: u32,
     pub hits: Vec<(Id, i32)>,
     pub thought: u32,
@@ -262,7 +269,7 @@ pub enum Rec {
     /// A lair was destroyed.
     Cleared { t: u32, k: BKind },
     /// An assault was met: held or not, its target, its size and where it came from.
-    Assault { t: u32, held: bool, target: BKind, size: i32, from: String },
+    Assault { t: u32, held: bool, target: BKind, size: i32, from: String, force: Force },
 }
 
 #[derive(Clone, Debug)]
@@ -314,6 +321,8 @@ pub struct Building {
     pub grown: u32,
     pub curse_r: i32,
     pub hits: Vec<(Id, i32)>,
+    /// The tick it was last struck by the Hold (the Sunken Citadel wakes when struck).
+    pub struck_at: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -410,6 +419,9 @@ pub enum Ev {
     /// Something that matters happened here: a death, a loss, a nest cleared, an assault
     /// (document 07). It stays on the top line, and the view can jump to it.
     News(String, (i32, i32)),
+    /// A strike that failed, on this square: 1 blocked (Defence), 2 dodged, 3 resisted
+    /// (documents 08 and 09: every strike shows how it ended).
+    Struck((i32, i32), u8),
 }
 
 pub struct World {
@@ -454,8 +466,8 @@ pub struct World {
     pub chronicle: Vec<Rec>,
     /// Gorf's assaults, declared and sent (document 07).
     pub assaults: Vec<Assault>,
-    /// Things the Hold did that Gorf will answer, not yet answered.
-    pub provoked: i32,
+    /// Things the Hold did that Gorf will answer, not yet answered, as the force each calls up.
+    pub stirs: Vec<Force>,
     /// When Gorf last declared an assault, or the scenario began.
     pub last_declared: u32,
     /// Marks left on the map after assaults: where, and whether it held.
@@ -468,19 +480,55 @@ pub struct World {
     pub hollow_reached: bool,
     /// Which of the map's wild patches the Hold has found.
     pub wild_found: Vec<bool>,
+    /// Gorf's bog (document 09): how far the citadel's curse reaches, in squares from it.
+    pub bog_curse: i32,
+    /// Whether each of the last assaults was held, newest last, for the bog's assault sizes.
+    pub held_log: Vec<bool>,
+    /// What Gorf's eye saw when it chose the last assault: the force, and its rounds (None for
+    /// NEVER), for the declaration and the end account.
+    pub eye_saw: Option<(Force, Option<i32>)>,
+    /// Whether the Star Pond's dew has run out and been told (document 09: light burns it).
+    pub pond_dry: bool,
 }
 
-/// One of Gorf's assaults (document 07): declared a day ahead, aimed at a named building.
+/// Which of Gorf's forces an assault is (document 08): each needs its own answer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Force {
+    /// From a heron nest, by day: beaks test Defence; herons dodge slings.
+    Herons,
+    /// From Gorf's Hollow, slowly: jaws test Defence; shells turn spears and shovels.
+    Turtles,
+    /// From a Gorf's Stone, at night: a chill tests Resistance; only light touches a wisp.
+    Wisps,
+}
+
+impl Force {
+    pub fn kind(self) -> Kind {
+        match self {
+            Force::Herons => Kind::Heron,
+            Force::Turtles => Kind::Turtle,
+            Force::Wisps => Kind::Wisp,
+        }
+    }
+
+    /// What it's called in a line of news, by number: "6 HERONS", "1 SNAPPING TURTLE".
+    pub fn count(self, n: i32) -> String {
+        count_of(n, kind(self.kind()).name)
+    }
+}
+
+/// One of Gorf's assaults (documents 07 and 08): declared a day ahead, aimed at a named building.
 #[derive(Clone, Debug)]
 pub struct Assault {
-    /// The nest it comes from, and the building it's aimed at.
+    /// Which force it is, the lair it comes from, and the building it's aimed at.
+    pub force: Force,
     pub from: Id,
     pub target: Id,
     pub size: i32,
     /// When it was declared, and when it sets off.
     pub declared: u32,
     pub at: u32,
-    /// Its herons, once it has set off.
+    /// Its creatures, once it has set off.
     pub herons: Vec<Id>,
     pub done: bool,
 }
@@ -650,7 +698,8 @@ impl Creature {
     pub fn dry_half(&self) -> bool {
         self.gear.iter().any(|g| item(g.1).dry_half)
     }
-    /// The skill modifier: practice, attribute, items, conditions and the shell.
+    /// The skill modifier, as RockCollector adds it up: practice, the creature type's bonus,
+    /// items, conditions and the key attribute.
     pub fn skill(&self, s: Skill) -> i32 {
         let mut m = self.skills[s as usize].floor() as i32 + mod_of(self.attr(key_attr(s)));
         for (_, g) in &self.gear {
@@ -673,11 +722,21 @@ impl Creature {
                 _ => 0,
             };
         }
-        if matches!(s, Skill::Defense | Skill::Dodge | Skill::Resistance) {
-            m += self.info().shell;
-        }
+        m += self.info().skill_bonus.iter().filter(|b| b.0 == s).map(|b| b.1).sum::<i32>();
         m
     }
+    /// How it crosses the map: axolotls, the Olm and turtles swim (document 09's habits).
+    pub fn mover(&self) -> crate::terrain::Mover {
+        use crate::terrain::Mover;
+        if self.info().flies {
+            Mover::Flies
+        } else if matches!(self.kind, Kind::Axolotl | Kind::Olm | Kind::Turtle) {
+            Mover::Swims
+        } else {
+            Mover::Walks
+        }
+    }
+
     pub fn move_ticks(&self) -> i32 {
         let mut t = self.info().walk;
         for (c, s, _) in &self.conds {
@@ -714,7 +773,11 @@ impl World {
         let mut w = World {
             t: 0,
             rng: Rng::new(seed),
-            map: if scen == Scen::Starfall { Map::starfall() } else { Map::new() },
+            map: match scen {
+                Scen::Starfall => Map::starfall(),
+                Scen::Bog => Map::bog(),
+                Scen::Hollow => Map::new(),
+            },
             cs: Vec::new(),
             bs: Vec::new(),
             spots: Vec::new(),
@@ -746,17 +809,22 @@ impl World {
             had: Vec::new(),
             chronicle: Vec::new(),
             assaults: Vec::new(),
-            provoked: 0,
+            stirs: Vec::new(),
             last_declared: 0,
             marks: Vec::new(),
             called_at: None,
             grown_to: 0,
             hollow_reached: false,
             wild_found: Vec::new(),
+            bog_curse: BOG_CURSE_START,
+            held_log: Vec::new(),
+            eye_saw: None,
+            pond_dry: false,
         };
         match scen {
             Scen::Hollow => w.setup(),
             Scen::Starfall => w.setup_starfall(),
+            Scen::Bog => w.setup_bog(),
         }
         // Gorf's first quiet assault counts from the scenario's start (document 07).
         w.last_declared = w.t;
@@ -946,6 +1014,74 @@ impl World {
     }
 
     /// The first scenario's start (document 05).
+    /// Gorf's bog (document 09): the Hold on its island with the Star Pond and one Sun Orb, the
+    /// Sunken Citadel in the middle with Gorf inside, two nests, two Gorf's Stones and a roost.
+    fn setup_bog(&mut self) {
+        use crate::terrain::bog::*;
+        let hall = self.place_bld(BKind::Hall, HALL, true);
+        let burrow = self.place_bld(BKind::Burrow, BURROW, true);
+        let loft = self.place_bld(BKind::TwigLoft, TWIG_LOFT, true);
+        let chorus = self.place_bld(BKind::ChorusLog, CHORUS_LOG, true);
+        let toads = self.place_bld(BKind::ToadHall, TOAD_HALL, true);
+        let pond = self.place_bld(BKind::StarPond, STAR_POND, true);
+        {
+            let h = self.b_mut(hall);
+            h.add(Item::Dew, BOG_START_DEW);
+            h.add(Item::Fungiwood, 6);
+            h.add(Item::CapIngot, 3);
+            h.add(Item::WoodenShovel, 4);
+            h.add(Item::SunOrb, 1);
+        }
+        // The first axolotl is the Elder's choice: hatching at the Pond starts off.
+        self.b_mut(pond).auto_hatch = false;
+        for i in 0..8 {
+            let c = self.spawn(Kind::Newt, hall, Team::Hold);
+            if i == 0 {
+                self.c_mut(c).name = "TWEN".into();
+            }
+        }
+        for _ in 0..2 {
+            self.spawn(Kind::Caecilian, burrow, Team::Hold);
+            self.spawn(Kind::TreeFrog, loft, Team::Hold);
+        }
+        self.spawn(Kind::ChorusToad, chorus, Team::Hold);
+        for (name, tr) in [("PIP", Trait::Bold), ("BUFO", Trait::Timid)] {
+            let c = self.spawn(Kind::Toad, toads, Team::Hold);
+            let c = self.c_mut(c);
+            c.name = name.into();
+            c.trait_ = tr;
+            c.gear.push((Slot::Sling, Item::Slingshot));
+            c.purse = 10;
+        }
+        for s in self.spots.iter_mut() {
+            if s.owner == hall {
+                s.state = 2;
+            }
+        }
+        for p in NESTS {
+            let n = self.place_bld(BKind::Nest, p, true);
+            self.fill_lair(n, 3);
+        }
+        for p in STONES {
+            let s = self.place_bld(BKind::GorfStone, p, true);
+            self.b_mut(s).grown = self.t;
+        }
+        let roost = self.place_bld(BKind::CrowRoost, ROOST, true);
+        self.fill_lair(roost, 3);
+        let cit = self.place_bld(BKind::Citadel, CITADEL, true);
+        self.fill_lair(cit, 3);
+        let g = self.spawn(Kind::Gorf, cit, Team::Gorf);
+        {
+            let g = self.c_mut(g);
+            g.level = 10;
+            g.name = "GORF".into();
+            g.task = Task::Guard;
+            g.inside = Some(cit);
+        }
+        self.newest_bld = HALL;
+        self.reveal_all_near();
+    }
+
     fn setup(&mut self) {
         use places::*;
         let hall = self.place_bld(BKind::Hall, HALL, true);
@@ -1027,12 +1163,31 @@ impl World {
         self.reveal_all_near();
     }
 
+    /// Fill a lair with `n` of its first kind; the Sunken Citadel instead gets its herons and
+    /// turtles, up to `n` each (its wisps come out at night).
     pub fn fill_lair(&mut self, b: Id, n: i32) {
-        let k = bld(self.b(b).kind).houses[0].0;
         let team = self.b(b).team;
+        if self.b(b).kind == BKind::Citadel {
+            let level = self.garrison_level();
+            for k in [Kind::Heron, Kind::Turtle] {
+                for _ in 0..n {
+                    let c = self.spawn(k, b, team);
+                    if let Some(i) = self.ci(c) {
+                        self.cs[i].level = self.cs[i].level.max(level);
+                    }
+                }
+            }
+            return;
+        }
+        let k = bld(self.b(b).kind).houses[0].0;
         for _ in 0..n {
             self.spawn(k, b, team);
         }
+    }
+
+    /// Gorf's seat: his Hollow, or in the bog his Sunken Citadel.
+    pub fn gorf_seat(&self) -> Option<Id> {
+        self.find_bld(BKind::GorfHollow).or_else(|| self.find_bld(BKind::Citadel))
     }
 
     pub fn place_bld(&mut self, k: BKind, pos: (i32, i32), built: bool) -> Id {
@@ -1066,6 +1221,7 @@ impl World {
             grown: 0,
             curse_r: 1,
             hits: Vec::new(),
+            struck_at: None,
         };
         // Workshops keep their own inputs (document 01's fix).
         for m in info.makes {
@@ -1204,6 +1360,7 @@ impl World {
             wave: false,
             wave_until: 0,
             regrown: 0,
+            struck: None,
             bubble: None,
             aim: None,
             last_hit: 0,
@@ -1229,6 +1386,10 @@ impl World {
             }
             Kind::Turtle => {
                 c.orb = Some([Item::SunOrb, Item::ClargentOrb, Item::MeteorOrb][self.rng.r(0, 3) as usize]);
+                // The bog's turtles have the Ghoul's +10 Resistance (document 09).
+                if self.scen == Scen::Bog {
+                    c.skills[Skill::Resistance as usize] += BOG_TURTLE_RESISTANCE as f32;
+                }
             }
             _ => {}
         }
@@ -1465,7 +1626,7 @@ impl World {
         match self.over {
             Some(false) => {
                 let assault = self.chronicle.iter().rev().find_map(|r| match r {
-                    Rec::Assault { held: false, target: BKind::Hall, size, from, .. } => Some((*size, from.clone())),
+                    Rec::Assault { held: false, target: BKind::Hall, size, from, force, .. } => Some((*size, from.clone(), *force)),
                     _ => None,
                 });
                 let by = self.chronicle.iter().rev().find_map(|r| match r {
@@ -1473,7 +1634,7 @@ impl World {
                     _ => None,
                 });
                 out.push(match (assault, by) {
-                    (Some((n, from)), _) => format!("THE HALL FELL AT {when} TO {} FROM {from}.", some("HERON", n as usize)),
+                    (Some((n, from, f)), _) => format!("THE HALL FELL AT {when} TO {} FROM {from}.", f.count(n)),
                     (None, Some(k)) => format!("THE HALL FELL AT {when} TO {}.", with_a(kind(k).name)),
                     _ => format!("THE HALL FELL AT {when}."),
                 });
@@ -1502,7 +1663,7 @@ impl World {
                 let mut names: Vec<(i32, String)> = self
                     .bs
                     .iter()
-                    .find(|b| b.kind == BKind::GorfHollow)
+                    .find(|b| matches!(b.kind, BKind::GorfHollow | BKind::Citadel))
                     .map(|h| h.hits.iter().filter_map(|(id, n)| self.cs.iter().find(|c| c.id == *id && c.team == Team::Hold).map(|c| (*n, c.name.clone()))).collect())
                     .unwrap_or_default();
                 names.sort_by(|a, b| b.0.cmp(&a.0));
@@ -1596,6 +1757,10 @@ impl World {
             self.over = Some(true);
             self.events.push(Ev::Won);
             self.say("GORF'S HOLLOW IS BROKEN. THE MARSH IS FREE.");
+        } else if self.scen == Scen::Bog && !self.bs.iter().any(|b| b.kind == BKind::Citadel && !b.dead) {
+            self.over = Some(true);
+            self.events.push(Ev::Won);
+            self.say("THE SUNKEN CITADEL IS BROKEN. THE BOG IS FREE.");
         }
     }
 
@@ -1687,7 +1852,7 @@ impl World {
             None => true,
         };
         if need {
-            let path = self.map.find_path(pos, to, adj, flies, 6000).unwrap_or_default();
+            let path = self.map.find_path_as(pos, to, adj, self.cs[i].mover(), 6000).unwrap_or_default();
             self.cs[i].path = path;
             self.cs[i].goal = Some((to, adj));
             if self.cs[i].path.is_empty() {
@@ -1697,12 +1862,13 @@ impl World {
             }
         }
         let next = self.cs[i].path.remove(0);
-        if !flies && self.map.blocks_walk(next.0, next.1) && dist(next, to) > adj {
+        let mover = self.cs[i].mover();
+        if !flies && self.map.blocks(next.0, next.1, mover) && dist(next, to) > adj {
             self.cs[i].path.clear();
             self.cs[i].busy = 10;
             return false;
         }
-        let ticks = if flies { self.cs[i].move_ticks() } else { self.cs[i].move_ticks() * self.map.step_cost(next.0, next.1) / 10 };
+        let ticks = if flies { self.cs[i].move_ticks() } else { self.cs[i].move_ticks() * self.map.step_cost_as(next.0, next.1, mover) / 10 };
         let c = &mut self.cs[i];
         c.from = c.pos;
         c.pos = next;

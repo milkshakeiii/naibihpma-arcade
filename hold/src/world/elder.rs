@@ -16,12 +16,15 @@ pub enum Answer {
     Taken,
     /// A sunk star, and this hero can't dive (Starfall).
     CantDive,
+    /// No strike it has would hit the target on better than a natural 20.
+    CantHurt,
 }
 
 impl Answer {
     pub fn text(self) -> String {
         match self {
             Answer::CantDive => "CAN'T DIVE".into(),
+            Answer::CantHurt => "CAN'T HURT IT".into(),
             Answer::Wants(n) => format!("WANTS {n}"),
             Answer::TooDry => "TOO DRY".into(),
             Answer::TooWeak => "TOO WEAK".into(),
@@ -97,6 +100,15 @@ impl World {
         if c.hp() * 2 < c.max_hp() {
             return Answer::Hurt;
         }
+        // A foe its strikes can't hurt: it says so, whatever the reward (RockCollector's
+        // three defences decide it).
+        if let (RKind::Attack, RTarget::Creature(e)) = (f.kind, f.target) {
+            if let Some(k) = self.ci(e) {
+                if !self.can_hurt(i, &self.cs[k]) {
+                    return Answer::CantHurt;
+                }
+            }
+        }
         let Some(tp) = self.target_pos(f.target) else { return Answer::TooWeak };
         let d = self.target_danger(f.target);
         let company: i32 = f.takers.iter().filter_map(|t| self.ci(*t)).map(|k| self.cs[k].enc()).sum();
@@ -157,7 +169,7 @@ impl World {
         for (id, a) in self.candidates(f) {
             let b = match a {
                 Answer::Wants(n) if n > dew => Bubble::Dew,
-                Answer::TooWeak => Bubble::Skull,
+                Answer::TooWeak | Answer::CantHurt => Bubble::Skull,
                 Answer::TooDry => Bubble::Sun,
                 Answer::Hurt => Bubble::Heart,
                 _ => continue,
@@ -434,7 +446,7 @@ impl World {
             }
             (RKind::Guard, RTarget::Bldg(b)) => {
                 self.cs[i].said = "STANDING GUARD".into();
-                if let Some(e) = self.nearest_enemy(i, 6) {
+                if let Some(e) = self.nearest_hurtable(i, 6) {
                     return self.do_fight_pub(i, e) && false;
                 }
                 let door = self.b(b).door();

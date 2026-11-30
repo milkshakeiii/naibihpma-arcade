@@ -118,6 +118,8 @@ pub struct ItemInfo {
     pub healing: i32,
     pub dry_half: bool,
     pub orb: bool,
+    /// Protection against conditions while it's worn (RockCollector's condition protection).
+    pub protect: &'static [(Cond, i32)],
 }
 
 const NO: ItemInfo = ItemInfo {
@@ -141,6 +143,7 @@ const NO: ItemInfo = ItemInfo {
     healing: 0,
     dry_half: false,
     orb: false,
+    protect: &[],
 };
 
 /// A name with "A" or "AN" before it: "A SLINGSHOT", "AN IRON SPEAR".
@@ -443,6 +446,8 @@ pub struct CondInfo {
     pub move_ticks: i32,
     pub harmful: bool,
     pub guard: Option<usize>,
+    /// Protection against other conditions while this one lasts (RockCollector).
+    pub protect: &'static [(Cond, i32)],
 }
 
 pub fn cond(c: Cond) -> &'static CondInfo {
@@ -458,6 +463,7 @@ pub fn cond(c: Cond) -> &'static CondInfo {
         move_ticks: 0,
         harmful: false,
         guard: None,
+        protect: &[],
     };
     match c {
         Cond::Bolstered => &CondInfo { name: "BOLSTERED", duration: 2000, attrs: [4, 0, 4, 0, 0, 2], ..Z },
@@ -510,6 +516,8 @@ pub enum Ability {
     SnakeBite,
     Peck,
     Jaws,
+    /// A wisp's touch: weaponless, against Resistance.
+    Chill,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -531,6 +539,9 @@ pub struct AbilityInfo {
     pub skill: Skill,
     pub cond: Option<(Cond, i32, i32)>,
     pub weapons: &'static [WSkill],
+    /// The creature's own weapon, as Testario's skeletons carry axes: a melee weapon strike,
+    /// rolled against Defence, not a weaponless one against Resistance (RockCollector).
+    pub natural: bool,
 }
 
 pub fn ability(a: Ability) -> &'static AbilityInfo {
@@ -547,6 +558,7 @@ pub fn ability(a: Ability) -> &'static AbilityInfo {
         skill: Skill::Repair,
         cond: None,
         weapons: &[],
+        natural: false,
     };
     match a {
         Gathering => &AbilityInfo { name: "GATHERING", cooldown: 60, skill: Skill::Gathering, ..W },
@@ -663,6 +675,7 @@ pub fn ability(a: Ability) -> &'static AbilityInfo {
             recharge: 25,
             dmg: (1, 4),
             skill: Skill::Spears,
+            natural: true,
             ..W
         },
         SnakeBite => &AbilityInfo {
@@ -672,15 +685,19 @@ pub fn ability(a: Ability) -> &'static AbilityInfo {
             recharge: 20,
             dmg: (1, 6),
             skill: Skill::Biting,
+            // Weaponless, as the Triblings' Bite is: it rolls against Resistance.
             ..W
         },
+        // Crows pelt from the air with stones: a ranged strike of their own, against Dodge.
         Peck => &AbilityInfo {
-            name: "PECK",
+            name: "DROPPED STONE",
             kind: AKind::Attack,
             cooldown: 15,
             recharge: 15,
+            range: 3,
             dmg: (1, 3),
-            skill: Skill::Biting,
+            skill: Skill::Slingshots,
+            natural: true,
             ..W
         },
         Jaws => &AbilityInfo {
@@ -690,6 +707,16 @@ pub fn ability(a: Ability) -> &'static AbilityInfo {
             recharge: 40,
             dmg: (2, 8),
             skill: Skill::Biting,
+            natural: true,
+            ..W
+        },
+        Chill => &AbilityInfo {
+            name: "CHILL",
+            kind: AKind::Attack,
+            cooldown: 30,
+            recharge: 30,
+            dmg: (1, 4),
+            skill: Skill::Energy,
             ..W
         },
     }
@@ -755,8 +782,9 @@ pub struct KindInfo {
     pub flies: bool,
     pub size: i32,
     pub sight: i32,
-    /// Bonus to defence, dodge and resistance (the turtle's shell).
-    pub shell: i32,
+    /// Skill bonuses for every creature of this kind, as Testario's Ghoul has +10 to defence,
+    /// resistance and dodge (RockCollector's creature type bonuses).
+    pub skill_bonus: &'static [(Skill, i32)],
     /// Small enough for a snake to swallow.
     pub small: bool,
     pub names: &'static [&'static str],
@@ -774,7 +802,7 @@ const K: KindInfo = KindInfo {
     flies: false,
     size: 1,
     sight: 6,
-    shell: 0,
+    skill_bonus: &[],
     small: false,
     names: &[],
 };
@@ -907,6 +935,8 @@ pub fn kind(k: Kind) -> &'static KindInfo {
             walk: 8,
             flies: true,
             sight: 7,
+            // Quick: slings mostly miss it. Its beak is a spear it was born with.
+            skill_bonus: &[(Skill::Dodge, 6), (Skill::Spears, 2)],
             ..K
         },
         Snake => &KindInfo {
@@ -916,6 +946,8 @@ pub fn kind(k: Kind) -> &'static KindInfo {
             attrs: [2, 2, 0, 0, 0, 0],
             abilities: &[(A::SnakeBite, 1)],
             dry: DryClass::Never,
+            // Cold-blooded and hard to dazzle: light does little.
+            skill_bonus: &[(Skill::Resistance, 6)],
             ..K
         },
         Crow => &KindInfo {
@@ -927,6 +959,7 @@ pub fn kind(k: Kind) -> &'static KindInfo {
             dry: DryClass::Never,
             walk: 6,
             flies: true,
+            skill_bonus: &[(Skill::Dodge, 4)],
             ..K
         },
         Wisp => &KindInfo {
@@ -934,9 +967,12 @@ pub fn kind(k: Kind) -> &'static KindInfo {
             role: Role::Enemy,
             hp: (4, 2),
             attrs: [0, 0, 0, 2, 0, 0],
+            abilities: &[(A::Chill, 1)],
             dry: DryClass::Never,
             walk: 12,
             flies: true,
+            // Weapons pass through a spirit: only light (weaponless strikes) touches it.
+            skill_bonus: &[(Skill::Defense, 10), (Skill::Dodge, 10)],
             ..K
         },
         Turtle => &KindInfo {
@@ -947,7 +983,8 @@ pub fn kind(k: Kind) -> &'static KindInfo {
             abilities: &[(A::Jaws, 1)],
             dry: DryClass::Never,
             walk: 20,
-            shell: 6,
+            // Its shell turns spears and shovels; it's too slow to dodge a sling.
+            skill_bonus: &[(Skill::Defense, 10), (Skill::Resistance, 4)],
             ..K
         },
         Gorf => &KindInfo {
@@ -957,6 +994,7 @@ pub fn kind(k: Kind) -> &'static KindInfo {
             attrs: [2, 2, 4, 6, 6, 4],
             dry: DryClass::Never,
             sight: 12,
+            skill_bonus: &[(Skill::Defense, 6), (Skill::Dodge, 6), (Skill::Resistance, 6)],
             ..K
         },
     }
@@ -977,6 +1015,19 @@ pub enum SpotKind {
 pub enum When {
     Damp,
     Night,
+}
+
+/// What a planted fern in a fern bed gives a pick. For now the same as a natural fern; it's
+/// kept apart so it can be tuned on its own (Henry found two beds too generous, 2026-11-29).
+pub const BED_FERN_DEW: i32 = 20;
+
+/// What a pick of a spot gives, by the kind of building it's by (None: wild).
+pub fn spot_yield(owner: Option<BKind>, s: SpotKind) -> i32 {
+    if owner == Some(BKind::FernBed) && s == SpotKind::Fern {
+        BED_FERN_DEW
+    } else {
+        spot(s).n
+    }
 }
 
 /// What the player calls a spot: the plant that grows there.
@@ -1103,6 +1154,9 @@ pub enum BKind {
     WatchStump,
     /// A bed of ferns you build where you want dew (document 07).
     FernBed,
+    /// Gorf's seat in the bog (document 09): herons on its towers, turtles at its gate, wisps
+    /// at its windows by night.
+    Citadel,
 }
 
 pub const HOLD_BUILDINGS: [BKind; 18] = [
@@ -1452,6 +1506,20 @@ pub fn bld(b: BKind) -> &'static BInfo {
             rest: (3, 20),
             ..B0
         },
+        // Every one of Gorf's forces sets out from it (document 09); it hatches whichever of its
+        // garrisons is short, wisps only at night.
+        Citadel => &BInfo {
+            name: "THE SUNKEN CITADEL",
+            fp: (5, 4),
+            hp: 2400,
+            houses: &[(Kind::Heron, 3), (Kind::Turtle, 3), (Kind::Wisp, 3), (Kind::Gorf, 1)],
+            hatch: 1200,
+            team: Team::Gorf,
+            demolition: 20,
+            difficulty: 20,
+            rest: (3, 20),
+            ..B0
+        },
     }
 }
 
@@ -1516,6 +1584,19 @@ pub const HATCH_PRICE: i32 = 40;
 pub const REGROW_PER_LEVEL: i32 = 30;
 /// The dew in the Hall when a scenario starts.
 pub const START_DEW: i32 = 200;
+/// Gorf's bog starts leaner (document 09).
+pub const BOG_START_DEW: i32 = 150;
+/// How far the citadel's curse reaches at the start, and how far each assault not held pushes
+/// it toward the Hold (and each held, or each stone felled, pulls it back) (document 09).
+pub const BOG_CURSE_START: i32 = 8;
+pub const BOG_CURSE_STEP: i32 = 3;
+/// The bog's snapping turtles get this much more Resistance, for the Ghoul's +10 in all
+/// (document 09): light no longer answers every force.
+/// How long the Sunken Citadel stays awake after it's struck, hatching its garrison fast.
+pub const CITADEL_WAKES: u32 = 30 * 15;
+/// How far the bog's hunting habits look: spearmen for herons, axolotls for wisps.
+pub const BOG_HABIT_RANGE: i32 = 20;
+pub const BOG_TURTLE_RESISTANCE: i32 = 6;
 pub const BUILDERS: usize = 4;
 pub const PUDDLE_COST: i32 = 5;
 

@@ -54,6 +54,20 @@ impl World {
         }
     }
 
+    /// How many of a procession's wisps haunt a building (document 08). While any do, it stops
+    /// working: no hatching, no crafting, nothing carried in or out.
+    pub fn haunted(&self, b: Id) -> usize {
+        let Some(bi) = self.bi(b) else { return 0 };
+        let bb = &self.bs[bi];
+        self.cs.iter().filter(|c| c.alive() && c.kind == Kind::Wisp && c.wave && c.aim == Some(b) && bb.dist_to(c.pos) <= 2).count()
+    }
+
+    /// What a pick of this spot gives when nothing has drained it.
+    pub fn pick_yield(&self, s: &Spot) -> i32 {
+        let owner = if s.owner == WILD { None } else { self.bi(s.owner).map(|bi| self.bs[bi].kind) };
+        spot_yield(owner, s.kind)
+    }
+
     /// Why a spot isn't ripening just now, or None if it is: a spot ripens only while its ground
     /// is damp (rain, damp ground or night; document 01), puffballs only at night, no fern on
     /// open ground in a dry spell, and nothing on Gorf's cursed ground.
@@ -120,7 +134,7 @@ impl World {
             }
         }
         for b in self.bs.iter() {
-            if b.id == dst.id || b.team != Team::Hold || !b.done() {
+            if b.id == dst.id || b.team != Team::Hold || !b.done() || self.haunted(b.id) > 0 {
                 continue;
             }
             let mut have = self.spare(b, item);
@@ -164,7 +178,7 @@ impl World {
         let mut order: Vec<&Building> = self
             .bs
             .iter()
-            .filter(|b| b.team == Team::Hold && !b.dead && (b.done() || !b.res.is_empty()))
+            .filter(|b| b.team == Team::Hold && !b.dead && (b.done() || !b.res.is_empty()) && self.haunted(b.id) == 0)
             .collect();
         order.sort_by_key(|b| (b.res.is_empty() as i32, dist(pos, b.door())));
         for dst in order {
@@ -202,8 +216,8 @@ impl World {
                 }
             }
         }
-        // Spare dew goes to the Hall, which keeps whatever no one else wants.
-        let hall = self.hall()?;
+        // Spare dew goes to the Hall, which keeps whatever no one else wants, unless it's haunted.
+        let hall = self.hall().filter(|h| self.haunted(*h) == 0)?;
         let mut best: Option<(i32, Src, i32)> = None;
         for (gi, g) in self.ground.iter().enumerate() {
             if !g.gone && g.item == Item::Dew && g.claim.is_none() {
@@ -214,7 +228,7 @@ impl World {
             }
         }
         for b in self.bs.iter() {
-            if b.id != hall && b.team == Team::Hold && b.done() {
+            if b.id != hall && b.team == Team::Hold && b.done() && self.haunted(b.id) == 0 {
                 let s = self.spare(b, Item::Dew);
                 if s > 0 {
                     let d = dist(pos, b.door());
@@ -371,7 +385,7 @@ impl World {
         self.cs[i].said = if s.kind == SpotKind::Fern { "PICKING DEW".into() } else { "PICKING FUNGUS".into() };
         if self.spots[si].progress >= info.work * 1000 + info.ripen {
             // Done: what it gives drops at the spot, and the spot goes back or is used up.
-            let n = (info.n - self.spots[si].drained).max(0);
+            let n = (self.pick_yield(&self.spots[si]) - self.spots[si].drained).max(0);
             let pos = self.spots[si].pos;
             let sp = &mut self.spots[si];
             sp.claim = None;
@@ -440,7 +454,7 @@ impl World {
             Kind::Daot => Skill::Enchanting,
             _ => return None,
         };
-        let mut bs: Vec<&Building> = self.bs.iter().filter(|b| b.team == Team::Hold && b.done() && b.crafter.is_none()).collect();
+        let mut bs: Vec<&Building> = self.bs.iter().filter(|b| b.team == Team::Hold && b.done() && b.crafter.is_none() && self.haunted(b.id) == 0).collect();
         bs.sort_by_key(|b| dist(c.pos, b.door()));
         for b in bs {
             for it in b.info().makes {
@@ -575,7 +589,7 @@ impl World {
         let mut out = Vec::new();
         for bi in sites {
             let Some(src) = self.bs[bi].src else { continue };
-            let Some(si) = self.bi(src) else { continue };
+            let Some(si) = self.bi(src).filter(|&si| !self.bs[si].dead) else { continue };
             for &(it, n) in bld(self.bs[bi].kind).cost {
                 let p = match pools.iter().position(|e| e.0 == (src, it)) {
                     Some(p) => p,
@@ -602,6 +616,22 @@ impl World {
         out
     }
 
+    /// A site whose building was destroyed waits at the nearest standing one of that kind, and
+    /// sets its price aside there. With none standing it waits, and its panel says why. (It used
+    /// to stay tied to the ruin: nothing was carried for it, and its materials lay where they
+    /// were picked.)
+    fn move_site(&mut self, bi: usize) {
+        let k = self.bs[bi].kind;
+        let Some(sk) = bld(k).src else { return };
+        let at = self.bs[bi].centre();
+        let Some(ns) = self.bs.iter().filter(|b| b.kind == sk && b.team == Team::Hold && !b.dead && !b.site).min_by_key(|b| b.dist_to(at)).map(|b| b.id) else { return };
+        for (it, n) in bld(k).cost {
+            self.b_mut(ns).reserve(*it, *n);
+        }
+        self.bs[bi].src = Some(ns);
+        self.note(format!("THE {} SITE NOW WAITS AT THE NEW {}.", bld(k).name.trim_start_matches("THE "), bld(sk).name.trim_start_matches("THE ")));
+    }
+
     /// Sites gather their cost at the building they're built from; buildings hatch.
     pub(crate) fn sites_and_hatching(&mut self) {
         let t = self.t;
@@ -615,6 +645,11 @@ impl World {
             }
             if b.site {
                 let Some(src) = b.src else { continue };
+                // The building it waits at was destroyed: it waits at another of that kind.
+                if self.bi(src).is_none_or(|si| self.bs[si].dead) {
+                    self.move_site(bi);
+                    continue;
+                }
                 let Some(si) = self.bi(src) else {
                     continue;
                 };
@@ -635,7 +670,7 @@ impl World {
                 }
                 continue;
             }
-            if self.bs[bi].team != Team::Hold || !self.bs[bi].done() || self.lesson {
+            if self.bs[bi].team != Team::Hold || !self.bs[bi].done() || self.lesson || self.haunted(self.bs[bi].id) > 0 {
                 continue;
             }
             if let Some((k, ready)) = self.bs[bi].hatching {

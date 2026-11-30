@@ -1,8 +1,8 @@
 //! Play a scenario headless with a scripted Elder and print how it goes.
 //!     cargo run --release --bin probe            five seeds, the summary
 //!     cargo run --release --bin probe -- 3 -v    one seed, every five minutes and the log
-//! Options: --starfall; --ten (seeds 1 to 10); the Elder: --none, --idle, --random, --heroes,
-//! --sprawl, or the steady one without a lever: --without=guard|call|stumps|gear|order.
+//! Options: --starfall or --bog; --ten (seeds 1 to 10), --twenty (11 to 30); the Elder: --none, --idle, --random, --heroes,
+//! --sprawl, --smart, --plus (steady plus one rule), --everything, or the steady one without a lever: --without=guard|call|stumps|gear|order.
 
 use hold::bot::{Bot, Lever, Style};
 use hold::data::*;
@@ -22,6 +22,12 @@ fn main() {
         Style::HeroesOnly
     } else if has("--sprawl") {
         Style::Sprawl
+    } else if has("--smart") {
+        Style::Smart
+    } else if has("--plus") {
+        Style::SteadyPlus
+    } else if has("--everything") {
+        Style::Everything
     } else {
         Style::Steady
     };
@@ -33,10 +39,17 @@ fn main() {
         "order" => Lever::Order,
         other => panic!("no lever {other}"),
     });
-    let scen = if args.iter().any(|a| a == "--starfall") { Scen::Starfall } else { Scen::Hollow };
+    let scen = if args.iter().any(|a| a == "--starfall") {
+        Scen::Starfall
+    } else if args.iter().any(|a| a == "--bog") {
+        Scen::Bog
+    } else {
+        Scen::Hollow
+    };
     let seeds: Vec<u64> = match args.get(1).and_then(|s| s.parse().ok()) {
         Some(s) => vec![s],
         None if has("--ten") => (1..=10).collect(),
+        None if has("--twenty") => (11..=30).collect(),
         None => (1..=5).collect(),
     };
     let mut rows = Vec::new();
@@ -84,7 +97,13 @@ fn main() {
         let fell = w.chronicle.iter().filter(|r| matches!(r, hold::world::Rec::Assault { held: false, .. })).count();
         let lost = w.chronicle.iter().filter(|r| matches!(r, hold::world::Rec::Lost { .. })).count();
         let heroes = w.chronicle.iter().filter(|r| matches!(r, hold::world::Rec::Fell { hero: true, .. })).count();
-        println!("seed {seed}: {result}; deaths {}, kills {}; assaults held {held} fell {fell}; buildings lost {lost}; heroes died {heroes}", w.stats.deaths, w.stats.kills);
+        // Each assault in turn: its force's first letter, its size, + held or - not.
+        let seq: Vec<String> = w
+            .chronicle
+            .iter()
+            .filter_map(|r| if let hold::world::Rec::Assault { held, size, force, target, .. } = r { Some(format!("{}{}{}{}", &format!("{force:?}")[..1], size, if *held { "+" } else { "-" }, if *held { String::new() } else { format!("({})", &format!("{target:?}")[..4.min(format!("{target:?}").len())]) })) } else { None })
+            .collect();
+        println!("seed {seed}: {result}; deaths {}, kills {}; assaults held {held} fell {fell}; buildings lost {lost}; heroes died {heroes}  {}", w.stats.deaths, w.stats.kills, seq.join(" "));
         rows.push(w);
     }
     println!("won {won}, lost {lost}, unfinished {open}");

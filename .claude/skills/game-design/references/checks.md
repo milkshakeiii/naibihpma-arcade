@@ -99,6 +99,13 @@ Once there's a build, test it with scripted players, not only a good one:
 - one that chooses at random, which must lose most games
 - the good one with one lever taken away at a time; if it doesn't do worse, that lever decides nothing, and it gets made to matter or cut
 
+**A simple heuristic shouldn't do well** (Henry, 2026-11-29). A scripted player with a fixed plan, such as one build order and the usual rewards, may win the first scenario or two. In later scenarios it should mostly lose, unless a lot of smarts are put into it. So don't tune the game until the simple player wins. Show that the game can be won with a smarter one, which:
+- reads what's coming
+- prepares the counters
+- spends to adapt
+
+That smarter player must clearly beat the simple one. The gap between them is the evidence that decisions matter.
+
 Naibihpma Hold's `bin/probe --ten` (with `--idle`, `--random`, `--without=...`) is a worked example, and its README's "Stakes and signals" table shows what such a test finds.
 
 **Fails when:** nothing the player chooses can lose the game, or a loss can't be explained from what was on screen.
