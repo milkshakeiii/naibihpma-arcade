@@ -14,8 +14,23 @@ pub const TOP: i32 = 14;
 pub const PANEL: i32 = 56;
 pub const VIEW_H: i32 = FB_H - TOP - PANEL;
 
-/// The keys for the bottom bar's cards, left to right: the top letter row without R.
-pub const CARD_KEYS: [char; 11] = ['Q', 'W', 'E', 'T', 'Y', 'U', 'I', 'O', 'P', '[', ']'];
+/// The keys for the faction's pieces (then any Museum copies), left to right.
+pub const TOWER_KEYS: [char; 10] = ['E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', '[', ']'];
+pub const TAP_KEY: char = 'F';
+pub const RELAY_KEY: char = 'G';
+
+/// The key for a card in the bottom bar: Tap and Relay have their own, everything else takes
+/// the next key along E R T Y U I O P.
+pub fn card_key(items: &[(Kind, Faction)], i: usize) -> Option<char> {
+    match items.get(i)?.0 {
+        Kind::Tap => Some(TAP_KEY),
+        Kind::Relay => Some(RELAY_KEY),
+        _ => {
+            let n = items[..i].iter().filter(|it| !matches!(it.0, Kind::Tap | Kind::Relay)).count();
+            TOWER_KEYS.get(n).copied()
+        }
+    }
+}
 
 /// Input from the page, in order.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -782,14 +797,14 @@ impl Game {
         }
         match c {
             '1'..='4' => self.pick_slot(c as usize - '1' as usize),
-            'r' => self.rotate(1),
+            'q' => self.rotate(1),
             'x' => self.tool = if self.tool == Tool::Salvage { Tool::None } else { Tool::Salvage },
             'c' => {
                 if self.world.faction(self.active) == Faction::Lost {
                     self.tool = if self.tool == Tool::Turn { Tool::None } else { Tool::Turn };
                 }
             }
-            'g' => {
+            'h' => {
                 if self.screen == Screen::Plan {
                     self.try_order(Order::Advance);
                 }
@@ -803,11 +818,13 @@ impl Game {
             ',' => self.speed = (self.speed - 1).max(0),
             '.' => self.speed = (self.speed + 1).min(4),
             _ => {
-                // The top letter row picks the cards in the bottom bar, left to right (R is
-                // kept for turning). Each card shows its key.
-                if let Some(i) = CARD_KEYS.iter().position(|&o| o.to_ascii_lowercase() == c) {
-                    let w = if self.screen == Screen::Plan { &self.preview } else { &self.world };
-                    if let Some(&(k, f)) = crate::draw::palette_items(w, self.active).get(i) {
+                // E R T Y U I O P pick the faction's pieces, F the Tap, G the Relay. Each card
+                // shows its key.
+                let w = if self.screen == Screen::Plan { &self.preview } else { &self.world };
+                let items = crate::draw::palette_items(w, self.active);
+                let hit = (0..items.len()).find(|&i| card_key(&items, i).is_some_and(|k| k.to_ascii_lowercase() == c));
+                if let Some(i) = hit {
+                    if let Some(&(k, f)) = items.get(i) {
                         // The same key again puts it down.
                         if matches!(self.tool, Tool::Build { kind, look, .. } if kind == k && look == f) {
                             self.tool = Tool::None;
@@ -1284,17 +1301,19 @@ mod tests {
         assert_eq!(g.screen, Screen::Plan);
         g.push(In::Char('1'));
         assert!(matches!(g.tool, Tool::Bridge { slot: 0, .. }));
-        g.push(In::Char('r'));
+        g.push(In::Char('q'));
         assert!(matches!(g.tool, Tool::Bridge { rot: 1, .. }));
         g.push(In::Key(3, false));
         assert_eq!(g.tool, Tool::None);
-        // Q picks the first card, the faction's Source; T the fourth.
+        // E picks the first card, the faction's Source; T the third; F the Tap.
         let f = g.world.faction(0);
-        g.push(In::Char('q'));
+        g.push(In::Char('e'));
         assert!(matches!(g.tool, Tool::Build { kind, .. } if kind == f.roster()[0]));
         g.push(In::Char('t'));
-        assert!(matches!(g.tool, Tool::Build { kind, .. } if kind == f.roster()[3]));
-        g.push(In::Char('t'));
+        assert!(matches!(g.tool, Tool::Build { kind, .. } if kind == f.roster()[2]));
+        g.push(In::Char('f'));
+        assert!(matches!(g.tool, Tool::Build { kind: Kind::Tap, .. }));
+        g.push(In::Char('f'));
         assert_eq!(g.tool, Tool::None);
         g.push(In::Char(' '));
         assert_eq!(g.screen, Screen::Fight);

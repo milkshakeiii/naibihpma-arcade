@@ -1080,8 +1080,9 @@ fn panel(fb: &mut Fb, v: &V) {
                 let cost = format!("{}", st.cost);
                 fb.text(&cost, x + bw / 2 - Fb::text_width(&cost, 1) / 2, y + 33, if afford { WELL2 } else { DIM }, 1);
                 // Its key, in the top-left corner.
-                if let Some(i) = palette_items(w, a).iter().position(|&(pk, pf)| pk == k && pf == look) {
-                    if let Some(c) = CARD_KEYS.get(i) {
+                let items = palette_items(w, a);
+                if let Some(i) = items.iter().position(|&(pk, pf)| pk == k && pf == look) {
+                    if let Some(c) = card_key(&items, i) {
                         fb.text(&c.to_string(), x + 2, y + 2, YELLOW, 1);
                     }
                 }
@@ -1174,7 +1175,8 @@ fn button_tip(fb: &mut Fb, v: &V) {
         Btn::Piece(k, look) => {
             let age = if look == w.faction(a) { w.players[a as usize].age } else { w.players[a as usize].designs.iter().find(|d| d.0 == k && d.1 == look).map(|d| d.2).unwrap_or(0) };
             let st = stats(k, age);
-            let key = palette_items(w, a).iter().position(|&(pk, pf)| pk == k && pf == look).and_then(|i| CARD_KEYS.get(i)).map(|c| format!(" ({c})")).unwrap_or_default();
+            let items = palette_items(w, a);
+            let key = items.iter().position(|&(pk, pf)| pk == k && pf == look).and_then(|i| card_key(&items, i)).map(|c| format!(" ({c})")).unwrap_or_default();
             title = if look != w.faction(a) { format!("{} (BRASS COPY){key}", st.name) } else { format!("{}{key}", st.name) };
             line = desc(k).to_string();
             stats_row.push(("common.icon_light", format!("{}", st.cost)));
@@ -1209,14 +1211,14 @@ fn button_tip(fb: &mut Fb, v: &V) {
             }
         }
         Btn::Undo => title = "UNDO (BACKSPACE)".into(),
-        Btn::Rotate => title = "TURN IT (R, RIGHT CLICK)".into(),
+        Btn::Rotate => title = "TURN IT (Q, RIGHT CLICK, WHEEL)".into(),
         Btn::Salvage => {
             title = "SALVAGE (X)".into();
             line = "25% BACK; ITS BLAST CRACKS BRIDGES".into();
         }
         Btn::Age => {
             let pl = &w.players[a as usize];
-            title = "ADVANCE AN AGE (G)".into();
+            title = "ADVANCE AN AGE (H)".into();
             line = if pl.age < 4 { format!("TO {}: EVERY PIECE CHANGES", AGES[pl.age as usize + 1]) } else { "THE LAST AGE".into() };
             if pl.age < 4 {
                 stats_row.push(("common.icon_light", format!("{}", AGE_COST[pl.age as usize])));
@@ -1414,7 +1416,7 @@ fn lesson(fb: &mut Fb, v: &V) {
                 if let Some(o) = g.suggestion() {
                     at_tiles(fb, &o);
                 }
-                hint(fb, "BRIDGE UNTIL YOU TOUCH AN ISLET (IT LIGHTS UP)  R TURNS IT", FB_W / 2, TOP + 8);
+                hint(fb, "BRIDGE UNTIL YOU TOUCH AN ISLET (IT LIGHTS UP)  Q TURNS IT", FB_W / 2, TOP + 8);
             } else {
                 let slot = (0..RACK).find(|&s| g.preview.players[g.active as usize].rack[s].is_some()).unwrap_or(0);
                 at_btn(fb, find(&|b| b == Btn::Rack(slot)), "LAY A BRIDGE");
