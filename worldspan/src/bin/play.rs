@@ -8,7 +8,7 @@
 //!     key NAME        enter, esc, backspace, up, down, left, right, f2, f9, home
 //!     type TEXT       type characters (a space is "type  " or use key space)
 //!     space           press the space bar
-//!     hold w|a|s|d N  hold a scroll key for N frames
+//!     hold w|a|s|d N  hold an arrow key (up, left, down, right) for N frames
 //!     wait N          let N frames pass (15 a second)
 //!     shot FILE.png   save the screen (2x)
 //!     state           print a line of game state

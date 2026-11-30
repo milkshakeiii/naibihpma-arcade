@@ -33,15 +33,15 @@ On the title screen:
 | Do | Mouse | Keys |
 |---|---|---|
 | Pick a bridge piece | click a rack slot (bottom left) | 1 to 4 |
-| Pick a piece to build | click it in the bottom bar | 5 6 7 8 9 0 - in roster order; T Tap, Y Relay |
+| Pick a piece to build | click it in the bottom bar | Q W E T Y U I O P, left to right; each card shows its key, and the same key puts it down |
 | Place | left-click on the map | |
 | Turn the piece, or its facing | right-click, or the mouse wheel | R |
 | Salvage your own piece | the recycle button, then click it | X |
-| Undo the last planned order | the `<` button | Backspace or U |
+| Undo the last planned order | the `<` button | Backspace |
 | End the turn and watch the round | the play button | Space or Enter |
 | Watch the last round again | the replay button | Z |
 | Slower, faster, pause | the snail and the double arrow; play pauses during a round | `,` `.` Esc |
-| Scroll | drag with the middle button, or point at the screen's edge, or click the minimap | W A S D or the arrows; Home centres your Core |
+| Scroll | drag with the middle button, or point at the screen's edge, or click the minimap | hold the arrows; Home centres your Core |
 | The Chronicle advances an Age | the sunrise button | G |
 | The Lost Wing turns a corridor piece | the turn button, then click the piece | C |
 | A credit for Next Game | click it with nothing picked | |

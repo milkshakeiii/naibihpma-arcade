@@ -145,8 +145,9 @@ const SPECIAL = {
   ArrowUp: 5, ArrowDown: 6, ArrowLeft: 7, ArrowRight: 8, F2: 9,
   F3: 10, F4: 11, F5: 12, F6: 13, F7: 14, F8: 15, F9: 16, Home: 17,
 };
-// WASD scroll the view while held (18-21 down, 22-25 up). The letters are free otherwise.
-const SCROLL = { KeyW: 0, KeyA: 1, KeyS: 2, KeyD: 3 };
+// The arrows scroll the view while held (18-21 down, 22-25 up), and also send their own code
+// once per press (5-8) for menus. Letters are the game's own keys.
+const SCROLL = { ArrowUp: 0, ArrowLeft: 1, ArrowDown: 2, ArrowRight: 3 };
 const held = new Set();
 function releaseScroll() {
   for (const d of held) w.ws_key(22 + d, 0);
@@ -163,11 +164,12 @@ window.addEventListener('blur', releaseScroll);
 window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const d = SCROLL[e.code];
-  if (d !== undefined && w.ws_typing() !== 1) {
+  if (d !== undefined) {
     e.preventDefault();
     if (!e.repeat) {
       held.add(d);
       w.ws_key(18 + d, 0);
+      w.ws_key(SPECIAL[e.code], e.shiftKey ? 1 : 0);
     }
     gesture();
     return;

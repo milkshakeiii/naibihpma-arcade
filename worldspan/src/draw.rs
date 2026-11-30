@@ -1055,7 +1055,7 @@ fn panel(fb: &mut Fb, v: &V) {
                         fb.rect(x + 2 + k * 8, y + 36, 7, 3, c);
                     }
                 }
-                fb.text(&format!("{}", s + 1), x + 2, y + 2, DIM, 1);
+                fb.text(&format!("{}", s + 1), x + 2, y + 2, YELLOW, 1);
             }
             Btn::Piece(k, look) => {
                 let on = matches!(g.tool, Tool::Build { kind, look: l, .. } if kind == k && l == look);
@@ -1079,6 +1079,12 @@ fn panel(fb: &mut Fb, v: &V) {
                 }
                 let cost = format!("{}", st.cost);
                 fb.text(&cost, x + bw / 2 - Fb::text_width(&cost, 1) / 2, y + 33, if afford { WELL2 } else { DIM }, 1);
+                // Its key, in the top-left corner.
+                if let Some(i) = palette_items(w, a).iter().position(|&(pk, pf)| pk == k && pf == look) {
+                    if let Some(c) = CARD_KEYS.get(i) {
+                        fb.text(&c.to_string(), x + 2, y + 2, YELLOW, 1);
+                    }
+                }
                 // Tier pips.
                 let tier = if look == Faction::Chron { 0 } else { st.tier };
                 for t in 0..tier {
@@ -1168,7 +1174,8 @@ fn button_tip(fb: &mut Fb, v: &V) {
         Btn::Piece(k, look) => {
             let age = if look == w.faction(a) { w.players[a as usize].age } else { w.players[a as usize].designs.iter().find(|d| d.0 == k && d.1 == look).map(|d| d.2).unwrap_or(0) };
             let st = stats(k, age);
-            title = if look != w.faction(a) { format!("{} (BRASS COPY)", st.name) } else { st.name.to_string() };
+            let key = palette_items(w, a).iter().position(|&(pk, pf)| pk == k && pf == look).and_then(|i| CARD_KEYS.get(i)).map(|c| format!(" ({c})")).unwrap_or_default();
+            title = if look != w.faction(a) { format!("{} (BRASS COPY){key}", st.name) } else { format!("{}{key}", st.name) };
             line = desc(k).to_string();
             stats_row.push(("common.icon_light", format!("{}", st.cost)));
             stats_row.push(("common.icon_hp", format!("{}", st.hp)));

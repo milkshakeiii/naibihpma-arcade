@@ -14,14 +14,17 @@ pub const TOP: i32 = 14;
 pub const PANEL: i32 = 56;
 pub const VIEW_H: i32 = FB_H - TOP - PANEL;
 
+/// The keys for the bottom bar's cards, left to right: the top letter row without R.
+pub const CARD_KEYS: [char; 11] = ['Q', 'W', 'E', 'T', 'Y', 'U', 'I', 'O', 'P', '[', ']'];
+
 /// Input from the page, in order.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum In {
     Move(i32, i32),
     Down(u8, i32, i32),
     Up(u8, i32, i32),
-    /// 1 Tab, 2 Enter, 3 Esc, 4 Backspace, 5-8 arrows (up down left right), 9 F2, 10-16 F3-F9,
-    /// 17 Home, 18-21 W A S D held, 22-25 released.
+    /// 1 Tab, 2 Enter, 3 Esc, 4 Backspace, 5-8 arrows pressed (up down left right), 9 F2, 10-16
+    /// F3-F9, 17 Home, 18-21 arrows held (up left down right), 22-25 released.
     Key(u8, bool),
     Char(char),
     Wheel(i32),
@@ -740,16 +743,9 @@ impl Game {
                         _ => self.picks[1] = (self.picks[1] + 1) % 7,
                     }
                     self.sfx |= sfx::CLICK;
-                } else {
-                    let s = if shift { 64 } else { 24 };
-                    match k {
-                        5 => self.cam.1 -= s,
-                        6 => self.cam.1 += s,
-                        7 => self.cam.0 -= s,
-                        _ => self.cam.0 += s,
-                    }
-                    self.clamp_cam();
                 }
+                // Elsewhere the arrows scroll while held (codes 18-25).
+                let _ = shift;
             }
             17 => self.centre_on_core(self.active),
             _ => {}
@@ -806,16 +802,19 @@ impl Game {
             'z' => self.replay(),
             ',' => self.speed = (self.speed - 1).max(0),
             '.' => self.speed = (self.speed + 1).min(4),
-            't' => self.pick_piece(Kind::Tap, self.world.faction(self.active)),
-            'y' => self.pick_piece(Kind::Relay, self.world.faction(self.active)),
-            'u' => self.undo(),
             _ => {
-                // 5..9, 0, - pick the faction's pieces in roster order.
-                let order = ['5', '6', '7', '8', '9', '0', '-'];
-                if let Some(i) = order.iter().position(|&o| o == c) {
-                    let f = self.world.faction(self.active);
-                    if let Some(&k) = f.roster().get(i) {
-                        self.pick_piece(k, f);
+                // The top letter row picks the cards in the bottom bar, left to right (R is
+                // kept for turning). Each card shows its key.
+                if let Some(i) = CARD_KEYS.iter().position(|&o| o.to_ascii_lowercase() == c) {
+                    let w = if self.screen == Screen::Plan { &self.preview } else { &self.world };
+                    if let Some(&(k, f)) = crate::draw::palette_items(w, self.active).get(i) {
+                        // The same key again puts it down.
+                        if matches!(self.tool, Tool::Build { kind, look, .. } if kind == k && look == f) {
+                            self.tool = Tool::None;
+                            self.sfx |= sfx::CLICK;
+                        } else {
+                            self.pick_piece(k, f);
+                        }
                     }
                 }
             }
@@ -1288,6 +1287,14 @@ mod tests {
         g.push(In::Char('r'));
         assert!(matches!(g.tool, Tool::Bridge { rot: 1, .. }));
         g.push(In::Key(3, false));
+        assert_eq!(g.tool, Tool::None);
+        // Q picks the first card, the faction's Source; T the fourth.
+        let f = g.world.faction(0);
+        g.push(In::Char('q'));
+        assert!(matches!(g.tool, Tool::Build { kind, .. } if kind == f.roster()[0]));
+        g.push(In::Char('t'));
+        assert!(matches!(g.tool, Tool::Build { kind, .. } if kind == f.roster()[3]));
+        g.push(In::Char('t'));
         assert_eq!(g.tool, Tool::None);
         g.push(In::Char(' '));
         assert_eq!(g.screen, Screen::Fight);
