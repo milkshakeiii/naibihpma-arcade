@@ -881,17 +881,12 @@ impl Game {
         self.sfx |= sfx::CLICK;
     }
 
+    /// Right-click puts down whatever is picked (Q and the wheel turn it).
     fn right_click(&mut self) {
-        match self.tool {
-            Tool::Bridge { .. } | Tool::Build { .. } => {
-                let s = matches!(self.tool, Tool::Bridge { .. }) || matches!(self.tool, Tool::Build { kind, .. } if stats(kind, 0).facing || kind == Kind::Beta || kind == Kind::Moonlet);
-                if s {
-                    self.rotate(1);
-                } else {
-                    self.tool = Tool::None;
-                }
-            }
-            _ => self.tool = Tool::None,
+        if self.tool != Tool::None {
+            self.tool = Tool::None;
+            self.msg = None;
+            self.sfx |= sfx::CLICK;
         }
     }
 
@@ -1305,6 +1300,9 @@ mod tests {
         assert!(matches!(g.tool, Tool::Bridge { rot: 1, .. }));
         g.push(In::Key(3, false));
         assert_eq!(g.tool, Tool::None);
+        g.push(In::Char('1'));
+        g.push(In::Down(2, 300, 150));
+        assert_eq!(g.tool, Tool::None, "right-click cancels");
         // E picks the first card, the faction's Source; T the third; F the Tap.
         let f = g.world.faction(0);
         g.push(In::Char('e'));

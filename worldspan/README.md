@@ -35,7 +35,8 @@ On the title screen:
 | Pick a bridge piece | click a rack slot (bottom left) | 1 to 4 |
 | Pick a piece to build | click it in the bottom bar | E R T Y U I O P for your faction's pieces, F the Tap, G the Relay; each card shows its key, and the same key puts it down |
 | Place | left-click on the map | |
-| Turn the piece, or its facing | right-click, or the mouse wheel | Q |
+| Turn the piece, or its facing | the mouse wheel | Q |
+| Put it down (cancel) | right-click | Esc |
 | Salvage your own piece | the recycle button, then click it | X |
 | Undo the last planned order | the `<` button | Backspace |
 | End the turn and watch the round | the play button | Space or Enter |

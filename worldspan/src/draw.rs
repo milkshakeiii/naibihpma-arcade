@@ -1211,7 +1211,7 @@ fn button_tip(fb: &mut Fb, v: &V) {
             }
         }
         Btn::Undo => title = "UNDO (BACKSPACE)".into(),
-        Btn::Rotate => title = "TURN IT (Q, RIGHT CLICK, WHEEL)".into(),
+        Btn::Rotate => title = "TURN IT (Q, WHEEL)".into(),
         Btn::Salvage => {
             title = "SALVAGE (X)".into();
             line = "25% BACK; ITS BLAST CRACKS BRIDGES".into();
