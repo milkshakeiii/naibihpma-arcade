@@ -126,6 +126,7 @@ pub enum Fx {
     Cross { at: (i32, i32), t: i32 },
     Rise { at: (i32, i32), sprite: &'static str, t: i32 },
     Dust { at: (i32, i32), t: i32 },
+    Spark { at: (i32, i32), t: i32 },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -171,6 +172,14 @@ pub struct Game {
     pub lesson_t: i32,
     pub t: u32,
     pub msg: Option<(String, i32)>,
+    /// Where a message is about, if anywhere (drawn as a ring there).
+    pub msg_at: Option<(i32, i32)>,
+    /// A line of news at the top of the view (a Well ran dry, an Age dawned).
+    pub news: Option<(String, i32)>,
+    /// Where the viewer lost pieces in the last round, shown while planning.
+    pub losses: Vec<(i32, i32)>,
+    /// Each Core's health at the start of the last round.
+    pub core_before: [i32; 2],
     pub last_light: [i32; 2],
     pub income: [i32; 2],
     pub drag: Option<(i32, i32, (i32, i32))>,
@@ -215,6 +224,10 @@ impl Game {
             lesson_t: 0,
             t: 0,
             msg: None,
+            msg_at: None,
+            news: None,
+            losses: vec![],
+            core_before: [5000, 5000],
             last_light: [0, 0],
             income: [0, 0],
             drag: None,
@@ -285,8 +298,9 @@ impl Game {
                     // A used slot is empty now; leave the tool on another full slot.
                     if let Tool::Bridge { slot, rot } = self.tool {
                         if self.preview.players[a as usize].rack[slot].is_none() {
+                            let _ = rot;
                             self.tool = match (0..RACK).find(|&s| self.preview.players[a as usize].rack[s].is_some()) {
-                                Some(s) => Tool::Bridge { slot: s, rot },
+                                Some(s) => Tool::Bridge { slot: s, rot: 0 },
                                 None => Tool::None,
                             };
                         }
@@ -294,6 +308,14 @@ impl Game {
                 }
             }
             Err(no) => self.refuse(no),
+        }
+    }
+
+    /// The person looking at the screen is this player.
+    pub fn viewer_is(&self, p: u8) -> bool {
+        match self.mode {
+            Mode::Bot => p == 0,
+            Mode::Hotseat => true,
         }
     }
 
@@ -348,6 +370,8 @@ impl Game {
         }
         self.plans = [vec![], vec![]];
         self.snapshot = Some(self.world.clone());
+        self.losses.clear();
+        self.core_before = [0, 1].map(|p| self.world.core(p).map(|c| c.hp).unwrap_or(0));
         self.after = None;
         self.replaying = false;
         self.tick_in_round = 0;
@@ -440,34 +464,45 @@ impl Game {
                     let col = shot_colour(self.world.faction(owner), kind);
                     match shape {
                         Shape::Line => {
-                            self.fx.push(Fx::Beam { from: c(from), to: c(to), col, t: 4 });
+                            self.fx.push(Fx::Beam { from: c(from), to: c(to), col, t: 6 });
                             self.sfx |= sfx::LINE;
                         }
                         Shape::Lob => self.sfx |= sfx::LOB,
                         Shape::Drift => self.sfx |= sfx::SPECIAL,
                         _ => {
-                            self.fx.push(Fx::Tracer { from: c(from), to: c(to), col, t: 3 });
+                            self.fx.push(Fx::Tracer { from: c(from), to: c(to), col, t: 4 });
                             self.sfx |= sfx::RING;
                         }
                     }
                 }
                 Ev::Chain { from, to } => self.fx.push(Fx::Chain { from: c(from), to: c(to), t: 4 }),
-                Ev::Hit { .. } => {}
                 Ev::Blast { at, size } => {
                     let p = (at.0 * TILE + size * TILE / 2 + if size == 0 { TILE / 2 } else { 0 }, at.1 * TILE + size * TILE / 2 + if size == 0 { TILE / 2 } else { 0 });
                     self.fx.push(Fx::Blast { at: p, r: 3 + size * 4, t: 0 });
                     self.sfx |= sfx::BLAST;
                 }
                 Ev::Fell { at, kind, owner } => {
+                    if self.viewer_is(owner) && !self.replaying {
+                        self.losses.push(at);
+                    }
                     let look = self.world.faction(owner);
                     let age = self.world.players[owner as usize].age;
                     self.fx.push(Fx::Fall { kind, look, owner, age, at: (at.0 * TILE, at.1 * TILE), t: 0 });
                     self.sfx |= sfx::FALL;
                 }
-                Ev::Destroyed { .. } => {}
-                Ev::BridgeBroken { at, .. } => {
+                Ev::Destroyed { at, owner, .. } => {
+                    if self.viewer_is(owner) && !self.replaying {
+                        self.losses.push(at);
+                    }
+                }
+                Ev::BridgeBroken { at, owner } => {
                     self.fx.push(Fx::Dust { at: c(at), t: 0 });
+                    self.fx.push(Fx::Ring { at: c(at), r: 10, col: art::RED, t: 0 });
                     self.sfx |= sfx::BREAK;
+                    let _ = owner;
+                }
+                Ev::Hit { at, .. } => {
+                    self.fx.push(Fx::Spark { at: (at.0 * TILE + 4, at.1 * TILE + 4), t: 0 });
                 }
                 Ev::Crumbled { at, .. } => {
                     self.fx.push(Fx::Dust { at: c(at), t: 0 });
@@ -508,10 +543,22 @@ impl Game {
                     self.fx.push(Fx::Rise { at: c(at), sprite: "common.st_level", t: 0 });
                     self.sfx |= sfx::LEVEL;
                 }
-                Ev::AgeUp { .. } => self.sfx |= sfx::AGE,
+                Ev::AgeUp { owner, age } => {
+                    self.sfx |= sfx::AGE;
+                    if self.viewer_is(owner) {
+                        self.news = Some((format!("THE {} DAWNS", AGES[age as usize]), 60));
+                    }
+                }
                 Ev::WellRose { at } => {
                     self.fx.push(Fx::Ring { at: c(at), r: 12, col: art::WELL2, t: 0 });
                     self.sfx |= sfx::WELL;
+                }
+                Ev::WellDry { at, owner } => {
+                    self.fx.push(Fx::Ring { at: c(at), r: 10, col: art::ROCK2, t: 0 });
+                    if owner == self.active || self.mode == Mode::Bot && owner == 0 {
+                        self.news = Some(("ONE OF YOUR WELLS RAN DRY".into(), 60));
+                        self.msg_at = Some(at);
+                    }
                 }
                 Ev::Swallowed { at } => self.fx.push(Fx::Ring { at: c(at), r: 6, col: 66, t: 0 }),
                 Ev::Respawn { at } => self.fx.push(Fx::Rise { at: c(at), sprite: "common.st_level", t: 0 }),
@@ -533,7 +580,7 @@ impl Game {
     fn age_fx(&mut self) {
         for f in self.fx.iter_mut() {
             match f {
-                Fx::Blast { t, .. } | Fx::Fall { t, .. } | Fx::Ring { t, .. } | Fx::Cross { t, .. } | Fx::Rise { t, .. } | Fx::Dust { t, .. } => *t += 1,
+                Fx::Blast { t, .. } | Fx::Fall { t, .. } | Fx::Ring { t, .. } | Fx::Cross { t, .. } | Fx::Rise { t, .. } | Fx::Dust { t, .. } | Fx::Spark { t, .. } => *t += 1,
                 _ => {}
             }
         }
@@ -544,6 +591,7 @@ impl Game {
             Fx::Cross { t, .. } => *t < 20,
             Fx::Rise { t, .. } => *t < 14,
             Fx::Dust { t, .. } => *t < 6,
+            Fx::Spark { t, .. } => *t < 3,
             _ => true,
         });
     }
@@ -586,6 +634,13 @@ impl Game {
             *t -= 1;
             if *t <= 0 {
                 self.msg = None;
+                self.msg_at = None;
+            }
+        }
+        if let Some((_, t)) = &mut self.news {
+            *t -= 1;
+            if *t <= 0 {
+                self.news = None;
             }
         }
         if let Feedback::Sent(t) = &mut self.feedback {
@@ -604,13 +659,13 @@ impl Game {
             let w = &self.world;
             let them = w.core(1 - self.active).map(|c| c.centre_tile()).unwrap_or((0, 0));
             let on = &w.span.on[self.active as usize];
-            let near = (0..MAP_H).any(|y| (0..MAP_W).any(|x| on[crate::sim::idx(x, y)] && (x - them.0).pow(2) + (y - them.1).pow(2) <= 34 * 34));
+            let near = (0..MAP_H).any(|y| (0..MAP_W).any(|x| on[crate::sim::idx(x, y)] && (x - them.0).pow(2) + (y - them.1).pow(2) <= 26 * 26));
             if self.lesson == Lesson::Reach && near {
                 self.lesson = Lesson::Siege;
                 self.lesson_t = 0;
             }
             let hurt = w.core(1 - self.active).is_some_and(|c| c.hp < c.max_hp);
-            if self.lesson == Lesson::Siege && (hurt || w.round > 60) {
+            if self.lesson == Lesson::Siege && (hurt || self.lesson_t > 15 * 60) {
                 self.lesson = Lesson::Done;
             }
         }
@@ -661,6 +716,7 @@ impl Game {
             9 => self.scanlines = !self.scanlines,
             16 => self.feedback = Feedback::Open,
             3 => {
+                self.msg = None;
                 if self.tool != Tool::None {
                     self.tool = Tool::None;
                 } else if self.screen == Screen::Fight {
@@ -771,7 +827,10 @@ impl Game {
             return;
         }
         if self.preview.players[self.active as usize].rack[s].is_some() {
-            let rot = if let Tool::Bridge { rot, .. } = self.tool { rot } else { 0 };
+            let rot = match self.tool {
+                Tool::Bridge { slot, rot } if slot == s => rot,
+                _ => 0,
+            };
             self.tool = Tool::Bridge { slot: s, rot };
             self.sfx |= sfx::CLICK;
         } else {
@@ -938,7 +997,7 @@ impl Game {
     fn lesson_progress(&mut self, o: &Order) {
         let next = match (self.lesson, o) {
             (Lesson::Tap, Order::Build { kind: Kind::Tap, .. }) => Some(Lesson::EndTurn),
-            (Lesson::Bridge, Order::Bridge { .. }) => Some(Lesson::Gun),
+            (Lesson::Bridge, Order::Bridge { .. }) if self.joined_islet() => Some(Lesson::Gun),
             (Lesson::Gun, Order::Build { kind, .. }) if matches!(stats(*kind, 0).role, Role::Gun | Role::Aura) => Some(Lesson::EndTurn2),
             _ => None,
         };
@@ -946,6 +1005,13 @@ impl Game {
             self.lesson = n;
             self.lesson_t = 0;
         }
+    }
+
+    /// The plan has joined a neutral islet to the span.
+    pub fn joined_islet(&self) -> bool {
+        let a = self.active as usize;
+        let w = &self.preview;
+        w.map.islets.iter().any(|i| i.home.is_none() && i.tiles.iter().any(|&(x, y)| w.span.on[a][crate::sim::idx(x, y)]))
     }
 
     /// The lesson's suggested placement: what a steady player would do next.
@@ -1163,13 +1229,27 @@ mod tests {
             }
             assert_eq!(g.screen, Screen::Plan);
             assert_eq!(g.lesson, Lesson::Bridge);
-            click_btn(&mut g, Btn::Rack(0));
-            let o = g.suggestion().expect("a bridge to suggest");
-            g.tool = match o {
-                Order::Bridge { slot, rot, .. } => Tool::Bridge { slot, rot },
-                _ => unreachable!(),
-            };
-            click_order(&mut g, &o);
+            // Bridge until an islet joins, ending turns when the rack runs out.
+            for _ in 0..30 {
+                if g.lesson != Lesson::Bridge {
+                    break;
+                }
+                match g.suggestion() {
+                    Some(o) => {
+                        g.tool = match o {
+                            Order::Bridge { slot, rot, .. } => Tool::Bridge { slot, rot },
+                            _ => unreachable!(),
+                        };
+                        click_order(&mut g, &o);
+                    }
+                    None => {
+                        click_btn(&mut g, Btn::End);
+                        for _ in 0..ROUND_TICKS + 2 {
+                            g.frame();
+                        }
+                    }
+                }
+            }
             assert_eq!(g.lesson, Lesson::Gun, "{fac:?}: {:?}", g.msg);
             let gun = lesson_gun(fac);
             click_btn(&mut g, Btn::Piece(gun, fac));

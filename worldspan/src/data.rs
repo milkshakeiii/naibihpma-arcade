@@ -9,12 +9,12 @@ pub const WELL_LIGHT: i32 = 3000;
 pub const PULSE: i32 = 100;
 pub const PULSE_EVERY: i32 = 50;
 /// Movers (pulses, build streams) travel `MOVE_BASE` progress per tick; a tile is `TILE_STEPS`.
-pub const MOVE_BASE: i32 = 10;
+pub const MOVE_BASE: i32 = 15;
 pub const TILE_STEPS: i32 = 30;
 pub const RACK: usize = 4;
 pub const CRACKED_HP: i32 = 120;
 pub const HARD_HP: i32 = 400;
-pub const HARDEN_ROUNDS: i32 = 4;
+pub const HARDEN_ROUNDS: i32 = 2;
 pub const CRUMBLE_EVERY: i32 = 3 * TPS;
 pub const DORMANT_TICKS: i32 = 45 * TPS;
 pub const FIELD_R: i32 = 10;
@@ -286,7 +286,7 @@ pub fn desc(kind: Kind) -> &'static str {
         StarPond => "HEALS NEAR IT, SWALLOWS LOBS",
         Loom => "TURNS AN ENEMY TOWER ON ITS OWN",
         Croak => "CRACKS ENEMY BRIDGES AROUND IT",
-        Beacon => "SOURCE: SEES FAR",
+        Beacon => "SOURCE: SEES AND CHARTS",
         Dish => "CHARTS ENEMIES FOR YOUR ARRAYS",
         Moonlet => "ORBITS A TALL PIECE, BLOCKS SHOTS",
         Vesta => "WALL THAT PULLS IN LOBS",
@@ -315,8 +315,8 @@ pub fn desc(kind: Kind) -> &'static str {
 
 /// The Chronicle's Ages.
 pub const AGES: [&str; 5] = ["PREHISTORY", "STONE AGE", "GOLDEN AGE", "SPACE AGE", "POSTHISTORY"];
-pub const AGE_COST: [i32; 4] = [700, 1300, 1800, 2400];
-pub const AGE_TICKS: i32 = 30 * TPS;
+pub const AGE_COST: [i32; 4] = [1000, 1600, 2200, 2800];
+pub const AGE_TICKS: i32 = 45 * TPS;
 
 pub fn stats(kind: Kind, age: u8) -> Stats {
     use Faction::*;
@@ -331,10 +331,10 @@ pub fn stats(kind: Kind, age: u8) -> Stats {
         Relay => st("RELAY", None, R::Economy, S::None, 0, 2, true, 1500, 600),
 
         Alpha => st("ALPHA", f(Forms), R::Source, S::None, 0, 2, true, 700, 400),
-        Epsilon => st("EPSILON", f(Forms), R::Gun, S::Ring, 1, 1, false, 250, 150).gun(7, 6, 7),
+        Epsilon => st("EPSILON", f(Forms), R::Gun, S::Ring, 1, 1, false, 250, 150).gun(7, 8, 7),
         Beta => st("BETA", f(Forms), R::Mirror, S::None, 1, 1, true, 900, 350).faced(),
         Delta => st("DELTA", f(Forms), R::Field, S::Field, 2, 1, false, 800, 600).gun(12, 0, 0),
-        Gamma => st("GAMMA", f(Forms), R::Gun, S::Line, 2, 1, true, 900, 1000).gun(26, 60, 37),
+        Gamma => st("GAMMA", f(Forms), R::Gun, S::Line, 2, 1, true, 900, 1000).gun(26, 70, 37),
         Zeta => st("ZETA", f(Forms), R::Gun, S::Line, 3, 2, true, 700, 1600).gun(30, 40, 90),
 
         Junction => st("JUNCTION", f(Electric), R::Source, S::None, 0, 2, true, 1000, 500),
@@ -359,16 +359,16 @@ pub fn stats(kind: Kind, age: u8) -> Stats {
         Moonlet => st("MOONLET", f(Carto), R::Wall, S::None, 1, 1, false, 900, 400).faced(),
         Vesta => st("VESTA BLOCK", f(Carto), R::Wall, S::None, 2, 1, true, 2800, 500),
         Launcher => st("'OUMUAMUA", f(Carto), R::Gun, S::Drift, 2, 1, true, 900, 800).gun(30, 300, 45 * TPS),
-        Array => st("LONG BASELINE ARRAY", f(Carto), R::Gun, S::Line, 3, 2, true, 900, 1200).gun(40, 90, 45),
+        Array => st("LONG BASELINE ARRAY", f(Carto), R::Gun, S::Line, 3, 2, true, 900, 1100).gun(40, 90, 45),
 
         Hearth => {
             let hp = [800, 900, 1000, 1100, 1200][a];
-            st("HEARTH", f(Chron), R::Source, S::None, 0, 2, true, hp, 400)
+            st("HEARTH", f(Chron), R::Source, S::None, 0, 2, true, hp, 450)
         }
         Sling => {
-            let (r, d, hp) = [(10, 10, 400), (14, 25, 500), (18, 40, 600), (22, 55, 700), (24, 65, 800)][a];
-            st(["SLING", "CATAPULT", "BOMBARD", "ROCKET BATTERY", "RENDERED STRIKE"][a], f(Chron), R::Gun, S::Lob, 0, 1, false, hp, 250)
-                .gun(r, d, 45)
+            let (r, d, hp) = [(10, 8, 400), (14, 20, 500), (18, 32, 600), (22, 44, 700), (24, 54, 800)][a];
+            st(["SLING", "CATAPULT", "BOMBARD", "ROCKET BATTERY", "RENDERED STRIKE"][a], f(Chron), R::Gun, S::Lob, 0, 1, false, hp, 300)
+                .gun(r, d, 60)
                 .min(4)
         }
         WatchFire => {
@@ -392,10 +392,10 @@ pub fn stats(kind: Kind, age: u8) -> Stats {
         }
 
         Solar => st("SOLAR", f(Rad), R::Source, S::Aura, 0, 2, true, 900, 450).gun(6, 60, 30 * TPS),
-        Ultraviolet => st("ULTRAVIOLET", f(Rad), R::Aura, S::Aura, 1, 1, false, 500, 200).gun(6, 7, TPS),
+        Ultraviolet => st("ULTRAVIOLET", f(Rad), R::Aura, S::Aura, 1, 1, false, 500, 200).gun(6, 9, TPS),
         Gravitational => st("GRAVITATIONAL", f(Rad), R::Aura, S::Aura, 2, 1, false, 900, 700).gun(7, 0, TPS),
         Nebular => st("NEBULAR", f(Rad), R::Aura, S::Aura, 2, 1, false, 700, 650).gun(6, 0, 0),
-        Maser => st("MICROWAVE MASER", f(Rad), R::Gun, S::Line, 2, 1, true, 800, 850).gun(22, 2, TPS),
+        Maser => st("MICROWAVE MASER", f(Rad), R::Gun, S::Line, 2, 1, true, 800, 850).gun(26, 2, TPS),
         Antimatter => st("ANTIMATTER", f(Rad), R::Gun, S::Ring, 3, 2, true, 600, 1200).gun(10, 0, 40 * TPS),
 
         Door => st("DOOR", f(Lost), R::Source, S::None, 0, 2, true, 800, 400),

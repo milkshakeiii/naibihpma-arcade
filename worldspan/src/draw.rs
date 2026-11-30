@@ -82,6 +82,9 @@ pub fn draw(g: &mut Game) {
             panel(&mut fb, &v);
             lesson(&mut fb, &v);
             button_tip(&mut fb, &v);
+            if let (Some(at), Some(_)) = (g.msg_at, &g.msg) {
+                fb.circle_dotted(v.sx(at.0 * TILE + 4), v.sy(at.1 * TILE + 4), 10, YELLOW, 2);
+            }
             if let Some((m, _)) = &g.msg {
                 let (mx, my) = g.mouse;
                 let wdt = Fb::text_width(m, 1) + 6;
@@ -145,7 +148,7 @@ fn world(fb: &mut Fb, v: &V) {
         for x in tx0..tx1 {
             if land(x, y) && !land(x, y + 1) {
                 let (px, py) = (v.sx(x * TILE), v.sy((y + 1) * TILE));
-                let depth = 3 + (hash(x, y, 9) % 4) as i32;
+                let depth = 2 + (hash(x, y, 9) % 2) as i32;
                 for d in 0..depth {
                     let inset = d * 2 / depth;
                     let col = if d < depth / 2 { ROCK1 } else { ROCK0 };
@@ -382,11 +385,20 @@ fn world(fb: &mut Fb, v: &V) {
                 fb.line(v.sx(from.0) + 1, v.sy(from.1), v.sx(to.0) + 1, v.sy(to.1), col);
             }
             Fx::Tracer { from, to, col, t } => {
-                // A short dart from the shooter to the target.
+                // A dotted trail from the shooter, solid at the target end.
+                fb.line_dotted(v.sx(from.0), v.sy(from.1), v.sx(to.0), v.sy(to.1), col, 2, t);
                 let k = 3 - t.clamp(0, 3);
                 let (x0, y0) = (from.0 + (to.0 - from.0) * k / 3, from.1 + (to.1 - from.1) * k / 3);
-                let (x1, y1) = (from.0 + (to.0 - from.0) * (k + 1) / 3, from.1 + (to.1 - from.1) * (k + 1) / 3);
-                fb.line(v.sx(x0), v.sy(y0), v.sx(x1), v.sy(y1), col);
+                fb.line(v.sx(x0), v.sy(y0), v.sx(to.0), v.sy(to.1), col);
+            }
+            Fx::Spark { at, t } => {
+                let (x, y) = (v.sx(at.0), v.sy(at.1));
+                let c = if t == 0 { WHITE } else { YELLOW };
+                fb.pset(x, y, c);
+                fb.pset(x - 1 - t, y, c);
+                fb.pset(x + 1 + t, y, c);
+                fb.pset(x, y - 1 - t, c);
+                fb.pset(x, y + 1 + t, c);
             }
             Fx::Chain { from, to, .. } => {
                 let (mx, my) = ((from.0 + to.0) / 2 + 3, (from.1 + to.1) / 2 - 3);
@@ -540,8 +552,14 @@ fn draw_piece(fb: &mut Fb, v: &V, q: &Piece) {
     if mine && w.faction(q.owner) == Faction::Lost && !seen_by(w, 1 - q.owner, q) && q.kind != Kind::Core {
         icons.push("common.st_hidden");
     }
+    let idle = mine && v.planning && q.built && st.shape == Shape::Line && w.tick - q.fired_at > ROUND_TICKS * 2 && w.tick > ROUND_TICKS * 3;
     for (i, k) in icons.iter().enumerate() {
         fb.blit(g.art.get(k), fx + i as i32 * 6, top - 7);
+    }
+    if idle {
+        // A Line gun with nothing in its line: a grey "z".
+        let ix = fx + icons.len() as i32 * 6;
+        fb.text("Z", ix, top - 8, DIM, 1);
     }
     if q.kind == Kind::NextGame {
         for c in 0..q.credits {
@@ -633,10 +651,21 @@ fn tool_overlay(fb: &mut Fb, v: &V) {
     let w = v.w;
     let a = g.active;
     let Some(o) = g.tool_order() else {
-        // Even with no tool, show where fields reach while hovering a Source.
         return;
     };
     let ok = check(w, a, &o);
+    // Why not, beside the pointer, all the time it's red.
+    if let Err(no) = ok {
+        {
+            let (mx, my) = g.mouse;
+            let m = no.word();
+            let wdt = Fb::text_width(m, 1) + 6;
+            let x = (mx + 10).min(FB_W - wdt - 2);
+            fb.rect(x, my + 10, wdt, 11, UI0);
+            fb.frame(x, my + 10, wdt, 11, RED);
+            fb.text(m, x + 3, my + 12, RED, 1);
+        }
+    }
     match o {
         Order::Bridge { slot, rot, x, y } => {
             if let Some(r) = w.players[a as usize].rack[slot] {
@@ -700,6 +729,16 @@ fn tool_overlay(fb: &mut Fb, v: &V) {
                     fb.circle_dotted(v.sx(cx * TILE / 2), v.sy(cy * TILE / 2), R::MOON_R * TILE, if ok.is_ok() { team(a)[2] } else { RED }, 2);
                 }
                 return;
+            }
+            if st.shape == Shape::Line {
+                // Guides along the rival Core's rows and columns: where a Line gun hits it.
+                if let Some(c) = w.core(1 - a) {
+                    let col = team(1 - a)[1];
+                    for k in 0..3 {
+                        fb.line_dotted(0, v.sy((c.y + k) * TILE + 4), FB_W - 1, v.sy((c.y + k) * TILE + 4), col, 4, k);
+                        fb.line_dotted(v.sx((c.x + k) * TILE + 4), TOP, v.sx((c.x + k) * TILE + 4), FB_H - PANEL - 1, col, 4, k);
+                    }
+                }
             }
             let gp = ghost_piece(v, kind, look, x, y, facing);
             let s = g.art.piece(kind, look, gp.age, 1, false);
@@ -850,26 +889,46 @@ fn top_bar(fb: &mut Fb, v: &V) {
     fb.text(&format!("{light}"), 25, 3, WELL2, 1);
     let inc = g.income[me as usize];
     let lw = Fb::text_width(&format!("{light}"), 1);
+    let mut x = 30 + lw;
     if inc > 0 {
-        fb.text(&format!("+{inc}"), 30 + lw, 3, DIM, 1);
+        let t = format!("+{inc}");
+        fb.text(&t, x, 3, DIM, 1);
+        x += Fb::text_width(&t, 1);
     }
-    let mut x = 76;
+    x += 10;
     if f == Faction::Chron {
-        let age = w.players[me as usize].age;
-        fb.text(AGES[age as usize], x, 3, 85, 1);
-        if w.players[me as usize].advancing > 0 {
-            let p = (AGE_TICKS - w.players[me as usize].advancing) * 30 / AGE_TICKS;
-            fb.rect(x, 11, p, 1, YELLOW);
+        let pl = &w.players[me as usize];
+        fb.blit(g.art.get("common.btn_age"), x, 1);
+        fb.text(AGES[pl.age as usize], x + 14, 3, 85, 1);
+        if pl.advancing > 0 {
+            // The next Age dawning: a bar under the name.
+            let p = (AGE_TICKS - pl.advancing) * 60 / AGE_TICKS;
+            fb.rect(x + 14, 11, 60, 2, UI1);
+            fb.rect(x + 14, 11, p, 2, YELLOW);
         }
-        x += 80;
     }
-    let _ = x;
+    if f == Faction::Lost {
+        let ready = w.players[me as usize].turn_ready <= w.tick;
+        fb.blit(g.art.get("common.btn_rotate"), x, 1);
+        fb.rect(x + 13, 5, 3, 3, if ready { GREEN } else { UI1 });
+    }
     // The two Cores, mine on the left of centre and the rival's on the right.
     let rival = 1 - me;
     fb.blit(g.art.get("common.icon_hp"), 236, 3);
     core_bar(fb, w, me, 246, 4, 60);
     fb.text(&format!("{}", w.round + 1), 314 - Fb::text_width(&format!("{}", w.round + 1), 1) / 2 + 6, 3, TEXT, 1);
     core_bar(fb, w, rival, 334, 4, 60);
+    // What each Core lost in the last round.
+    if g.screen == Screen::Plan {
+        for (p, x) in [(me, 246), (rival, 334)] {
+            let now = w.core(p).map(|c| c.hp).unwrap_or(0);
+            let lost = g.core_before[p as usize] - now;
+            if lost > 0 && g.snapshot.is_some() {
+                let t = format!("-{lost}");
+                fb.text(&t, x + 30 - Fb::text_width(&t, 1) / 2, 15 + 2, RED, 1);
+            }
+        }
+    }
     fb.blit(g.art.get(&format!("{}.emblem", w.faction(rival).key())), 398, 1);
     // Phase: planning or fighting.
     let phase = if g.screen == Screen::Fight {
@@ -1093,7 +1152,12 @@ fn button_tip(fb: &mut Fb, v: &V) {
             Some(r) => {
                 let hard = r.rounds >= HARDEN_ROUNDS;
                 title = format!("BRIDGE PIECE ({})", s + 1);
-                line = if hard { "HARDENED".into() } else { format!("CRACKED: HARDENS IN {} TURNS", HARDEN_ROUNDS - r.rounds) };
+                line = if hard {
+                    "HARDENED".into()
+                } else {
+                    let n = HARDEN_ROUNDS - r.rounds;
+                    format!("CRACKED: HARDENS IN {n} TURN{}", if n == 1 { "" } else { "S" })
+                };
                 stats_row.push(("common.icon_hp", format!("{}", if hard { HARD_HP } else { CRACKED_HP })));
             }
             None => {
@@ -1246,8 +1310,55 @@ fn hint(fb: &mut Fb, text: &str, x: i32, y: i32) {
     fb.text(text, x + 4, y + 2, YELLOW, 1);
 }
 
+/// Standing alerts while planning: news, losses in the last round, a cut-off limb of your span.
+fn alerts(fb: &mut Fb, v: &V) {
+    let g = v.g;
+    if let Some((n, _)) = &g.news {
+        hint_col(fb, n, FB_W / 2, TOP + 22, WELL2);
+    }
+    if g.screen != Screen::Plan {
+        return;
+    }
+    for &(x, y) in g.losses.iter().take(12) {
+        let (sx, sy) = (v.sx(x * TILE + 4), v.sy(y * TILE + 4));
+        let (ex, ey) = (sx.clamp(6, FB_W - 6), sy.clamp(TOP + 6, FB_H - PANEL - 6));
+        fb.line(ex - 2, ey - 2, ex + 2, ey + 2, RED);
+        fb.line(ex - 2, ey + 2, ex + 2, ey - 2, RED);
+        if (ex, ey) != (sx, sy) {
+            fb.frame(ex - 4, ey - 4, 9, 9, RED);
+        }
+    }
+    let w = v.w;
+    let a = g.active;
+    let mut cut: Option<(i32, i32)> = None;
+    for y in 0..MAP_H {
+        for x in 0..MAP_W {
+            if w.bridges[idx(x, y)].is_some_and(|b| b.owner == a && b.cut >= 0) {
+                cut = Some((x, y));
+            }
+        }
+    }
+    if let Some((x, y)) = cut {
+        let (sx, sy) = (v.sx(x * TILE + 4), v.sy(y * TILE + 4));
+        let (ex, ey) = (sx.clamp(12, FB_W - 12), sy.clamp(TOP + 12, FB_H - PANEL - 12));
+        fb.circle_dotted(ex, ey, 8, RED, 2);
+        fb.rect(ex - 1, ey - 4, 2, 5, RED);
+        fb.rect(ex - 1, ey + 2, 2, 2, RED);
+        hint_col(fb, "CUT OFF: RECONNECT IT OR IT CRUMBLES", FB_W / 2, FB_H - PANEL - 14, RED);
+    }
+}
+
+fn hint_col(fb: &mut Fb, text: &str, x: i32, y: i32, col: u8) {
+    let wdt = Fb::text_width(text, 1) + 8;
+    let x = (x - wdt / 2).clamp(2, FB_W - wdt - 2);
+    fb.rect(x, y, wdt, 11, UI0);
+    fb.frame(x, y, wdt, 11, col);
+    fb.text(text, x + 4, y + 2, col, 1);
+}
+
 fn lesson(fb: &mut Fb, v: &V) {
     let g = v.g;
+    alerts(fb, v);
     if g.lesson == Lesson::Done || g.screen == Screen::End {
         return;
     }
@@ -1296,9 +1407,10 @@ fn lesson(fb: &mut Fb, v: &V) {
                 if let Some(o) = g.suggestion() {
                     at_tiles(fb, &o);
                 }
-                hint(fb, "BRIDGE TOWARD AN ISLET  R TURNS IT", FB_W / 2, TOP + 8);
+                hint(fb, "BRIDGE UNTIL YOU TOUCH AN ISLET (IT LIGHTS UP)  R TURNS IT", FB_W / 2, TOP + 8);
             } else {
-                at_btn(fb, find(&|b| matches!(b, Btn::Rack(0))), "LAY A BRIDGE");
+                let slot = (0..RACK).find(|&s| g.preview.players[g.active as usize].rack[s].is_some()).unwrap_or(0);
+                at_btn(fb, find(&|b| b == Btn::Rack(slot)), "LAY A BRIDGE");
             }
         }
         Lesson::Gun => {
@@ -1321,12 +1433,12 @@ fn lesson(fb: &mut Fb, v: &V) {
         }
         Lesson::Reach => {
             if g.screen == Screen::Plan && g.tool == Tool::None {
-                hint(fb, "BRIDGE TOWARD THEIR CORE", FB_W / 2, TOP + 8);
+                hint(fb, "BRIDGE TOWARD THEIR CORE. A SOURCE MAKES A NEW FIELD WHERE YOU REACH", FB_W / 2, TOP + 8);
             }
         }
         Lesson::Siege => {
             if g.screen == Screen::Plan && g.tool == Tool::None {
-                hint(fb, "SOURCES MAKE FIELDS OVERLAP. LINE GUNS FIRE ONE WAY: AIM AT THE CORE", FB_W / 2, TOP + 8);
+                hint(fb, "LINE GUNS FIRE ONE WAY: LINE ONE UP WITH THEIR CORE", FB_W / 2, TOP + 8);
             }
         }
         Lesson::Done => {}
@@ -1441,8 +1553,23 @@ fn title(fb: &mut Fb, g: &Game) {
         if !icon.is_empty() {
             fb.blit(art.get(icon), x + 16, 204);
         }
-        let short: String = st.name.split(' ').next().unwrap_or("").chars().take(7).collect();
-        fb.text_centered(&short, x + 20, 214, DIM, 1);
+        let _ = st;
+    }
+    // The roster's names and what each piece does, on hover.
+    let (mx, my) = g.mouse;
+    if my >= 176 && my < 214 && mx >= x0 && mx < x0 + n * 50 {
+        let i = ((mx - x0) / 50) as usize;
+        if let Some(&k) = roster.get(i) {
+            let st = stats(k, 0);
+            let lines = [st.name.to_string(), desc(k).to_string(), format!("{} LIGHT", st.cost)];
+            let wd = lines.iter().map(|l| Fb::text_width(l, 1)).max().unwrap() + 8;
+            let x = (mx - wd / 2).clamp(2, FB_W - wd - 2);
+            fb.rect(x, 216, wd, 30, UI0);
+            fb.frame(x, 216, wd, 30, UI2);
+            for (j, l) in lines.iter().enumerate() {
+                fb.text(l, x + 4, 219 + j as i32 * 9, [TEXT, DIM, WELL2][j], 1);
+            }
+        }
     }
     fb.text_centered("ARROWS PICK   M MODE   G GUIDE   SPACE START   F2 SCANLINES", FB_W / 2, FB_H - 10, UI2, 1);
 }
@@ -1483,9 +1610,11 @@ fn end(fb: &mut Fb, v: &V) {
         ("common.icon_dmg", Box::new(|p| w.players[p].killed)),
         ("common.icon_hp", Box::new(|p| w.players[p].lost_pieces)),
     ];
+    let labels = ["LIGHT EARNED", "PIECES DESTROYED", "PIECES LOST"];
     for (i, (icon, f)) in rows.iter().enumerate() {
-        let ry = y + 72 + i as i32 * 16;
+        let ry = y + 72 + i as i32 * 22;
         fb.blit(g.art.get(icon), FB_W / 2 - 4, ry);
+        fb.text_centered(labels[i], FB_W / 2, ry + 9, UI2, 1);
         for p in 0..2 {
             let t = format!("{}", f(p));
             let tx = if p == 0 { FB_W / 2 - 16 - Fb::text_width(&t, 1) } else { FB_W / 2 + 14 };

@@ -296,8 +296,8 @@ pub fn check(w: &World, p: u8, o: &Order) -> Result<(), No> {
             if !span::touches_span(w, p, x, y, sz) && !far_pylon {
                 return Err(No::NotTouching);
             }
-            // Fields and tiers. Taps and Relays only need the span.
-            if !matches!(kind, Kind::Tap | Kind::Relay) {
+            // Fields and tiers. Sources, Taps and Relays only need the span.
+            if !matches!(kind, Kind::Tap | Kind::Relay) && !s.is_source() {
                 let (cx, cy) = (x + sz / 2, y + sz / 2);
                 let have = w.span.fields[p as usize][idx(cx, cy)] as i32;
                 let need = if look == Faction::Chron {

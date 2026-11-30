@@ -204,6 +204,7 @@ pub enum Ev {
     LevelUp { at: (i32, i32) },
     AgeUp { owner: u8, age: u8 },
     WellRose { at: (i32, i32) },
+    WellDry { at: (i32, i32), owner: u8 },
     Swallowed { at: (i32, i32) },
     Respawn { at: (i32, i32) },
     Unlocked { owner: u8, kind: Kind },
@@ -581,6 +582,9 @@ impl World {
                 }
                 let take = amt.min(left);
                 self.map.islets[k].well_light -= take;
+                if self.map.islets[k].well_light <= 0 {
+                    self.events.push(Ev::WellDry { at: (x, y), owner });
+                }
                 self.movers.push(Mover { owner, kind: MoverKind::Pulse(take), x, y, next: None, prog: 0 });
             } else {
                 self.movers.push(Mover { owner, kind: MoverKind::Pulse(amt), x, y, next: None, prog: 0 });

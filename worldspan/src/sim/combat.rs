@@ -437,7 +437,8 @@ fn seconds(w: &mut World) {
         if w.faction(side) != Faction::Carto {
             continue;
         }
-        let dishes: Vec<Piece> = w.pieces.iter().filter(|p| p.owner == side && p.kind == Kind::Dish && p.built).cloned().collect();
+        // Survey Dishes chart far; Beacons and the Core chart what they see.
+        let dishes: Vec<Piece> = w.pieces.iter().filter(|p| p.owner == side && matches!(p.kind, Kind::Dish | Kind::Beacon | Kind::Core) && p.built).cloned().collect();
         if dishes.is_empty() {
             continue;
         }

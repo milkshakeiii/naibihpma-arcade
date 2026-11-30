@@ -140,7 +140,13 @@ impl Bot {
             return false;
         }
         let size = st.size;
-        let need = if look == Faction::Chron { if kind == Kind::GreatWork { 2 } else { 1 } } else { (st.tier as u8).max(1) };
+        let need = if st.is_source() || matches!(kind, Kind::Tap | Kind::Relay) {
+            0
+        } else if look == Faction::Chron {
+            if kind == Kind::GreatWork { 2 } else { 1 }
+        } else {
+            (st.tier as u8).max(1)
+        };
         let fields = &v.span.fields[p as usize];
         let mut tiles = Self::edge_tiles(v, p, focus, usize::MAX);
         tiles.retain(|&(x, y)| {
@@ -534,7 +540,7 @@ impl Bot {
                             dist -= 400;
                         }
                         // Cracked pieces only when it gets us somewhere, or nobody can shoot them.
-                        if !hard && self.without != Without::Patience && !joins {
+                        if !hard && self.without != Without::Patience && !joins && self.danger_near(v, p, (x, y), 16) {
                             dist += 60;
                         }
                         if best.as_ref().map_or(true, |b| dist < b.0) {

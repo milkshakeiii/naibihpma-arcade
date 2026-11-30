@@ -96,8 +96,11 @@ While a piece is picked:
 - **The map is 92 by 56 tiles**, and the Cores are 71 tiles apart. The first fresh player went 21 turns without meeting the rival on a 112 by 64 map.
 - **The rack refills two slots after each round**, not one.
 - **A Tap sends a pulse every 50 ticks** (3.3 seconds), not every 5 seconds.
+- **Light and build streams travel 7.5 tiles a second**, not 5. The third fresh player waited three or four rounds for pieces at the front.
 - **Wells rise every 12 rounds** (one game minute), not every 36. With the document's pace, every Well ran dry around round 60 to 100 and games stalled.
-- **Taps and Relays need only the span, not a field.** Otherwise Light beyond your fields would be unreachable early on.
+- **Sources, Taps and Relays need only the span, not a field.** The second fresh player could never extend their fields, because a Source had to stand inside one, so they never reached an islet. Higher tiers still need fields overlapping.
+- **Beacons and the Cartographers' Core chart what they see**, as well as Survey Dishes. With Dishes alone, the Arrays seldom had a target.
+- **Rack pieces harden in two rounds**, not four (one for the Marsh).
 - **A Croak's sound grows too.** A young Croak (under 70% grown) only cracks hardened tiles; a grown one also breaks cracked ones.
 
 **Pieces and placement:**
@@ -116,27 +119,26 @@ While a piece is picked:
 
 | What | Document | Now |
 |---|---|---|
-| Probe Needle | range 7, damage 9 | range 8, damage 12 |
-| Survey Dish | 350 Light | 250 |
-| Long Baseline Array | 1600 Light, every 4 s | every 3 s |
-| Beacon | 400 Light | 350 |
-| Vesta Block | 600 Light | 500 |
-| Spitter Toad | range 16, damage 15, 400 Light | range 14, damage 12, 450 |
-| Venom | 4 a second | 3 a second |
-| Bark Bastion | 1600 HP | 1300 |
-| Ultraviolet | radius 5, 5 a second | radius 6, 7 a second |
-| Solar flare | 40 | 60 |
-| Maser | +2/s every 5 s, up to 16 | +2/s every 4 s, up to 20 |
-| Sling Pit | 300 Light | 250 |
-| The Ages | 800, 1400, 2000, 2600 | 700, 1300, 1800, 2400 |
-| Spitter Toad reload | 3 s | 3.5 s |
-| Antimatter | 1500 Light | 1200 |
-| Ultraviolet | 250 Light | 200 |
-| Maser | 1000 Light | 850 |
-| Long Baseline Array | (above) | 1200 Light |
-| 'Oumuamua Launcher | 1000 Light | 800 |
+| Epsilon | damage 6 | 8 |
+| Gamma | particle damage 60 | 70 |
 | Tesla Coil | 700 Light | 600 |
 | Starbridge | 1400 Light | 1200 |
+| Spitter Toad | range 16, damage 15, every 3 s, 400 Light | range 14, damage 12, every 3.5 s, 450 |
+| Venom | 4 a second | 3 a second |
+| Bark Bastion | 1600 HP | 1300 |
+| Probe Needle | range 7, damage 9 | range 8, damage 12 |
+| Survey Dish | 350 Light | 250 |
+| Beacon | 400 Light | 350 |
+| Vesta Block | 600 Light | 500 |
+| 'Oumuamua Launcher | 1000 Light | 800 |
+| Long Baseline Array | 1600 Light, every 4 s | 1100, every 3 s |
+| Hearth | (no cost given) | 450 Light |
+| Sling Pit | 300 Light, every 3 s, damage 10 / 25 / 40 / 55 / 65 | 300, every 4 s, damage 8 / 20 / 32 / 44 / 54 |
+| The Ages | 800, 1400, 2000, 2600 Light; 30 s each | 1000, 1600, 2200, 2800; 45 s each |
+| Ultraviolet | radius 5, 5 a second, 250 Light | radius 6, 9 a second, 200 |
+| Solar flare | 40 | 60 |
+| Maser | range 22, +2/s every 5 s up to 16, 1000 Light | range 26, +2/s every 4 s up to 20, 850 |
+| Antimatter | 1500 Light | 1200 |
 
 ## Stakes and signals
 
@@ -149,39 +151,50 @@ The scripted players are in `src/bot.rs`; run them with `cargo run --release --b
 
 | Test (200 rounds, all seven factions, 4 seeds) | Result |
 |---|---|
-| Steady vs idle | steady won 28 of 28, mostly in 40 to 60 rounds |
-| Steady vs random | steady won 23 of 28; 5 unfinished; random never won |
+| Steady vs idle | steady won 27 of 28; 1 unfinished |
+| Steady vs random | steady won 27 of 28; 1 unfinished; random never won |
 | Random vs idle (3 seeds) | 0 wins, 21 unfinished: random play can't win |
 
-**Levers.** Steady vs steady, mirror matches, 4 seeds, so 28 games each. The left bot (player 0) has one lever taken away (`--without0`). The baseline is 10 wins to 17: the bot does better in player 1's seat (below).
+**Levers.** Steady vs steady, mirror matches, 4 seeds, so 28 games each. The left bot (player 0) has one lever taken away (`--without0`). The baseline is 18 wins to 9.
 
 | Without | Left wins / right wins | So |
 |---|---|---|
-| facing (guns face at random) | 6 / 19 | facing matters |
-| Sources (tier 1 only) | 0 / 5, 23 unfinished | can't siege a Core |
+| facing (guns face at random) | 10 / 14 | facing matters |
+| signature (never uses its faction's special) | 13 / 15 | the specials matter |
+| walls (shields its most exposed gun) | 16 / 11 | walls matter a little |
+| Sources (tier 1 only) | 0 / 3, 25 unfinished | can't siege a Core |
 | expansion (home Well only) | 0 / 25 | Light decides |
-| walls | 12 / 15 | **doesn't matter for the bot** |
-| spacing (packs guns) | 10 / 17 | **doesn't matter for the bot** |
-| signature (never uses its faction's special) | 10 / 16 | **doesn't matter for the bot** |
-| patience (lays cracked pieces at once) | 16 / 10 | **eager laying does slightly better** |
+| spacing (packs guns) | 19 / 9 | **doesn't matter for the bot** |
+| patience (lays cracked pieces at once, even near enemy guns) | 21 / 5 | **laying at once does better** |
 
-The bot uses walls, spacing and each faction's special by simple rules. Walls, for instance, go two tiles in front of its most exposed gun. Whether these levers matter in a person's hands is for playtesting; if they don't, they should be made to matter or cut. Laying cracked pieces at once costs a bot little, because towers never shoot bridges and bots seldom cut them. That's the clearest candidate for change: cracked tiles could crumble faster, or explosions could reach farther.
+**Patience.** The steady bot waits for hardened pieces only near enemy guns, and laying at once still beats that.
+- **Why:** towers never shoot bridges, so a cracked tile only breaks to an explosion beside it, to salvage, to a Croak or to a rogue body. Speed wins.
+- **Tried:** letting lob impacts break cracked tiles. It handed the lobbing factions the game (the Chronicle won 35 of 36), so it's out.
+- **For your playtest:** this is the clearest lever to look at.
+
+**Spacing.** Packing guns doesn't hurt the bot measurably. Chain explosions do happen, but the bot rarely loses a packed cluster at once.
 
 **Factions**, by the steady bot against each other (`probe --matrix --seeds 3`), out of 36 games each:
 
 | Faction | Won |
 |---|---|
-| Marsh | 26 |
-| Chronicle | 21 |
-| Radiants | 20 |
-| Lost Wing | 19 |
-| Electric | 16 |
-| Cartographers | 12 |
+| Chronicle | 25 |
+| Marsh | 25 |
+| Electric | 20 |
+| Lost Wing | 18 |
+| Cartographers | 15 |
 | Forms | 10 |
+| Radiants | 7 |
 
-These numbers measure the bot's skill with each faction as much as the factions themselves.
-- **Player 1 leans ahead:** 90 games to 54 here, and 38 to 28 over ten seeds of mirror matches. That's the bot's seat against a person, so the bot plays with a slight edge. I haven't found the cause; it isn't tie-breaking in the bot's choices.
-- **Game length:** mirror matches last about 60 rounds, about five game minutes of fighting, plus planning time.
+These numbers measure the bot's skill with each faction as much as the factions themselves. One small change moves a faction by 5 to 10 wins: the Radiants went from 14 to 7 when streams got faster. Treat them as a rough order, not a verdict.
+- **Seats:** player 0 won 79 games and player 1 won 61, and 7 were unfinished.
+- **Game length:** mirror matches last 46 to 88 rounds, about four to seven game minutes of fighting, plus planning time.
+
+## Fresh-player tests
+
+Three fresh agents played from the title screen with the headless `play` tool, using only the in-game teaching.
+1. **The first** met no rival in 21 turns and couldn't read the cards. This led to the smaller map, faster rack and Taps, Cores always visible, sight around your span, tooltips, highlighted islets and drawn streams.
+2. **The second** played 47 rounds as the Chronicle and could never extend its fields. It also found a dozen interface slips. This led to Sources anywhere on your span, refusal reasons shown all the time, thinner cliffs, the cut-off alert, Wells announcing when they run dry, a guided bridge step that waits for an islet, title tooltips and the top bar fixes.
 
 ## Tools
 
@@ -192,3 +205,21 @@ These numbers measure the bot's skill with each faction as much as the factions 
 - `cargo test --release`: the rules, the guided minute played with the mouse for all seven factions, keys-only play, and feedback.
 
 **Pitfall:** `cargo test` doesn't rebuild `target/release/probe`. Run `cargo build --release` before comparing probe runs.
+3. **The third** played the Radiants and won on round 54. From the game alone, it stated the goal and the rules correctly: Taps, bridges, fields and tiers, Line guns, cut-offs, salvage. It named the decisions that changed the game: a Maser lined up on the Core, a northern flank of Solars, home defence. It also found:
+   - the first 20 rounds were slow;
+   - losses and Core damage it never saw happen;
+   - a Line gun silently blocked by its own pieces;
+   - the Core's rows were hard to find;
+   - the dry-Well notice covered placement reasons.
+
+   This led to:
+   - faster streams;
+   - red loss markers each turn, and each Core's loss shown under its bar;
+   - a "Z" over idle Line guns;
+   - guide lines along the rival Core's rows and columns while a Line gun is picked;
+   - news at the top of the screen;
+   - longer-lasting shot effects;
+   - labels on the end screen.
+
+   This third round of fixes hasn't been tested by a fresh player yet.
+

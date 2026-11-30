@@ -59,9 +59,13 @@ fn main() {
                 "end" => {
                     g.screen = Screen::End;
                 }
-                "tool" => {
+                "tool" | "line" => {
                     let f: Faction = g.world.faction(0);
-                    let gun = f.roster()[1];
+                    let gun = if scene == "line" {
+                        *f.roster().iter().find(|&&k| worldspan::data::stats(k, 0).shape == worldspan::data::Shape::Line).unwrap()
+                    } else {
+                        f.roster()[1]
+                    };
                     g.press(worldspan::game::Btn::Piece(gun, f));
                     g.push(In::Move(330, 160));
                 }
