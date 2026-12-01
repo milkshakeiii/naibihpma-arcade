@@ -14,6 +14,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - A hull is a species.
 - The species are a mixture from across the seven worlds.
 - A creature's world matters in play, but as part of the game data, not as an extra external bonus.
+- Probably everything (every species and slot item) is unlocked for PvP.
 - Slots are **held**, **worn** and **internal**, corresponding to EVE's high, medium and low slots.
 - **Mind** and **body** correspond to EVE's CPU and powergrid (mind to CPU, body to powergrid).
 - Battles are team against team, for team synergies like Warhammer or some RTSs.
@@ -43,4 +44,4 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 Asked one at a time (Henry, 2026-12-01).
 
-- Does every player have every species and every slot item from the start, or are they unlocked or earned?
+- What should it run on: a phone (the repo's phone shape), a desktop, or both?
