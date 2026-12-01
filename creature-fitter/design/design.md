@@ -28,6 +28,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - A fit that goes over its mind or body isn't allowed, as in EVE.
 - Battles are team against team, for team synergies like Warhammer or some RTSs.
 - A team is 5 to 15 creatures, depending on whether you go wide or tall.
+- A team can field the same fit more than once.
 - A team is limited by a **points budget**, spent on a combination of your creatures' strength and where you place them on your **thermometer**.
 - One action creatures can take during a battle is to increase their team's **heat**. When the thermometer reaches the place where you put a creature, that creature shows up.
 - A lower spot on the thermometer (the creature shows up sooner) costs more points than a higher one.
@@ -81,6 +82,6 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 ## Open questions
 
-Asked one at a time (Henry, 2026-12-01). Basics still open before the data design:
+Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- Can a team field the same fit more than once?
+- How many species and how many slot items should the first set of game data have?
