@@ -88,4 +88,4 @@ The data itself goes in [`data.md`](data.md), starting with the newt.
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- The next species: which amphibian, and its footprint, slots, mind, body and passive?
+- The giant caecilian's mind and body.
