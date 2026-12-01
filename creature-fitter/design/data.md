@@ -22,11 +22,13 @@ Species are listed in increasing point cost.
 
 ## Slot items
 
-Items come in small, medium and large sizes (S/M/L), listed as S/M/L values.
+Some items come in small, medium and large sizes (S/M/L), listed as S/M/L values; the rest have one size.
 
-| Item | Slot | Body (S/M/L) | Mind (S/M/L) | Effect (S/M/L) |
+| Item | Slot | Body cost | Mind cost | Effect |
 |---|---|---|---|---|
 | Heart | Internal | 25 / 50 / 85 | | +45 / 125 / 225 max HP; +0 / 1 / 2 HP regen per second |
 | Spirit | Internal | | 25 / 50 / 85 | +30 / 80 / 150 max mana; +1 / 2 / 4 mana regen per second (the heart's counterpart for mana: less maximum, more regen) |
+| Learning | Internal | 10 | | +30 mind |
+| Training | Internal | | 10 | +30 body |
 
 The numbers will need balancing.
