@@ -58,9 +58,10 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - Against area attacks, dodge reduces the damage partially rather than deciding hit or miss ("I think").
 - Area damage taken = damage × accuracy / (accuracy + adjusted dodge): the same formula.
 - An area attack hits each creature in it once, however many of its tiles it covers.
+- Walls, at first, are solid: they block everything but are otherwise inert.
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- What does cover (the walls on some maps) do to attacks: block line of sight, add to dodge, or something else?
+- Does a battle run in real time, with each creature acting whenever its cooldowns allow, or in rounds where creatures take turns?
