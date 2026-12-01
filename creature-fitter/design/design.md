@@ -52,9 +52,10 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 **The attack formula.** Small creatures need something so they aren't just worse. Henry's idea: something like your dodge score multiplied by how small your footprint is.
 
 - Dodge is a chance to avoid the whole hit: an attack hits or misses.
+- An attack brings an **accuracy** score against dodge, from the slot item that makes it.
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- Does the attack bring anything against dodge, like an accuracy score on the slot item that makes it?
+- How do accuracy and dodge combine into the chance to hit: a ratio like accuracy / (accuracy + dodge), a D&D-style roll of accuracy + d20 against dodge, or something else?
