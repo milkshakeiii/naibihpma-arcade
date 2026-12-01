@@ -16,7 +16,7 @@ Species are listed in increasing point cost.
 | Salamander | 2x2 | 4 / 4 / 4 | 150 | 150 | +30% fire damage; reduces fire damage taken by 5. |
 | Frog | 1x1 | 4 / 2 / 3 | 80 | 160 | Leap: moves over other creatures instead of being blocked by them, and its movement never provokes attacks of opportunity. An advanced small fighter. |
 | Olm | 1x1 | 1 / 4 / 6 | 200 | 60 | Can wear spell held items in its worn slots. |
-| Giant caecilian | 3x3 | 0 / 8 / 8 | ? | ? | Can wear weapons in its worn slots; +30% max HP and mana from internal slots. |
+| Giant caecilian | 3x3 | 0 / 8 / 8 | 200 | 200 | Can wear weapons in its worn slots; +30% max HP and mana from internal slots. |
 
 **To watch:** the frog's leap (never provoking attacks of opportunity is a pretty big deal); kept for now, watched for balance and for how well the AI can use it.
 
