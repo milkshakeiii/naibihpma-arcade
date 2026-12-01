@@ -59,9 +59,10 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - Area damage taken = damage × accuracy / (accuracy + adjusted dodge): the same formula.
 - An area attack hits each creature in it once, however many of its tiles it covers.
 - Walls, at first, are solid: they block everything but are otherwise inert.
+- Time is faux-real-time, via finely grained ticks.
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- Does a battle run in real time, with each creature acting whenever its cooldowns allow, or in rounds where creatures take turns?
+- Do attacks cost mana, or do they run on cooldowns, with mana kept for other activated abilities?
