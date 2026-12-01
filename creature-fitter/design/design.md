@@ -61,6 +61,8 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 **The first game data.** Maybe start with the amphibians: 7 species? Approximately 6 to 24 slots per species? About 50 slot items?
 
+The data itself goes in [`data.md`](data.md), starting with the newt.
+
 **The attack formula.** Small creatures need something so they aren't just worse. Henry's idea: something like your dodge score multiplied by how small your footprint is.
 
 - Dodge is a chance to avoid the whole hit: an attack hits or misses.
@@ -86,4 +88,4 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- Which seven amphibians? Naibihpma Hold already has eight: toad, newt, axolotl, frog, olm, bullfrog, caecilian and salamander.
+- The newt's passive: does it mean dodge that comes from items in its internal slots is 25% stronger?
