@@ -59,7 +59,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 ## In progress
 
-**The first game data.** Maybe start with the amphibians: 7 species? Approximately 6 to 24 slots per species?
+**The first game data.** Maybe start with the amphibians: 7 species? Approximately 6 to 24 slots per species? About 50 slot items?
 
 **The attack formula.** Small creatures need something so they aren't just worse. Henry's idea: something like your dodge score multiplied by how small your footprint is.
 
@@ -86,4 +86,4 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- Roughly how many slot items should the first set have?
+- Which seven amphibians? Naibihpma Hold already has eight: toad, newt, axolotl, frog, olm, bullfrog, caecilian and salamander.
