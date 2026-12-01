@@ -13,6 +13,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - An auto battler plus a campaign mode.
 - A hull is a species.
 - The species are a mixture from across the seven worlds.
+- Besides its slot counts, mind and body, a species defines a **grid footprint** and a single special **passive ability**.
 - A creature's world matters in play, but as part of the game data, not as an extra external bonus.
 - Probably everything (every species and slot item) is unlocked for PvP.
 - It runs on both phones and desktops.
@@ -46,4 +47,4 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 Asked one at a time (Henry, 2026-12-01).
 
-- What does a species define, beyond its slot counts, mind and body?
+- Where do a creature's health, mana and speed come from: all from what's fitted in its slots?
