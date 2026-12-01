@@ -16,6 +16,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - Besides its slot counts, mind and body, a species defines a **grid footprint** and a single special **passive ability**.
 - A creature's health, mana and speed all come from what's fitted in its slots.
 - Any slot item can go on any species that has the right slot and the mind and body to fit it.
+- What goes in held, worn and internal slots takes partial inspiration from EVE's high, mid and low slots; the rest comes with the data design.
 - Henry hopes to design an analog to EVE's small, medium and large ships and modules: fitting a large item on a medium creature is possible but hard, and so on; small creatures are able to evade, but if they do get hit with a big blast they're in trouble.
 - There's no explicit size class ("this is a small creature"): a creature just has its size, which is pretty much its footprint, and, if small, lowish mind and body scores. The rest is a data question.
 - A creature's world matters in play, but as part of the game data, not as an extra external bonus.
@@ -70,6 +71,14 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 ## Open questions
 
-Asked one at a time (Henry, 2026-12-01).
+Asked one at a time (Henry, 2026-12-01). Basics still open before the data design:
 
-- What kinds of items go in each slot type: held, worn and internal (as EVE's high slots take weapons, mids shields and tackle, lows armor and damage mods)?
+- Movement: how creatures move on the grid, and whether creatures block each other's tiles (bigger footprints need room to path).
+- Reach: do attacks have a range in tiles, and do creatures (not just walls) block line of sight?
+- Friendly fire: do area attacks hit your own creatures?
+- Death: does a dead or spellified creature leave the field, or leave something behind?
+- Stacking: how bonuses from several sources combine (D&D's DR doesn't stack; EVE has stacking penalties).
+- Fitting limits: is a fit over its mind or body simply not allowed, as in EVE?
+- The battlefield's size, and where the summoning stones and starting creatures stand.
+- The thermometer's scale, and how much the heat action raises it.
+- Can a team field the same fit more than once?
