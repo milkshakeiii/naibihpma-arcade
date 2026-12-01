@@ -23,9 +23,11 @@ Only Henry's decisions go here, in his words where possible, with the date. Clau
 - A creature only has the heat action if it has a slot that gives it; the same goes for all active abilities.
 - When a battle begins, you see your opponent's species and thermometer, then you choose the map shape.
 - The map shapes to choose from: open field, 2 lanes, 3 lanes, S shape, rooms, dense spotted, light spotted, single choke point, a lake or circle you have to walk around, C shape, Manhattan blocks, mostly open with a few 4x1 walls for cover, and arena.
+- For now, battles are asynchronous: the live player chooses the map shape every time, and the other team is a cached team.
+- Each time a team is played against live, it plays offline. The leaderboard shows attacking and defending scores both, and a team's overall success depends on both.
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- Both sides scout each other: who gets to choose the map shape?
+- In battle, how does a creature decide what to do: does the player set orders or priorities when fitting, or does its species and slots decide?
