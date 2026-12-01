@@ -60,9 +60,10 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - An area attack hits each creature in it once, however many of its tiles it covers.
 - Walls, at first, are solid: they block everything but are otherwise inert.
 - Time is faux-real-time, via finely grained ticks.
+- Whether an attack costs mana or runs on a cooldown is a data question (per item).
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- Do attacks cost mana, or do they run on cooldowns, with mana kept for other activated abilities?
+- Does heat ever go down during a battle, or does it only rise?
