@@ -59,6 +59,8 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 ## In progress
 
+**The first game data.** Maybe start with the amphibians: 7 species? Approximately 6 to 24 slots per species?
+
 **The attack formula.** Small creatures need something so they aren't just worse. Henry's idea: something like your dodge score multiplied by how small your footprint is.
 
 - Dodge is a chance to avoid the whole hit: an attack hits or misses.
@@ -84,4 +86,4 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- How many species and how many slot items should the first set of game data have?
+- Roughly how many slot items should the first set have?
