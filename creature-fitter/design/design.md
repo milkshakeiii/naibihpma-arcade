@@ -16,9 +16,10 @@ Only Henry's decisions go here, in his words where possible, with the date. Clau
 - A team is 5 to 15 creatures, depending on whether you go wide or tall.
 - A team is limited by a **points budget**, spent on a combination of your creatures' strength and where you place them on your **thermometer**.
 - One action creatures can take during a battle is to increase their team's **heat**. When the thermometer reaches the place where you put a creature, that creature shows up.
+- A lower spot on the thermometer (the creature shows up sooner) costs more points than a higher one.
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- Does a spot lower on the thermometer (so the creature shows up sooner) cost more points than a higher one?
+- Who is on the field when a battle starts: the creatures placed at the very bottom of the thermometer, or something else?
