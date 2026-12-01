@@ -88,4 +88,4 @@ The data itself goes in [`data.md`](data.md), starting with the newt.
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- The heart's cost (25 / 50 / 85): is that in points, or in body (fitting)?
+- Which slot does the heart go in: internal?
