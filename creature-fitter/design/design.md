@@ -26,9 +26,10 @@ Only Henry's decisions go here, in his words where possible, with the date. Clau
 - For now, battles are asynchronous: the live player chooses the map shape every time, and the other team is a cached team.
 - Each time a team is played against live, it plays offline. The leaderboard shows attacking and defending scores both, and a team's overall success depends on both.
 - In battle, creatures are run by a clever general gameplay solver algorithm, which Claude is to come up with.
+- Campaign mode's design is deferred.
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- What happens in campaign mode?
+- When a creature takes damage, what does it lose: one health pool, or layers like EVE's shield, armor and hull?
