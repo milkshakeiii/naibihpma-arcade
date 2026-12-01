@@ -1,0 +1,11 @@
+[package]
+name = "worldspan-parity"
+version = "0.1.0"
+edition = "2021"
+description = "Replays an event script on the Rust Worldspan, for checking the JavaScript port frame by frame."
+
+[dependencies]
+worldspan = { path = "../.." }
+
+[profile.release]
+opt-level = 3

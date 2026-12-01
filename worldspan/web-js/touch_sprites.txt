@@ -1,0 +1,71 @@
+# Touch play only: turn arrows for the two turn buttons (same characters as sprites.txt).
+sprite icon_turn_r 15x11
+....wwwwww.....
+..wwwwwwwwww...
+.www......www..
+.ww........ww..
+ww.........ww..
+ww.......wwwwww
+ww........wwww.
+.ww........ww..
+.www...........
+..wwwww........
+....www........
+end
+
+sprite icon_turn_l 15x11
+.....wwwwww....
+...wwwwwwwwww..
+..www......www.
+..ww........ww.
+..ww.........ww
+wwwwww.......ww
+.wwww........ww
+..ww........ww.
+...........www.
+........wwwww..
+........www....
+end
+
+# Bigger button icons (page option bigUi), 2-pixel strokes like the turn arrows.
+sprite icon_pause_l 10x11
+.www..www.
+.www..www.
+.www..www.
+.www..www.
+.www..www.
+.www..www.
+.www..www.
+.www..www.
+.www..www.
+.www..www.
+.www..www.
+end
+
+sprite icon_play_l 10x11
+.ww.......
+.wwww.....
+.wwwwww...
+.wwwwwwww.
+.wwwwwwwww
+.wwwwwwwww
+.wwwwwwwww
+.wwwwwwww.
+.wwwwww...
+.wwww.....
+.ww.......
+end
+
+sprite icon_note_l 11x11
+wwwwwwwwwww
+wwwwwwwwwww
+ww.......ww
+ww.wwwww.ww
+ww.......ww
+wwwwwwwwwww
+wwwwwwwwwww
+.www.......
+.ww........
+.w.........
+.w.........
+end

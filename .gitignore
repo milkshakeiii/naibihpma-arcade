@@ -45,3 +45,9 @@ marshworks/feedback.jsonl
 worldspan/web/www/*.wasm
 worldspan/target-dev/
 worldspan/feedback.jsonl
+
+# Worldspan in JavaScript: the built port, check outputs, test screenshots, raw renders
+worldspan/web-js/worldspan.js
+worldspan/web-js/parity/out/
+worldspan/web-js/tests/shots/
+worldspan/web-js/nb/raw/

@@ -6,7 +6,7 @@ Look-and-feel rules for small Rust games on a 400x300 VGA renderer, kept faithfu
 - [`visual_and_rendering_principles.md`](visual_and_rendering_principles.md): the longer rationale and implementation notes behind those rules.
 - [`music_listening_notes.md`](music_listening_notes.md): a catalog of the five mastered albums (`s1`–`s5`) used for game music.
 - [`hold/`](hold/): Naibihpma Hold v1, a Majesty-like village of amphibians in *The Enchanted Forest of Naibihpma*, built from the five design documents in `hold/design/`, with the album as its soundtrack. The first five-minute demo is kept in `hold/demo-v0/`.
-- [`worldspan/`](worldspan/): Worldspan, a design for a NetStorm-inspired PvP tower-building game with one faction for each *Many Worlds* album. So far only `design/01-core-and-factions.md`, the core rules and the seven factions, waiting for Henry's review.
+- [`worldspan/`](worldspan/): Worldspan, a real-time tower game in DOS style, restarted from one stone mortar on plain dirt (the first design, a NetStorm-inspired PvP game with a faction for each *Many Worlds* album, is kept in history). [`worldspan/web-js/`](worldspan/web-js/) plays it on a phone, with nb-pixel art.
 - [`tools/nb-pixel/`](tools/nb-pixel/): `nb-pixel`, a CLI that generates and extracts ungarbled native-grid pixel sprites and full-bleed backgrounds from Gemini Nano Banana 2.1.
 - [`.claude/skills/game-design/`](.claude/skills/game-design/): the process Claude follows to design games for Henry and show them to him, with its tests.
 

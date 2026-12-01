@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Worldspan</title>
+<style>
+/* VOICE: the game alone, as Henry's DOS rules have it; nothing around it.
+   IDEA: a 1990s VGA monitor: one exact-pixel picture centred on a black bezel.
+   PICTURE: the game's own 640x360 frame, at the largest whole-number scale.
+   COLOUR and TYPE: black, and the game's palette and 5x7 font; no page type.
+   LAYOUT: full-screen canvas; turned a quarter on an upright phone. */
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+canvas {
+  display: block; position: fixed; left: 0; top: 0; width: 100vw; height: 100vh;
+  touch-action: none; outline: none; -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+#noteform { position: fixed; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; margin: 0; }
+#note {
+  width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px;
+  background: transparent; color: transparent; caret-color: transparent;
+}
+</style>
+</head>
+<body>
+<canvas id="screen" tabindex="0" aria-label="Worldspan: one mortar on plain dirt"></canvas>
+<form id="noteform" autocomplete="off"><input id="note" type="text" enterkeyhint="done" autocapitalize="sentences" aria-label="Note"></form>
+<script>
+__WORLDSPAN_JS__
+</script>
+<script>
+__NB_ART__
+</script>
+<script>
+__SHELL_JS__
+</script>
+</body>
+</html>

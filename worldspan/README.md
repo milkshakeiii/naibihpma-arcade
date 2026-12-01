@@ -20,6 +20,10 @@ Then open http://localhost:8768. The `worldspan` entry in `.claude/launch.json` 
 - The soundtrack is all of *Many Worlds*, album after album, starting on a different album each visit. It starts with your first click or key.
 - In-game feedback (F9: keep, change, drop, or a note) is appended to `worldspan/feedback.jsonl`.
 
+## On a phone
+
+[`web-js/`](web-js/) is this game in JavaScript, as one page that plays on a phone: the frame takes the screen's shape at an exact integer scale, taps move and turn the mortar, and the mortar and its cannonball are nb-pixel art (four facings on one shared base, the barrel tilted for the lob). With its page options off it matches this Rust build frame for frame. See [`web-js/README.md`](web-js/README.md).
+
 ## Controls
 
 | Do | Mouse | Keys |
