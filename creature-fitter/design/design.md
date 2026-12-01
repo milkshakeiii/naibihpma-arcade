@@ -57,9 +57,10 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - Footprint-adjusted dodge = dodge / footprint area, to try first (a 1x1 keeps all its dodge, a 2x2 a quarter).
 - Against area attacks, dodge reduces the damage partially rather than deciding hit or miss ("I think").
 - Area damage taken = damage × accuracy / (accuracy + adjusted dodge): the same formula.
+- An area attack hits each creature in it once, however many of its tiles it covers.
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- Does an area attack hurt a big creature more when it covers more of its tiles, or is it one hit per creature however many tiles it covers?
+- What does cover (the walls on some maps) do to attacks: block line of sight, add to dodge, or something else?
