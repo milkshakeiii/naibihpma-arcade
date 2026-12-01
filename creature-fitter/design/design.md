@@ -17,6 +17,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - A creature's health, mana and speed all come from what's fitted in its slots.
 - Any slot item can go on any species that has the right slot and the mind and body to fit it.
 - Henry hopes to design an analog to EVE's small, medium and large ships and modules: fitting a large item on a medium creature is possible but hard, and so on; small creatures are able to evade, but if they do get hit with a big blast they're in trouble.
+- There's no explicit size class ("this is a small creature"): a creature just has its size, which is pretty much its footprint, and, if small, lowish mind and body scores. The rest is a data question.
 - A creature's world matters in play, but as part of the game data, not as an extra external bonus.
 - Probably everything (every species and slot item) is unlocked for PvP.
 - It runs on both phones and desktops.
@@ -46,8 +47,12 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - Mana is more like a traditional mana pool: by default it starts empty and fills linearly, more slowly than EVE's capacitor (and unlike the capacitor's curve).
 - Health doesn't regenerate by default, but things that give max HP often also give health regeneration.
 
+## In progress
+
+**The attack formula.** Small creatures need something so they aren't just worse. Henry's idea: something like your dodge score multiplied by how small your footprint is.
+
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- Does a creature's grid footprint decide its size class (small, medium, large), or is size separate from footprint?
+- Is dodge a chance to avoid the whole hit (hit or miss), or does it reduce how much of the hit lands?
