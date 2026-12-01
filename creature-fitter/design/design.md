@@ -29,6 +29,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - A team is limited by a **points budget**, spent on a combination of your creatures' strength and where you place them on your **thermometer**.
 - One action creatures can take during a battle is to increase their team's **heat**. When the thermometer reaches the place where you put a creature, that creature shows up.
 - A lower spot on the thermometer (the creature shows up sooner) costs more points than a higher one.
+- A creature's cost is the cost of its species plus a cost per slot item, discounted by how far up the thermometer it is.
 - A battle starts with each team's **starting creatures**: the ones placed at the bottom of the thermometer.
 - A team wins by destroying the opponent's **summoning stone**. The stone is just a target with health.
 - Some abilities will raise heat in other ways than the heat action.
@@ -68,4 +69,4 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 Asked one at a time (Henry, 2026-12-01).
 
-- What counts as a creature's strength on the points budget: a cost for its species plus a cost for each slot item, or something else?
+- What should fitting a creature look like on screen: like EVE's fitting window (the species in the middle, its held, worn and internal slots around it, mind and body gauges, a stats panel), or something else?
