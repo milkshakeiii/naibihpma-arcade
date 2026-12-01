@@ -13,9 +13,10 @@ Only Henry's decisions go here, in his words where possible, with the date. Clau
 - Slots are **held**, **worn** and **internal**, corresponding to EVE's high, medium and low slots.
 - **Mind** and **body** correspond to EVE's CPU and powergrid (mind to CPU, body to powergrid).
 - Battles are team against team, for team synergies like Warhammer or some RTSs.
+- A team is 5 to 15 creatures, depending on whether you go wide or tall.
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- How many creatures are on a team?
+- What limits a team, so that going wide or tall is a trade-off: a points budget like Warhammer's, or something else?
