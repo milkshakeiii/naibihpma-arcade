@@ -55,9 +55,10 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - An attack brings an **accuracy** score against dodge, from the slot item that makes it.
 - Chance to hit = accuracy / (accuracy + footprint-adjusted dodge). ("Sounds about right.")
 - Footprint-adjusted dodge = dodge / footprint area, to try first (a 1x1 keeps all its dodge, a 2x2 a quarter).
+- Against area attacks, dodge reduces the damage partially rather than deciding hit or miss ("I think").
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- Can an area attack (a blast covering several tiles) be dodged too, or does it hit everything in its area?
+- For an area attack, is the damage scaled by the same formula (damage × accuracy / (accuracy + adjusted dodge)), or should dodge count for less there?
