@@ -67,6 +67,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - Area damage taken = damage × accuracy / (accuracy + adjusted dodge): the same formula.
 - An area attack hits each creature in it once, however many of its tiles it covers.
 - Walls, at first, are solid: they block everything but are otherwise inert.
+- Battlefield size: start with a wide range of sizes and whittle it down. Starting zones are placed logically on each map.
 - Time is faux-real-time, via finely grained ticks.
 - Whether an attack costs mana or runs on a cooldown is a data question (per item).
 - Movement works like D&D's, maybe even down to attacks of opportunity, because otherwise there's a lot of weird dancing.
@@ -81,6 +82,5 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 Asked one at a time (Henry, 2026-12-01). Basics still open before the data design:
 
-- The battlefield's size, and where the summoning stones and starting creatures stand.
 - The thermometer's scale, and how much the heat action raises it.
 - Can a team field the same fit more than once?
