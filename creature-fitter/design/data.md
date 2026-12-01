@@ -4,6 +4,8 @@ The first set (see `design.md`, *In progress*): amphibians from Naibihpma first.
 
 ## Species
 
+Slot counts are always written held / worn / internal.
+
 | Species | Footprint | Slots (held / worn / internal) | Mind | Body | Passive |
 |---|---|---|---|---|---|
 | Newt | the smallest | 2 / 2 / 2 | 75? | 75? | Dodge from items in its internal slots is 25% stronger. |
