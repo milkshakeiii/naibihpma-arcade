@@ -18,9 +18,11 @@ Only Henry's decisions go here, in his words where possible, with the date. Clau
 - One action creatures can take during a battle is to increase their team's **heat**. When the thermometer reaches the place where you put a creature, that creature shows up.
 - A lower spot on the thermometer (the creature shows up sooner) costs more points than a higher one.
 - A battle starts with each team's **starting creatures**: the ones placed at the bottom of the thermometer.
+- A team wins by destroying the opponent's **summoning stone**.
+- Some abilities will raise heat in other ways than the heat action.
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- How does a team win a battle?
+- What does the battlefield look like: an open field, a grid, lanes, something else?
