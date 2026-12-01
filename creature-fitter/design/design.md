@@ -30,7 +30,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - One action creatures can take during a battle is to increase their team's **heat**. When the thermometer reaches the place where you put a creature, that creature shows up.
 - A lower spot on the thermometer (the creature shows up sooner) costs more points than a higher one.
 - A battle starts with each team's **starting creatures**: the ones placed at the bottom of the thermometer.
-- A team wins by destroying the opponent's **summoning stone**.
+- A team wins by destroying the opponent's **summoning stone**. The stone is just a target with health.
 - Some abilities will raise heat in other ways than the heat action.
 - Heat only rises during a battle.
 - An arriving creature appears next to its team's summoning stone by default.
@@ -68,4 +68,4 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 Asked one at a time (Henry, 2026-12-01).
 
-- Does the summoning stone do anything (fight back, heal, raise heat), or is it just a target with health?
+- What counts as a creature's strength on the points budget: a cost for its species plus a cost for each slot item, or something else?
