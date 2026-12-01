@@ -20,9 +20,11 @@ Only Henry's decisions go here, in his words where possible, with the date. Clau
 - A battle starts with each team's **starting creatures**: the ones placed at the bottom of the thermometer.
 - A team wins by destroying the opponent's **summoning stone**.
 - Some abilities will raise heat in other ways than the heat action.
+- A creature only has the heat action if it has a slot that gives it; the same goes for all active abilities.
+- When a battle begins, you see your opponent's species and thermometer, then you choose the map shape.
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- What does the battlefield look like: an open field, a grid, lanes, something else?
+- When you choose the map shape, what are you choosing from?
