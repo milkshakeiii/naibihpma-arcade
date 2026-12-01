@@ -29,10 +29,10 @@ Only Henry's decisions go here, in his words where possible, with the date. Clau
 - Campaign mode's design is deferred.
 - Creatures have a **health** pool and a **mana** pool.
 - They can gain D&D-style **DR** (damage reduction).
-- They can be **spellified** by enemies who pump them full of 2x their max mana.
+- They can be **spellified** by enemies who pump them full of 2x their max mana. A spellified creature is effectively dead.
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- What happens to a creature that gets spellified?
+- What do creatures spend mana on?
