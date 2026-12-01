@@ -53,9 +53,10 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 - Dodge is a chance to avoid the whole hit: an attack hits or misses.
 - An attack brings an **accuracy** score against dodge, from the slot item that makes it.
+- Chance to hit = accuracy / (accuracy + footprint-adjusted dodge). ("Sounds about right.")
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- How do accuracy and dodge combine into the chance to hit: a ratio like accuracy / (accuracy + dodge), a D&D-style roll of accuracy + d20 against dodge, or something else?
+- How does footprint adjust dodge: dodge divided by the footprint's area (a 1x1 keeps all of it, a 2x2 a quarter), by its width (a 2x2 keeps half), or something gentler?
