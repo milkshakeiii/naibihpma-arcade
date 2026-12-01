@@ -15,6 +15,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - The species are a mixture from across the seven worlds.
 - A creature's world matters in play, but as part of the game data, not as an extra external bonus.
 - Probably everything (every species and slot item) is unlocked for PvP.
+- It runs on both phones and desktops.
 - Slots are **held**, **worn** and **internal**, corresponding to EVE's high, medium and low slots.
 - **Mind** and **body** correspond to EVE's CPU and powergrid (mind to CPU, body to powergrid).
 - Battles are team against team, for team synergies like Warhammer or some RTSs.
@@ -44,4 +45,4 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 Asked one at a time (Henry, 2026-12-01).
 
-- What should it run on: a phone (the repo's phone shape), a desktop, or both?
+- Should it follow the repo's DOS/VGA look rules (indexed palette, exact pixels, 15 FPS), or have a different look?
