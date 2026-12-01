@@ -88,4 +88,4 @@ The data itself goes in [`data.md`](data.md), starting with the newt.
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- The mind item's numbers (S/M/L): mind cost, max mana, mana regen.
+- The next slot item?
