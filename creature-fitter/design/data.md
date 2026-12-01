@@ -7,6 +7,7 @@ The first set (see `design.md`, *In progress*): amphibians from Naibihpma first.
 | Species | Footprint | Slots (held / worn / internal) | Mind | Body | Passive |
 |---|---|---|---|---|---|
 | Newt | the smallest | 2 / 2 / 2 | 75? | 75? | Dodge from items in its internal slots is 25% stronger. |
+| Toad | 2x2 | 2 / 3 / 3 | 50 | 150 | Gains mana equal to 10% of HP lost; +20% HP regen from effects that increase HP regen. |
 
 ## Slot items
 
