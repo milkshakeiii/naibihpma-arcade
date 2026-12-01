@@ -43,6 +43,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - Each time a team is played against live, it plays offline. The leaderboard shows attacking and defending scores both, and a team's overall success depends on both.
 - In battle, creatures are run by a clever general gameplay solver algorithm, which Claude is to come up with.
 - In v1, the live player just watches the battle.
+- A time limit should only happen rarely: ideally the game is balanced so battles end normally. Maybe, in a long stalemate, the thermometer happens again, faster, and damage starts getting scaled up, heating everything up to guaranteed breaking, before the time limit's remaining-strength tiebreaker.
 - Campaign mode's design is deferred.
 - Creatures have a **health** pool and a **mana** pool.
 - They can gain D&D-style **DR** (damage reduction): like D&D's, certain damage types get past it (DR 5/fire, say).
@@ -71,4 +72,4 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 Asked one at a time (Henry, 2026-12-01).
 
-- What happens if neither summoning stone falls: is there a time limit, and who wins then?
+- What kinds of items go in each slot type: held, worn and internal (as EVE's high slots take weapons, mids shields and tackle, lows armor and damage mods)?
