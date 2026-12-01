@@ -494,12 +494,171 @@ The third scenario, a harder one, built with document 09's defaults. Pick it on 
   - **Dew:** a Hold's free dew at 30 minutes has a median of 180 to 650, depending on the Elder. The gate is under 300.
   - No fresh-player test yet.
 
+## Blocking teaches nothing (Henry, 2026-11-30)
+
+RockCollector gave a defender practice and experience for every strike it blocked, dodged or resisted. Here that made walls:
+- practised toads reached Defence 26 to 68 and level 57
+- they avoided up to 93% of strikes
+- the late game was safe whatever the scenario
+
+Henry said: "let's do it. the game needs to be harder, anyway." Now a block, dodge or resist teaches nothing. A hero's defences come from its attributes, level, gear and conditions. It still learns from its own strikes, its kills and its work.
+
+**Measured after the change:**
+- By 45 minutes no hero is above level 15.
+- In the bog, the hardest hero to hit avoids 44 to 62% of strikes. The gate is 75%.
+
+**Heroes' panels show experience.** A yellow bar under the health bar fills towards the next level, which takes the level squared in experience. The heroes list (F5) has the same bar in an XP column.
+
+**The decisions tests,** won / lost / unfinished, with the run before in brackets:
+
+| Elder | First scenario (10 seeds) | Starfall (10) | Gorf's bog (30) |
+|---|---|---|---|
+| Steady | 1 / 9 / 0 (6 / 2 / 2) | 6 / 0 / 4 (8 / 0 / 2) | 6 / 19 / 5 (11 / 14 / 5) |
+| Smart | | | 21 / 5 / 4 (18 / 7 / 5) |
+| Steady plus one rule | | | 19 / 9 / 2 (19 / 6 / 5) |
+| Builds everything | | | 3 / 27 / 0 (4 / 25 / 1) |
+| Does nothing | 0 / 10 / 0 | 0 / 9 / 1 | 0 / 30 / 0 |
+| Random | 0 / 4 / 6 | 1 / 4 / 5 | 0 / 30 / 0 |
+| Heroes only | 0 / 10 / 0 | 0 / 10 / 0 | |
+| Sprawl | 0 / 9 / 1 | 0 / 10 / 0 | |
+| Steady without Guard | 0 / 10 / 0 | 6 / 3 / 1 | |
+| Steady without CALL HOME | 0 / 6 / 4 | 6 / 0 / 4 | |
+| Steady without stumps | 2 / 8 / 0 | 7 / 0 / 3 | |
+| Steady without gear | 0 / 10 / 0 | 2 / 8 / 0 | |
+
+- **Harder everywhere.** The first scenario's steady Elder wins 1 of 10, losing at 44 to 68 minutes, usually with every assault held: 10 to 25 of its heroes die each game. After the Toad Hall's dew stock went, it won 1 of 30. A simple heuristic needn't be able to win every map (Henry, 2026-11-30), so the test for the first scenario now checks only that doing nothing loses.
+- **In the bog the gap opened:**
+  - The steady Elder fell to 20%, which now meets its gate of 30% or less.
+  - The smart Elder rose to 70%.
+  - Steady plus one rule is still at 63%.
+
+## The Underbrush (document 10)
+
+The fourth scenario. On the title screen, press M until it reads MAP: UNDERBRUSH.
+
+**Goal:** wipe out the three packs of the Underbrush.
+
+**The packs:**
+
+| Pack | Lair | Hurt well by |
+|---|---|---|
+| Shrikes (new: thorn-birds, Dodge and Resistance +10) | the Thorn Rookery, north | spears, shovels |
+| Snapping turtles (Defence and Resistance +10) | the Wallow, east, on a mere | slings |
+| Wisps | the Wisp Ring, south-west | light |
+
+- **Size:** each starts at 4, level 3.
+- **Raids:** the packs raid in turn, each with half of itself, at least 2. A pack whose raid wins grows by one and a level, at most once a day, up to 10 (wisps 5).
+- **A lair can't be broken while any of its pack lives.** It falls with the last of them, and drops a Sun Orb.
+- **Wisps:** under the canopy they don't fade at dawn. Between raids a pack's wisps keep by their ring.
+
+**The dread** is a spell every pack creature carries, as Gorf carries his croak:
+- Every second each one counts its pack-mates within 20 squares, against the heroes there who can hurt it well (their best strike hits on 14 or better).
+- If the heroes are fewer, the dread rolls against each hero within 8: d20 + the pack's level + 3 for each hero short, against 10 + the hero's level + Wisdom + protections. A hero it takes is Frightened, and Frightened creatures flee, as everywhere. Heroes' own rules don't change.
+- A band that has stood keeps standing until it's below two thirds of the pack. Heroes who fell there count for 30 seconds.
+- Each new fright heals the pack by 5, once a minute per hero.
+- Heroes defending the Hold fight whatever the dread, as before.
+
+**Showing why:**
+- **The top line:** "PACKS: SHRIKES 4 (1) · TURTLES 4 (1) · WISPS 4 (0)", each pack's size with how many of yours can hurt it well. Green when you outnumber it, red for the next to raid.
+- **Panels:** a pack creature's says "DREAD: PACK OF 4. 1 OF YOURS CAN HURT IT." A lair's says it falls with the last of its pack.
+- **The news:** the first fright from each pack names it and the count. A fleeing hero's panel says "FLEEING THE SHRIKE PACK'S DREAD".
+- **Rewards on a pack** are answered "DREAD: 1 OF 4", with the skull bubble, until the Hold has as many heroes who can hurt it as the pack is big.
+- **The end account** names the pack that broke the Hall, its size, and how many of yours could hurt it.
+
+**The canopy:** ferns give three quarters of their dew, shown on their panels ("SHADED"). At half, no scripted Elder could grow at all: the best won 1 game in 10.
+
+**The start:** 300 dew (the bog starts with 150), and the three lairs already seen. A fresh-player test with 150 sat at no dew for three minutes, and couldn't find two of the packs. Clicking a pack on the top line goes to its lair.
+
+**The guided start:** two shrikes perch on the path. You offer dew for one; Pip (a sling) says CAN'T HURT IT and Bufo (a spear) says DREAD: 1 OF 4. Then the top line is explained.
+
+**The map** is new, by a map agent: the Hold in a clearing in the middle of a thicket, paths to the three lairs, and a mere and channel for the turtles. The shrike and the three lairs are new art, by an art agent.
+
+**The Toad Hall keeps no dew stock** (Henry, 2026-11-30). Its dew stock stopped at 30 while a toad costs 50, and the fresh player tried to raise it to pay for one. Hatching never used the stock: it sets its own price aside, which may go past a building's limit (document 02). Nothing else at the Toad Hall spends dew, so the stock only confused, and gave wisps something to drink. This applies in every scenario.
+
+**Fixed while building it:**
+- Early raids could target the Hall, because it was "the building that's hatching". The Hall is now a target only when Gorf comes for it. This fix applies in every scenario.
+- The scripted Elder ordered watch stumps against cap ingots a workshop kept for itself, which deadlocked every site. This fix applies in every scenario.
+
+**The decisions test,** 30 seeds each, won / lost / unfinished:
+
+| Elder | The Underbrush |
+|---|---|
+| Balanced: pushes packs as the focusers do, every answer stocked | 14 / 10 / 6 |
+| Builds everything | 14 / 13 / 3 |
+| Focus, biggest first | 13 / 8 / 9 |
+| Focus, fixed order (shrikes, turtles, wisps) | 11 / 13 / 6 |
+| Steady | 9 / 11 / 10 |
+| Smart: focuses where the gap is smallest | 9 / 16 / 5 |
+| Does nothing; random | 0 / 18 / 12; 0 / 17 / 13 |
+
+- **Hard:** no Elder wins more than half its games, and doing nothing or acting at random never wins.
+- **Any Elder that rewards packs does about as well.** With the lairs in sight, the steady and builds-everything Elders reward them too. Heroes answer DREAD until the Hold can match a pack, so they go only when it can.
+- **Not yet:**
+  - **Balanced does as well as focused.** Toads carry a spear and a sling, so one army of toads answers shrikes and turtles alike, and stocking both costs little. In the prototype, with herons that light also hurt, balanced fell from 83% to 10% with the dread. Here the real choice is toads against light.
+  - **Reading doesn't pay yet:** a fixed order does better than the smart Elder.
+  - **Doing nothing doesn't always lose:** 12 of 30 idle games last 75 minutes.
+  - **Left from the fresh-player test:**
+    - the heroes list (F5) cuts off its last column
+    - nights are very dark
+    - CALL, ROUTE and GUARD have no tooltips
+
+## Scouts, a dew fountain, and heron flights that fight (Henry, 2026-11-30)
+
+**Heron flights stay big, and now fight.** Henry found a flight of 19 herons flying over a thriving Hold to break the Hall while its heroes stood by. Flights keep their sizes: outside the bog they still grow with every assault, and in the bog with lairs and failures. What changed is how a flight behaves, and how heroes meet it:
+- **Herons go for heroes.** A raider goes for the nearest hero within 8 squares before any building. A flying raider breaks off its raid when a hero comes within 5.
+- **A flight spreads out.** Its herons are shared between the named target and the two buildings nearest it, within 10 squares, instead of all striking one.
+- **The Hall isn't an early target.** It no longer counts as a hatching building for early raids.
+- **Heroes never flee while defending the Hold.** A raider at any of its buildings, or an enemy at a hero's own home, is fought whatever the odds, the hero's wounds or its fear.
+
+Flights are now much more dangerous to heroes. In the first scenario a game loses about 36 heroes, and in Starfall about 19. A flight the Hall survives can still take the Star Pond and most of the heroes with it, and then the next flight finds nobody.
+
+**The leopard frog** is a new hero, a scout like Majesty's ranger:
+- **Body:** slim and spotted, with 5 + 3 health a level, Dexterity +3 and Wisdom +1. It's the fastest hero (7 ticks a square), sees 9 squares, and dries as slowly as a toad.
+- **Weapon:** a sling. It buys the venomiron catapult when one is in stock.
+- **Exploring:** with nothing better to do, it walks to the nearest edge of the fog it can reach. It keeps 8 squares from lairs it knows and 15 from Gorf's seat. It takes Explore rewards for half what others ask.
+
+**The Lookout,** built from the Chorus Log for 60 dew and 4 fungiwood:
+- It houses three leopard frogs and keeps slingshots for them.
+- It lifts the fog 10 squares around it.
+- It slings at anything hostile in reach, with nobody inside, as a watch stump does with its newt.
+
+The scripted Elders build one after the Ironcap Cave. In the Underbrush the three lairs start hidden again, and the leopard frogs find them.
+
+**The dew fountain,** built from the Star Pond for 80 dew, 4 fungiwood and 2 cap ingots. No scenario starts with one:
+- **What it gives:** while it runs, a hero short of dew for the best thing it could buy goes to it and gets the difference from the Hall's free dew. That's something in stock, in a slot the hero has, better than what it carries. At most 60, once every two minutes.
+- **When it gives nothing:** when the hero isn't short, when the Hall can't spare it, or when it's shut.
+- **The switch:** FLOW:Y / FLOW:N on its panel (W). Switched off, it's drawn dry: empty stone bowl and basin, no streams.
+- **Showing it:** the dew arcs from the fountain to the hero.
+
+**Smaller things:**
+- **The Toad Hall keeps no dew stock.** Hatching sets aside its own 50.
+- **The experience bar** shows its empty part in slate, so it shows on a new hero too.
+- **Daot gives off sparks** from its staff while it crafts.
+
+**The decisions tests,** 10 seeds each, won / lost / unfinished:
+
+| Elder | First scenario | Starfall | Gorf's bog | The Underbrush |
+|---|---|---|---|---|
+| Steady | 3 / 5 / 2 | 8 / 0 / 2 | 3 / 7 / 0 | 2 / 6 / 2 |
+| Smart | 0 / 5 / 5 | 8 / 0 / 2 | 5 / 1 / 4 | 4 / 5 / 1 |
+| Steady plus one rule | 3 / 5 / 2 | 8 / 0 / 2 | 8 / 1 / 1 | |
+| Builds everything | 3 / 5 / 2 | 8 / 0 / 2 | 5 / 1 / 4 | 5 / 5 / 0 |
+| Focus, fixed order; balanced | | | | 6 / 3 / 1; 8 / 2 / 0 |
+| Heroes only; sprawl | 0 / 10 / 0; 0 / 10 / 0 | 1 / 9 / 0; 0 / 10 / 0 | | |
+| Does nothing | 0 / 10 / 0 | 0 / 5 / 5 | 0 / 10 / 0 | 0 / 6 / 4 |
+| Random | 0 / 0 / 10 | 2 / 1 / 7 | 0 / 10 / 0 | 0 / 4 / 6 |
+
+- **The first scenario is now hard for every scripted Elder.** They lose half their games, mostly to a flight around minute 50. None of them plays well against flights, so this measures the Elders as much as the game.
+- **Starfall:** random play wins 2 in 10 again.
+- **The Underbrush:** the balanced Elder now does best, ahead of the focused one.
+- **Leech pools:** heroes rarely clear one now, about one game in eight, since blocking stopped teaching them.
+
 ## Files
 
 | File | What it holds |
 |---|---|
 | `src/data.rs` | Every number: items, kinds, abilities, conditions, spots, buildings, spells |
-| `src/terrain.rs` | The three 140 x 70 maps (the Hollow's marsh, Starfall's Mere and heath, and Gorf's bog): tiles, damp and dry, the curse, the wild patches, pathfinding (walkers, swimmers, flyers), fog |
+| `src/terrain.rs` | The four 140 x 70 maps (the Hollow's marsh, Starfall's Mere and heath, Gorf's bog, and the Underbrush): tiles, damp and dry, the curse, the wild patches, pathfinding (walkers, swimmers, flyers), fog |
 | `src/world/` | The rules: the world and its tick (`mod.rs`), the economy (`econ.rs`), combat and conditions (`fight.rs`), minds and tasks (`think.rs`), the marsh's dangers (`marsh.rs`), and the Elder's commands and rewards (`elder.rs`) |
 | `src/game.rs` | The screen: panel, windows, keys, the guided start, hints, feedback, title and end |
 | `src/art.rs` | The palette and every sprite and tile |

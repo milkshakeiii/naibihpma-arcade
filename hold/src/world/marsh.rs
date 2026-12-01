@@ -91,9 +91,16 @@ impl World {
             if let Some((k, ready)) = b.hatching {
                 if t >= ready {
                     let is_citadel = self.bs[bi].kind == BKind::Citadel;
+                    let pack_level = self.bs[bi].pack_level;
                     self.bs[bi].hatching = None;
                     let team = self.bs[bi].team;
                     let c = self.spawn(k, id, team);
+                    // A pack's creatures hatch at its level (document 10).
+                    if pack_level > 0 {
+                        if let Some(i) = self.ci(c) {
+                            self.cs[i].level = pack_level;
+                        }
+                    }
                     // The citadel's garrison is as strong as the forces it sends (document 09).
                     if is_citadel {
                         let level = self.garrison_level();
@@ -109,8 +116,10 @@ impl World {
             let centre = b.centre();
             let mut pick = None;
             for &(k, n0) in info.houses {
-                let mut n = n0;
-                if k == Kind::Gorf || k == Kind::Wisp && !night {
+                // A pack lair hatches back up to its pack's size (document 10).
+                let mut n = if b.pack > 0 { b.pack } else { n0 };
+                // Under the Underbrush's canopy wisps come by day too.
+                if k == Kind::Gorf || k == Kind::Wisp && !night && self.scen != Scen::Underbrush {
                     continue;
                 }
                 if self.scen == Scen::Starfall {
@@ -146,6 +155,16 @@ impl World {
             self.curse_tick();
             self.gorf_tick();
             self.husk_tick();
+            if self.scen == Scen::Underbrush {
+                self.dread_tick();
+                // The first morning, the canopy's rule is in the news (document 10).
+                if self.t >= DAY && self.t < DAY + 15 && self.played() > MINUTE {
+                    if let Some(r) = self.find_bld(BKind::WispRing) {
+                        let at = self.b(r).centre();
+                        self.news("DAWN. UNDER THE CANOPY THE WISPS DON'T FADE.", at);
+                    }
+                }
+            }
         }
         if t % MINUTE == 0 {
             self.stones_and_leeches();
@@ -203,11 +222,105 @@ impl World {
         }
     }
 
+    /// A pack's name by its lair: "HERON", "TURTLE", "WISP" (document 10).
+    pub fn pack_word(k: BKind) -> &'static str {
+        match k {
+            BKind::Nest => "HERON",
+            BKind::Rookery => "SHRIKE",
+            BKind::Wallow => "TURTLE",
+            BKind::GorfStone | BKind::WispRing => "WISP",
+            _ => "GORF",
+        }
+    }
+
+    /// How many of the Hold's heroes can hurt a pack well, and the pack's size (document 10).
+    pub fn pack_odds(&self, lair: Id) -> (i32, i32) {
+        let members: Vec<usize> = (0..self.cs.len()).filter(|&k| self.cs[k].alive() && self.cs[k].home == Some(lair)).collect();
+        let Some(&m) = members.first() else { return (0, 0) };
+        let able = (0..self.cs.len()).filter(|&h| self.cs[h].alive() && self.cs[h].team == Team::Hold && self.cs[h].hero() && self.hurts_well(h, &self.cs[m])).count();
+        (able as i32, members.len() as i32)
+    }
+
+    /// The packs' dread (document 10), a spell every pack creature carries, as Gorf carries his
+    /// croak. Each one counts what's within `DREAD_COUNT` of it: its pack-mates, against the
+    /// heroes who can hurt it well. If the heroes are fewer, every hero within `DREAD_REACH` of
+    /// it is Frightened, and Frightened creatures flee, here as everywhere. A hero newly
+    /// frightened feeds the pack: the creatures near it heal, once a minute at most per hero.
+    pub(crate) fn dread_tick(&mut self) {
+        // The decisions test's control: the same scenario without the dread.
+        if self.no_dread {
+            return;
+        }
+        let t = self.t;
+        self.fallen.retain(|f| t < f.1 + 30 * 15);
+        let members: Vec<(usize, Id)> = self
+            .cs
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.alive() && c.team == Team::Gorf)
+            .filter_map(|(k, c)| c.home.and_then(|h| self.bi(h)).filter(|&li| self.bs[li].pack > 0 && !self.bs[li].dead).map(|li| (k, self.bs[li].id)))
+            .collect();
+        for &(mi, lair) in &members {
+            if !self.cs[mi].alive() {
+                continue;
+            }
+            let mp = self.cs[mi].pos;
+            let mates = members.iter().filter(|&&(o, l)| l == lair && self.cs[o].alive() && dist(self.cs[o].pos, mp) <= DREAD_COUNT).count() as i32;
+            let heroes: Vec<usize> = (0..self.cs.len()).filter(|&h| self.cs[h].alive() && self.cs[h].team == Team::Hold && self.cs[h].hero() && dist(self.cs[h].pos, mp) <= DREAD_COUNT).collect();
+            // Heroes who fell here in the last 30 seconds still count.
+            let fallen = self.fallen.iter().filter(|(p, _)| dist(*p, mp) <= DREAD_COUNT).count() as i32;
+            let able = heroes.iter().filter(|&&h| self.hurts_well(h, &self.cs[mi])).count() as i32 + fallen;
+            // A band that has stood keeps standing until it's below two thirds of the pack.
+            if able >= mates {
+                self.cs[mi].band_stood = true;
+                continue;
+            }
+            if self.cs[mi].band_stood && able * 3 >= mates * 2 {
+                continue;
+            }
+            self.cs[mi].band_stood = false;
+            let missing = mates - able;
+            let level = self.cs[mi].level;
+            let near: Vec<usize> = heroes.iter().copied().filter(|&h| dist(self.cs[h].pos, mp) <= DREAD_REACH).collect();
+            let word = World::pack_word(self.b(lair).kind);
+            for h in near {
+                // The dread rolls, as the croak does (RockCollector's conditions always roll):
+                // d20 + the pack's level + 3 for each hero short, against the hero's protection.
+                let v = &self.cs[h];
+                let guard = mod_of(v.attr(WIS));
+                let from_items: i32 = v.gear.iter().flat_map(|g| item(g.1).protect.iter()).filter(|p| p.0 == Cond::Frightened).map(|p| p.1).sum();
+                let from_conds: i32 = v.conds.iter().flat_map(|c| cond(c.0).protect.iter()).filter(|p| p.0 == Cond::Frightened).map(|p| p.1).sum();
+                let prot = 10 + v.level + guard + from_items + from_conds;
+                if self.rng.r(1, 21) + level + DREAD_PER_SHORT * missing < prot {
+                    continue;
+                }
+                let newly = self.cs[h].stacks(Cond::Frightened) < 1.0;
+                add_cond(&mut self.cs[h], Cond::Frightened, 1.0, 1.0);
+                self.cs[h].fright = Some(format!("THE {word} PACK'S DREAD"));
+                // The first time each pack's dread takes hold, it's in the news, with its count.
+                if !self.dread_told.contains(&lair) {
+                    self.dread_told.push(lair);
+                    let name = self.cs[h].name.clone();
+                    self.news(format!("THE {word} PACK'S DREAD SENDS {name} RUNNING: {able} OF YOURS HERE CAN HURT IT, AND THE PACK HERE IS {mates}."), mp);
+                }
+                if newly && self.cs[h].fed_dread.is_none_or(|f| t >= f + MINUTE) {
+                    self.cs[h].fed_dread = Some(t);
+                    for &(o, l) in &members {
+                        if l == lair && self.cs[o].alive() && dist(self.cs[o].pos, mp) <= DREAD_COUNT {
+                            self.cs[o].dmg = (self.cs[o].dmg - DREAD_FEED).max(0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn stones_and_leeches(&mut self) {
         let t = self.t;
         // Gorf's Stones rise as the Hold grows (document 03).
         let n = self.hold_count();
-        if self.stones_risen < STONE_AT.len() && n >= STONE_AT[self.stones_risen] {
+        // The Underbrush has its three packs and no new stones (document 10).
+        if self.scen != Scen::Underbrush && self.stones_risen < STONE_AT.len() && n >= STONE_AT[self.stones_risen] {
             let from = self.newest_bld;
             let mut spot = None;
             for _ in 0..200 {
@@ -361,6 +474,7 @@ impl World {
             if !heroes.is_empty() {
                 for k in heroes {
                     self.harm(gi, k, Cond::Frightened, 1, 1, Skill::Energy);
+                    self.cs[k].fright = Some("GORF'S CROAK".into());
                 }
                 mark(&mut self.cs[gi], 1);
                 self.say("GORF CROAKS. HEROES QUAIL.");
@@ -696,6 +810,17 @@ impl World {
                     let f = self.eye_pick();
                     self.declare_assault(Some(f));
                 }
+            } else if self.scen == Scen::Underbrush {
+                // The packs raid in turn, one at a time, from the first minute (document 10).
+                self.stirs.clear();
+                if !pending && self.played() >= MINUTE {
+                    let standing: Vec<Force> = [Force::Shrikes, Force::Turtles, Force::Wisps].into_iter().filter(|f| self.force_lair(*f).is_some()).collect();
+                    if !standing.is_empty() {
+                        let f = standing[self.pack_turn % standing.len()];
+                        self.pack_turn += 1;
+                        self.declare_assault(Some(f));
+                    }
+                }
             } else if !pending && t >= self.last_declared + ASSAULT_GAP {
                 // Elsewhere one at a time, at most one a day: provoked, or because the Hold has
                 // sat still.
@@ -747,7 +872,9 @@ impl World {
             }
         }
         let hc = self.b(hall).centre();
-        let cands: Vec<&Building> = self.hold_blds().filter(|b| !b.site).collect();
+        // Not the Hall itself until Gorf comes for it: it hatches newts, so it used to be picked
+        // as "the building that's hatching", and two wisps took a Hall on the third raid.
+        let cands: Vec<&Building> = self.hold_blds().filter(|b| !b.site && b.id != hall).collect();
         cands
             .iter()
             .filter(|b| b.hatching.is_some())
@@ -774,11 +901,20 @@ impl World {
     /// for each standing nest or stone, plus 2 for each of the last three not held (document
     /// 09). Turtles are tough, so a column is a quarter the size.
     pub fn assault_size(&self, force: Force, quiet: bool) -> i32 {
+        // A pack raids with half of itself, at least two; the rest guard its lair (document 10).
+        if self.scen == Scen::Underbrush {
+            let pack = self.force_lair(force).map_or(0, |l| self.b(l).pack);
+            return (pack / 2).max(2);
+        }
+        // The bog sizes assaults by what the Hold does (document 09): its lairs, and the last three
+        // not held.
+        let lairs = self.bs.iter().filter(|b| !b.dead && matches!(b.kind, BKind::Nest | BKind::LoneNest | BKind::GorfStone)).count() as i32;
+        let lost = self.held_log.iter().rev().take(3).filter(|h| !**h).count() as i32;
         let size = if self.scen == Scen::Bog {
-            let lairs = self.bs.iter().filter(|b| !b.dead && matches!(b.kind, BKind::Nest | BKind::LoneNest | BKind::GorfStone)).count() as i32;
-            let lost = self.held_log.iter().rev().take(3).filter(|h| !**h).count() as i32;
             2 + lairs + 2 * lost
         } else {
+            // Elsewhere assaults grow with each one sent, as before: big and dangerous by design
+            // (Henry, 2026-11-30). What was wrong was how a flight fought, not its size.
             let nests = self.bs.iter().filter(|b| !b.dead && matches!(b.kind, BKind::Nest | BKind::LoneNest)).count() as i32;
             let sent = self.assaults.len() as i32;
             let late = (sent - ASSAULT_HALL_FROM as i32).max(0);
@@ -797,6 +933,7 @@ impl World {
             Force::Herons => "HERONS",
             Force::Turtles => "TURTLES",
             Force::Wisps => "WISPS",
+            Force::Shrikes => "SHRIKES",
         }
     }
 
@@ -873,11 +1010,22 @@ impl World {
         if self.scen == Scen::Bog {
             return self.find_bld(BKind::Citadel);
         }
+        // In the Underbrush each force is a pack, from its own lair (document 10).
+        if self.scen == Scen::Underbrush {
+            let k = match f {
+                Force::Herons => BKind::Nest,
+                Force::Shrikes => BKind::Rookery,
+                Force::Turtles => BKind::Wallow,
+                Force::Wisps => BKind::WispRing,
+            };
+            return self.bs.iter().find(|b| !b.dead && b.kind == k && b.pack > 0).map(|b| b.id);
+        }
         let hc = self.b(self.hall()?).centre();
         let kinds: &[BKind] = match f {
             Force::Herons => &[BKind::Nest, BKind::LoneNest],
             Force::Turtles => &[BKind::GorfHollow],
             Force::Wisps => &[BKind::GorfStone],
+            Force::Shrikes => &[BKind::Rookery],
         };
         self.bs.iter().filter(|b| !b.dead && kinds.contains(&b.kind)).min_by_key(|b| b.dist_to(hc)).map(|b| b.id)
     }
@@ -1019,13 +1167,22 @@ impl World {
         // A raid lasts four minutes; a column marches the length of the map first; a procession
         // stays until dawn.
         let until = match a.force {
-            Force::Herons => t + ASSAULT_LASTS,
+            Force::Herons | Force::Shrikes => t + ASSAULT_LASTS,
             Force::Turtles => t + 3 * ASSAULT_LASTS,
             Force::Wisps => (t / DAY + 1) * DAY,
         };
+        // A flight of herons or shrikes spreads over its target and the two buildings nearest it,
+        // instead of all breaking the one (Henry, 2026-11-30). Columns and processions keep to it.
+        let mut spread = vec![a.target];
+        if matches!(a.force, Force::Herons | Force::Shrikes) {
+            let tc = self.b(a.target).centre();
+            let mut near: Vec<(i32, Id)> = self.hold_blds().filter(|b| b.id != a.target && !b.site && b.dist_to(tc) <= 10).map(|b| (b.dist_to(tc), b.id)).collect();
+            near.sort();
+            spread.extend(near.into_iter().take(2).map(|n| n.1));
+        }
         // In the bog the force sets out from the citadel's own garrison first (document 09), so a
         // held assault leaves its towers or its gate empty until it hatches more.
-        let mut garrison: Vec<Id> = if self.scen == Scen::Bog {
+        let mut garrison: Vec<Id> = if self.bog_like() {
             self.cs.iter().filter(|c| c.alive() && c.home == Some(a.from) && c.kind == a.force.kind() && !c.wave).map(|c| c.id).collect()
         } else {
             Vec::new()
@@ -1043,13 +1200,17 @@ impl World {
                     }
                     g
                 }
+                // A pack raids only with what it has.
+                None if self.scen == Scen::Underbrush => break,
                 None => self.spawn(a.force.kind(), a.from, Team::Gorf),
             };
             if let Some(i) = self.ci(c) {
-                self.cs[i].level = self.cs[i].level.max(level);
+                if self.scen != Scen::Underbrush {
+                    self.cs[i].level = self.cs[i].level.max(level);
+                }
                 self.cs[i].wave = true;
                 self.cs[i].wave_until = until;
-                self.cs[i].aim = Some(a.target);
+                self.cs[i].aim = Some(spread.get(herons.len() % spread.len().max(1)).copied().unwrap_or(a.target));
                 self.cs[i].task = Task::Idle { until: 0 };
             }
             herons.push(c);
@@ -1082,9 +1243,28 @@ impl World {
         }
         // The bog (document 09): the outcome moves the citadel's curse and sizes what comes
         // next, and a building haunted till dawn is lost to the curse.
+        self.held_log.push(held);
         if self.scen == Scen::Bog {
-            self.held_log.push(held);
             self.bog_curse = if held { (self.bog_curse - BOG_CURSE_STEP).max(BOG_CURSE_START) } else { self.bog_curse + BOG_CURSE_STEP };
+        }
+        // The Underbrush (document 10): a pack whose raid wins grows by one and a level, once a
+        // day at most.
+        if self.scen == Scen::Underbrush && !held {
+            if let Some(li) = self.bi(a.from).filter(|&li| !self.bs[li].dead && self.bs[li].pack > 0) {
+                let day = self.t / DAY;
+                if self.bs[li].grew_day != day {
+                    let cap = if a.force == Force::Wisps { PACK_CAP_WISPS } else { PACK_CAP };
+                    let l = &mut self.bs[li];
+                    l.grew_day = day;
+                    l.pack = (l.pack + 1).min(cap);
+                    l.pack_level = (l.pack_level + 1).min(6);
+                    let (n, at) = (l.pack, l.centre());
+                    let word = World::pack_word(self.bs[li].kind);
+                    self.news(format!("THE {word} PACK GROWS TO {n}."), at);
+                }
+            }
+        }
+        if self.bog_like() {
             if a.force == Force::Wisps && !held {
                 if let Some(bi) = self.bi(a.target).filter(|bi| !self.bs[*bi].dead) {
                     let by = a.herons.first().copied();
@@ -1107,9 +1287,13 @@ impl World {
     /// Watch stumps (document 07): a stump with its newt inside slings at anything hostile
     /// within reach, harder and with poison if it keeps a venomiron catapult.
     fn stumps_tick(&mut self) {
-        let stumps: Vec<(usize, Id)> = self.bs.iter().enumerate().filter(|(_, b)| b.kind == BKind::WatchStump && !b.dead && b.done()).map(|(k, b)| (k, b.id)).collect();
+        let stumps: Vec<(usize, Id)> = self.bs.iter().enumerate().filter(|(_, b)| matches!(b.kind, BKind::WatchStump | BKind::Lookout) && !b.dead && b.done()).map(|(k, b)| (k, b.id)).collect();
         for (bi, id) in stumps {
-            let Some(keeper) = self.cs.iter().position(|c| !c.dead && c.inside == Some(id)) else { continue };
+            // A stump needs its newt inside; a Lookout slings by itself (Henry, 2026-11-30).
+            let keeper = self.cs.iter().position(|c| !c.dead && c.inside == Some(id));
+            if keeper.is_none() && self.bs[bi].kind == BKind::WatchStump {
+                continue;
+            }
             let b = self.bs[bi].clone();
             let target = self
                 .cs
@@ -1128,7 +1312,7 @@ impl World {
                 if catapult {
                     add_cond(&mut self.cs[ti], Cond::Poisoned, 2.0, 10.0);
                 }
-                let by = self.cs[keeper].id;
+                let by = keeper.map_or(id, |k| self.cs[k].id);
                 self.events.push(Ev::Hit);
                 self.hurt(ti, dmg, by);
             } else {
@@ -1266,6 +1450,71 @@ mod tests {
         let a = w.assaults[0].clone();
         assert_eq!(a.force, Force::Wisps);
         assert!(is_night(a.at), "wisps come at night");
+    }
+
+    /// The leopard frog explores by itself (Henry, 2026-11-30): with nothing else to do it walks
+    /// to the edge of the fog, and the fog lifts.
+    #[test]
+    fn a_leopard_frog_lifts_the_fog_by_itself() {
+        let mut w = World::new(1);
+        w.lesson = false;
+        let hall = w.hall().unwrap();
+        let hc = w.b(hall).centre();
+        let p = w.free_near((hc.0 + 4, hc.1 + 6));
+        let look = w.place_bld(BKind::Lookout, p, true);
+        let f = w.spawn(Kind::LeopardFrog, look, Team::Hold);
+        w.c_mut(f).level = 3;
+        let seen = |w: &World| w.map.explored.iter().filter(|e| **e).count();
+        let before = seen(&w);
+        for _ in 0..4 * MINUTE {
+            w.tick();
+            w.events.clear();
+        }
+        let after = seen(&w);
+        assert!(after > before + 300, "explored {before} -> {after}");
+    }
+
+    /// A dew fountain makes up what a hero is short of for something it could buy, from the
+    /// Hall's dew, and nothing when it's shut (Henry, 2026-11-30).
+    #[test]
+    fn a_dew_fountain_makes_up_what_a_hero_is_short_of() {
+        let mut w = World::new(1);
+        let hall = w.hall().unwrap();
+        let th = w.find_bld(BKind::ToadHall).unwrap();
+        let hc = w.b(hall).centre();
+        let p = w.free_near((hc.0 + 3, hc.1 + 6));
+        let fountain = w.place_bld(BKind::DewFountain, p, true);
+        w.b_mut(th).add(Item::IronSpear, 1);
+        let pip = w.cs.iter().position(|c| c.name == "PIP").unwrap();
+        w.cs[pip].purse = 5;
+        // An iron spear costs 25: Pip is 20 short.
+        assert_eq!(w.fountain_gift(pip), Some((fountain, 20)));
+        w.toggle_flow(fountain);
+        assert_eq!(w.fountain_gift(pip), None, "shut, it gives nothing");
+        w.toggle_flow(fountain);
+        let dew = w.b(hall).has(Item::Dew);
+        w.cs[pip].pos = w.b(fountain).door();
+        assert!(w.do_fountain(pip, fountain));
+        assert_eq!(w.cs[pip].purse, 25);
+        assert_eq!(w.b(hall).has(Item::Dew), dew - 20);
+        assert_eq!(w.fountain_gift(pip), None, "not again so soon, and nothing short now");
+    }
+
+    /// A Lookout slings at what comes near, with nobody inside (Henry, 2026-11-30).
+    #[test]
+    fn a_lookout_slings_by_itself() {
+        let mut w = World::new(1);
+        let hall = w.hall().unwrap();
+        let hc = w.b(hall).centre();
+        let p = w.free_near((hc.0 + 4, hc.1 + 6));
+        let look = w.place_bld(BKind::Lookout, p, true);
+        let lc = w.b(look).centre();
+        let h = w.spawn_at(Kind::Heron, None, (lc.0 + 3, lc.1), Team::Gorf);
+        let hi = w.ci(h).unwrap();
+        for _ in 0..20 {
+            w.stumps_tick();
+        }
+        assert!(w.cs[hi].dmg > 0 || w.cs[hi].dead, "the heron was hit");
     }
 
     /// A site whose building is destroyed waits at another of that kind.

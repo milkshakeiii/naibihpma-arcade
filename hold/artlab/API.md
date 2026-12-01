@@ -7,7 +7,7 @@ its existing index, rgb, POINTER_HOT). New palette entries go at indices 89 and 
 ```rust
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Look { Newt, Caecilian, TreeFrog, Salamander, ChorusToad, Toad, Axolotl, Bullfrog,
-                Goliath, Olm, Daot, Heron, Snake, Crow, Wisp, Turtle, Gorf }
+                Goliath, Olm, Daot, Heron, Snake, Crow, Wisp, Turtle, Gorf, Shrike, LeopardFrog }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Age { Young, Adult, Old }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -17,7 +17,8 @@ pub enum Pose { Walk0, Walk1, Work0, Work1, Strike, Fly0, Fly1, DugIn, Dream }
 pub enum BLook { Hall, Burrow, TwigLoft, MorelCave, FairyRing, ChorusLog, EmberLog, IroncapCave,
                  ToadHall, ShellForge, Cauldron, StarPond, NewtHouse, SpawningPool, DaotsGrotto,
                  OlmsCave, Nest, LoneNest, GorfStone, LeechPool, CrowRoost, GorfHollow,
-                 WatchStump, FernBed, Citadel }
+                 WatchStump, FernBed, Citadel, Rookery, Wallow, WispRing, Lookout, DewFountain,
+                 DewFountainDry }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum SpotLook { Fern, RedFungus, WhiteFungus, HybridFungus, Puffball }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -68,6 +69,19 @@ impl Art {
 ```
 
 Footprints (squares): Hall 4x3; Burrow, TwigLoft, MorelCave, FairyRing, EmberLog, IroncapCave,
-Cauldron, NewtHouse, Nest, LoneNest, LeechPool, CrowRoost, WatchStump 2x2; ChorusLog, ToadHall,
-ShellForge, DaotsGrotto, OlmsCave 3x2; StarPond, SpawningPool 3x3; GorfStone 1x2; FernBed 2x1;
-GorfHollow 4x3; Citadel (the Sunken Citadel, document 09) 5x4. Sites and ruins come up to 5 x 4.
+Cauldron, NewtHouse, Nest, LoneNest, LeechPool, CrowRoost, WatchStump, Lookout, DewFountain, DewFountainDry 2x2;
+ChorusLog, ToadHall, ShellForge, DaotsGrotto, OlmsCave 3x2; StarPond, SpawningPool 3x3; GorfStone
+1x2; FernBed 2x1; GorfHollow 4x3; Citadel (the Sunken Citadel, document 09) 5x4; the Underbrush's
+lairs (document 10): Rookery (the shrikes' Thorn Rookery) 3x3, Wallow (the snapping turtles') 4x3,
+WispRing (the wisps' ring) 3x3. Sites and ruins come up to 5 x 4.
+
+The shrike (document 10) is an enemy and a flyer, drawn as an adult only like the heron; its
+colours are SHRIKE0..SHRIKE4 at palette indices 232..236.
+
+The leopard frog (`Look::LeopardFrog`) is a hero with every pose and age, like the toad: adults
+17 x 14 with their hull, the young 13 x 11. Its colours are LEO0, LEO1, LEO2, LEO_SPOT, LEO_PALE,
+OLD_LEO1 and OLD_LEO2 at 237..243. The Lookout is 32 x 62 and the dew fountain 32 x 36. Buildings
+have one frame: the fountain's running dew is drawn in the rotating water-glint colours, so the
+palette cycling runs it down the streams without a second frame. `DewFountainDry` is the same
+fountain shut off, 32 x 36: dry stone floors in the bowl and basin, no streams; the game draws it
+when the fountain is switched off.

@@ -743,6 +743,11 @@ pub enum Kind {
     Wisp,
     Turtle,
     Gorf,
+    /// The Underbrush's thorn-bird (document 10): a fierce little hunter in packs.
+    Shrike,
+    /// The Hold's scout (Henry, 2026-11-30): roams to the edge of the fog by itself, as
+    /// Majesty's ranger does, and fights with a sling.
+    LeopardFrog,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -987,6 +992,35 @@ pub fn kind(k: Kind) -> &'static KindInfo {
             skill_bonus: &[(Skill::Defense, 10), (Skill::Resistance, 4)],
             ..K
         },
+        LeopardFrog => &KindInfo {
+            name: "LEOPARD FROG",
+            role: Role::Hero,
+            hp: (5, 3),
+            attrs: [0, 3, 0, 0, 1, 0],
+            abilities: &[(A::SpearSling, 1)],
+            slots: &[Slot::Sling],
+            // It ranges far from water, as real leopard frogs do: it dries as slowly as a toad.
+            dry: DryClass::Toad,
+            walk: 7,
+            sight: 9,
+            names: &["FLECK", "DART", "SPECKLE", "LONGSHANK", "SKIP", "REEDWALK", "PEBBLE", "MOSSFOOT", "SPRING", "LEAP"],
+            ..K
+        },
+        Shrike => &KindInfo {
+            name: "SHRIKE",
+            role: Role::Enemy,
+            hp: (3, 3),
+            attrs: [0, 3, 0, 0, 2, 0],
+            abilities: &[(A::Beak, 1)],
+            dry: DryClass::Never,
+            walk: 7,
+            flies: true,
+            sight: 8,
+            // Quick and thorn-wise: slings miss it and light slides off it. Only a blow up close
+            // lands: a spear or a shovel (document 10).
+            skill_bonus: &[(Skill::Dodge, 10), (Skill::Resistance, 10), (Skill::Spears, 2)],
+            ..K
+        },
         Gorf => &KindInfo {
             name: "GORF",
             role: Role::Enemy,
@@ -1157,9 +1191,19 @@ pub enum BKind {
     /// Gorf's seat in the bog (document 09): herons on its towers, turtles at its gate, wisps
     /// at its windows by night.
     Citadel,
+    /// The turtle pack's lair in the Underbrush (document 10).
+    Wallow,
+    /// The shrike pack's lair in the Underbrush (document 10).
+    Rookery,
+    /// The wisp pack's lair in the Underbrush (document 10).
+    WispRing,
+    /// The leopard frogs' reed tower: it sees far, and slings at what comes near.
+    Lookout,
+    /// Hands the Hall's spare dew to heroes who are short of something to buy; it can be shut.
+    DewFountain,
 }
 
-pub const HOLD_BUILDINGS: [BKind; 18] = [
+pub const HOLD_BUILDINGS: [BKind; 20] = [
     BKind::Hall,
     BKind::Burrow,
     BKind::TwigLoft,
@@ -1178,6 +1222,8 @@ pub const HOLD_BUILDINGS: [BKind; 18] = [
     BKind::OlmsCave,
     BKind::WatchStump,
     BKind::FernBed,
+    BKind::Lookout,
+    BKind::DewFountain,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1337,8 +1383,11 @@ pub fn bld(b: BKind) -> &'static BInfo {
             src: Some(ChorusLog),
             houses: &[(Kind::Toad, 5)],
             hatch: 700,
-            keeps: &[(Dew, 10), (Fungiwood, 2), (CapIngot, 2), (Slingshot, 3), (IronSpear, 2)],
-            limits: &[(Dew, 30), (Fungiwood, 5), (CapIngot, 5), (Slingshot, 5), (IronSpear, 5)],
+            // No dew stock (Henry, 2026-11-30): nothing here spends dew except hatching, which sets
+            // its own price aside (50, past any limit). A dew stock capped at 30 beside a 50-dew
+            // toad only confused, and gave wisps something to drink.
+            keeps: &[(Fungiwood, 2), (CapIngot, 2), (Slingshot, 3), (IronSpear, 2)],
+            limits: &[(Fungiwood, 5), (CapIngot, 5), (Slingshot, 5), (IronSpear, 5)],
             makes: &[Slingshot, IronSpear],
             ..B0
         },
@@ -1508,6 +1557,61 @@ pub fn bld(b: BKind) -> &'static BInfo {
         },
         // Every one of Gorf's forces sets out from it (document 09); it hatches whichever of its
         // garrisons is short, wisps only at night.
+        Lookout => &BInfo {
+            name: "LOOKOUT",
+            hp: 200,
+            cost: &[(Dew, 60), (Fungiwood, 4)],
+            src: Some(ChorusLog),
+            houses: &[(Kind::LeopardFrog, 3)],
+            hatch: 700,
+            keeps: &[(Slingshot, 2)],
+            limits: &[(Slingshot, 5), (Catapult, 2)],
+            ..B0
+        },
+        DewFountain => &BInfo {
+            name: "DEW FOUNTAIN",
+            hp: 150,
+            cost: &[(Dew, 80), (Fungiwood, 4), (CapIngot, 2)],
+            // The Star Pond's own spring (Henry, 2026-11-30).
+            src: Some(StarPond),
+            ..B0
+        },
+        Rookery => &BInfo {
+            name: "THE THORN ROOKERY",
+            fp: (3, 3),
+            hp: 300,
+            houses: &[(Kind::Shrike, 10)],
+            hatch: 1800,
+            team: Team::Gorf,
+            demolition: 18,
+            difficulty: 18,
+            rest: (3, 20),
+            ..B0
+        },
+        WispRing => &BInfo {
+            name: "THE WISP RING",
+            fp: (3, 3),
+            hp: 300,
+            houses: &[(Kind::Wisp, 5)],
+            hatch: 1800,
+            team: Team::Gorf,
+            demolition: 18,
+            difficulty: 18,
+            rest: (3, 20),
+            ..B0
+        },
+        Wallow => &BInfo {
+            name: "THE WALLOW",
+            fp: (4, 3),
+            hp: 400,
+            houses: &[(Kind::Turtle, 10)],
+            hatch: 1800,
+            team: Team::Gorf,
+            demolition: 20,
+            difficulty: 20,
+            rest: (3, 20),
+            ..B0
+        },
         Citadel => &BInfo {
             name: "THE SUNKEN CITADEL",
             fp: (5, 4),
@@ -1596,6 +1700,36 @@ pub const BOG_CURSE_STEP: i32 = 3;
 pub const CITADEL_WAKES: u32 = 30 * 15;
 /// How far the bog's hunting habits look: spearmen for herons, axolotls for wisps.
 pub const BOG_HABIT_RANGE: i32 = 20;
+
+// The Underbrush's packs (document 10).
+/// Each pack's size and level at the start.
+pub const PACK_START: i32 = 4;
+pub const PACK_LEVEL: i32 = 3;
+/// The most a pack can grow to: herons and turtles 10; wisps 5, all the light a Hold can field
+/// (four axolotls and the Olm).
+pub const PACK_CAP: i32 = 10;
+pub const PACK_CAP_WISPS: i32 = 5;
+/// The dread counts what's within this of each pack creature, and frightens heroes within
+/// `DREAD_REACH` of it.
+pub const DREAD_COUNT: i32 = 20;
+pub const DREAD_REACH: i32 = 8;
+/// A hero newly frightened heals the pack creatures near it by this, once a minute at most.
+pub const DREAD_FEED: i32 = 5;
+/// How far a raider in a flight looks for heroes to fight before going for its target.
+pub const RAIDER_SEES_HEROES: i32 = 8;
+/// How far a Lookout lifts the fog round it (other buildings: about 6).
+pub const LOOKOUT_SIGHT: i32 = 10;
+/// The most a dew fountain gives a hero at once, and how often a hero may come back.
+pub const FOUNTAIN_MAX: i32 = 60;
+pub const FOUNTAIN_EVERY: u32 = 2 * MINUTE;
+/// The Underbrush's starting dew: more than the bog's 150, because ferns are shaded. With 150 a
+/// fresh player sat at no dew for the first three minutes with nothing to do.
+pub const UNDERBRUSH_START_DEW: i32 = 300;
+/// The dread's roll: d20 + the pack's level + this for each hero short, against protection.
+pub const DREAD_PER_SHORT: i32 = 3;
+/// Under the canopy ferns give this many quarters of their dew. At half, no scripted Elder
+/// could build up (the best won 1 of 10); at full, the smart one won 9.
+pub const SHADE_QUARTERS: i32 = 3;
 pub const BOG_TURTLE_RESISTANCE: i32 = 6;
 pub const BUILDERS: usize = 4;
 pub const PUDDLE_COST: i32 = 5;

@@ -1,5 +1,6 @@
 //! The marshes, 140 x 70 squares of 16 px (document 07's roomier map): the first scenario's
-//! (document 05), Starfall's (document 06) and Gorf's bog (document 09). West is home. What each square is, what's damp and
+//! (document 05), Starfall's (document 06), Gorf's bog (document 09) and the Underbrush (document
+//! 10). West is home, but for the Underbrush, whose Hold is in the middle. What each square is, what's damp and
 //! what's dry, what can be walked or flown, grid pathfinding, the wild patches, and what the Hold
 //! has seen.
 
@@ -137,6 +138,46 @@ pub mod bog {
     ];
 }
 
+/// Fixed places in the fourth scenario, the Underbrush (document 10).
+pub mod underbrush {
+    use crate::data::SpotKind;
+    pub const HALL: (i32, i32) = (66, 33);
+    /// The Hold's clearing in the thicket: its middle, and its half-width and half-height.
+    pub const CLEARING: ((i32, i32), (i32, i32)) = ((67, 34), (15, 11));
+    /// A site on the clearing's deep pond, north-east of the Hall, for the Star Pond.
+    pub const STAR_POND: (i32, i32) = (76, 27);
+    pub const CHORUS_LOG: (i32, i32) = (73, 36);
+    pub const BURROW: (i32, i32) = (70, 26);
+    pub const TWIG_LOFT: (i32, i32) = (61, 29);
+    pub const TOAD_HALL: (i32, i32) = (59, 33);
+    /// The rock outcrops at the clearing's edge, where its caves go: each one's west and east
+    /// columns and the row of its straight foot.
+    pub const OUTCROPS: [(i32, i32, i32); 2] = [(54, 66, 25), (62, 76, 44)];
+    /// The shrikes' Thorn Rookery (3 x 3), in the thickest brush to the north.
+    pub const ROOKERY: (i32, i32) = (73, 5);
+    /// The snapping turtles' Wallow (4 x 3), on the mud at the west shore of their mere to the
+    /// east.
+    pub const WALLOW: (i32, i32) = (95, 42);
+    /// The middle of the turtles' mere, and where the channel out of it toward the Hold ends.
+    pub const MERE: (i32, i32) = (106, 43);
+    pub const CHANNEL_HEAD: (i32, i32) = (85, 48);
+    /// Where the south cross-path wades the turtles' channel: the shallows' middle.
+    pub const FORD: (i32, i32) = (91, 50);
+    /// The wisps' ring (3 x 3), in a damp hollow to the south-west.
+    pub const WISP_RING: (i32, i32) = (39, 47);
+    /// A square on the Rookery's path where it leaves the clearing, in sight of the Burrow: the
+    /// guided start's two shrikes perch here.
+    pub const PERCH: (i32, i32) = (69, 22);
+    /// Where the wild patches go, each in a small glade as near its mark as the brush allows.
+    pub const WILD: [(SpotKind, (i32, i32)); 5] = [
+        (SpotKind::Fern, (48, 19)),
+        (SpotKind::Fern, (78, 57)),
+        (SpotKind::Red, (84, 21)),
+        (SpotKind::White, (47, 32)),
+        (SpotKind::Puff, (65, 58)),
+    ];
+}
+
 /// How many spots a wild patch of a kind has (document 07).
 pub fn wild_size(k: SpotKind) -> usize {
     match k {
@@ -271,6 +312,14 @@ impl Map {
     pub fn bog() -> Map {
         let mut m = Map::blank();
         m.generate_bog();
+        m.deep_walls = true;
+        m
+    }
+
+    /// The fourth scenario's: the Underbrush and its three packs' lairs (document 10).
+    pub fn underbrush() -> Map {
+        let mut m = Map::blank();
+        m.generate_underbrush();
         m.deep_walls = true;
         m
     }
@@ -907,6 +956,229 @@ impl Map {
         }
     }
 
+    /// A trail through the brush: a path one square wide along a polyline that cuts through reeds,
+    /// fern and mud alike and wades what shallows it meets. (The decorations leave a verge free of
+    /// trees beside it, so its diagonal steps can be walked.)
+    fn trail(&mut self, pts: &[(i32, i32)]) {
+        for w in pts.windows(2) {
+            let ((x0, y0), (x1, y1)) = (w[0], w[1]);
+            let steps = (x1 - x0).abs().max((y1 - y0).abs()).max(1);
+            for s in 0..=steps {
+                let x = x0 + (x1 - x0) * s / steps;
+                let y = y0 + (y1 - y0) * s / steps;
+                if matches!(self.at(x, y), Tile::Moss | Tile::Fern | Tile::Mud | Tile::Reeds) {
+                    self.set(x, y, Tile::Path);
+                }
+            }
+        }
+    }
+
+    /// How thick the brush grows at a square, in 0..1000: thickest round the shrikes' Rookery and
+    /// in a hedge round the Hold's clearing, thinner in the wisps' damp hollow.
+    fn brush_at(x: i32, y: i32) -> i32 {
+        use underbrush::*;
+        let mut t = 380 + noise(x, y, 9, 233) * 3 / 10;
+        if oval(x, y, CLEARING.0, (CLEARING.1 .0 + 4, CLEARING.1 .1 + 4), 0, 0) {
+            t += 150;
+        }
+        let rook = dist((x, y), (ROOKERY.0 + 1, ROOKERY.1 + 1));
+        if rook < 16 {
+            t += (16 - rook) * 30;
+        }
+        let hollow = dist((x, y), (WISP_RING.0 + 1, WISP_RING.1 + 1));
+        if hollow < 10 {
+            t -= (10 - hollow) * 30;
+        }
+        t
+    }
+
+    /// Document 10's map: the Underbrush. The Hold's clearing lies in the middle of a thicket of
+    /// trees, reeds and fern. Paths run out from it to the three packs' lairs: the shrikes' Thorn
+    /// Rookery in the thickest brush to the north, the turtles' Wallow on their deep mere to the
+    /// east, and the Wisp Ring in a damp hollow to the south-west; cross-paths ring the clearing,
+    /// past the wild patches' glades, and link them. A deep channel runs from the turtles' mere
+    /// toward the Hold, waded at one ford.
+    fn generate_underbrush(&mut self) {
+        use underbrush::*;
+        let hall = (HALL.0 + 2, HALL.1 + 1);
+        let rookery = (ROOKERY.0 + 1, ROOKERY.1 + 1);
+        let ring = (WISP_RING.0 + 1, WISP_RING.1 + 1);
+        // The ground under the brush, damp everywhere: fern and moss, beds of reeds in the wetter
+        // ground and mud in the low places.
+        for y in 0..MH {
+            for x in 0..MW {
+                let wet = (noise(x, y, 7, 201) * 2 + noise(x, y, 3, 202)) / 3;
+                let t = if wet > 590 {
+                    Tile::Reeds
+                } else if wet < 230 {
+                    Tile::Mud
+                } else if noise(x, y, 4, 203) > 480 {
+                    Tile::Fern
+                } else {
+                    Tile::Moss
+                };
+                self.set(x, y, t);
+            }
+        }
+        // Little reedy pools scattered through it, kept off the lairs and the glades.
+        let mut avoid = vec![hall, rookery, ring, (WALLOW.0 + 2, WALLOW.1 + 1), PERCH];
+        avoid.extend(WILD.iter().map(|w| w.1));
+        self.pools((0, MW), (0, MH), (12, 9), 520, (2, 4), true, &avoid, 204);
+        // A quiet mere in the far west.
+        self.mere((18, 24), (5, 3), 205);
+        // The turtles' mere, and a deep channel out of it toward the Hold, ending in a pool.
+        self.mere(MERE, (6, 5), 208);
+        self.deep_channel(&[(MERE.0 - 5, MERE.1 + 4), (95, 51), (89, 50), (CHANNEL_HEAD.0 + 1, CHANNEL_HEAD.1)]);
+        self.mere(CHANNEL_HEAD, (2, 1), 211);
+        // The wisps' damp hollow: a mud basin, fringed with reeds, pocked with pools, with a ring
+        // of moss in the middle where the Wisp Ring stands.
+        self.blob(ring.0, ring.1, 11, 8, Tile::Reeds, 250, 214);
+        self.blob(ring.0, ring.1, 9, 6, Tile::Mud, 300, 215);
+        for (i, (dx, dy)) in [(-6, -3), (5, -4), (6, 3), (-5, 4), (0, 6), (-8, 1)].into_iter().enumerate() {
+            self.blob(ring.0 + dx, ring.1 + dy, 1 + (i as i32 % 2), 1, Tile::Water, 150, 216 + i as i32);
+        }
+        self.blob(ring.0, ring.1, 3, 3, Tile::Moss, 100, 223);
+        // The Hold's clearing in the thicket, its outcrops, the Hall's pool and the deep pond
+        // where the Star Pond goes.
+        self.clearing(CLEARING.0, CLEARING.1, 224);
+        for (i, (x0, x1, foot)) in OUTCROPS.into_iter().enumerate() {
+            self.outcrop(x0, x1, foot, 5, 225 + i as i32);
+        }
+        self.blob(HALL.0 + 2, HALL.1 + 4, 3, 1, Tile::Water, 120, 227);
+        self.blob(STAR_POND.0 + 1, STAR_POND.1 + 1, 4, 3, Tile::Water, 100, 228);
+        self.blob(STAR_POND.0 + 1, STAR_POND.1 + 1, 2, 1, Tile::Deep, 0, 229);
+        // Small glades for the wild patches, and room round the Rookery in its thorns.
+        let glades: Vec<_> = WILD.iter().enumerate().map(|(i, w)| (w.1, (3, 2), 230 + i as i32)).chain([(rookery, (3, 3), 236)]).collect();
+        for &(c, r, s) in &glades {
+            self.clearing(c, r, s);
+        }
+        // The Wallow's landing: mud round its footprint, its east side a bank straight onto the
+        // mere's deep water.
+        for y in WALLOW.1 - 1..=WALLOW.1 + 3 {
+            for x in WALLOW.0 - 1..=WALLOW.0 + 4 {
+                if self.at(x, y) != Tile::Deep {
+                    self.set(x, y, Tile::Mud);
+                }
+            }
+        }
+        for y in WALLOW.1..WALLOW.1 + 3 {
+            self.set(WALLOW.0 + 5, y, Tile::Deep);
+        }
+        // The paths: out of the clearing to the Rookery (past the perch), to the Wallow and to the
+        // Wisp Ring; then the cross-paths round the clearing, past the glades.
+        self.trail(&[(68, 32), (68, 25), PERCH, (71, 17), (70, 12), (rookery.0, ROOKERY.1 + 3)]);
+        self.trail(&[(70, 34), (82, 35), (88, 38), (WALLOW.0 - 1, WALLOW.1 + 1)]);
+        self.trail(&[(65, 36), (57, 41), (50, 45), (WISP_RING.0 + 3, ring.1)]);
+        self.trail(&[(71, 17), (79, 17), (84, 21), (88, 27), (89, 33), (88, 38)]);
+        self.trail(&[(57, 41), (52, 36), (47, 32), (46, 25), (48, 19), (57, 16), (64, 17), (71, 17)]);
+        self.trail(&[(91, 40), FORD, (88, 55), (78, 57), (65, 58), (54, 54), (50, 45)]);
+        // The ford: shallows across the channel, where the south cross-path wades it.
+        for y in FORD.1 - 2..=FORD.1 + 2 {
+            for x in FORD.0 - 1..=FORD.0 + 1 {
+                if self.at(x, y) == Tile::Deep {
+                    self.set(x, y, Tile::Water);
+                }
+            }
+        }
+        // The brush: trees in clumps on the fern and moss, fewer in the reeds and the mud. None in
+        // the clearing, the glades or under the outcrops where the caves and their doors go, and a
+        // verge kept clear beside every path. Lilies and reed clumps, dead wood, mushrooms and
+        // stones among it all.
+        let open = |x: i32, y: i32| {
+            oval(x, y, CLEARING.0, CLEARING.1, 120, 224) || glades.iter().any(|&(c, r, s)| oval(x, y, c, r, 120, s)) || OUTCROPS.iter().any(|&(x0, x1, foot)| (x0 - 1..=x1 + 1).contains(&x) && (foot + 1..=foot + 3).contains(&y))
+        };
+        for y in 0..MH {
+            for x in 0..MW {
+                let i = idx(x, y);
+                if matches!(self.t[i], Tile::Rock | Tile::Path | Tile::Deep) {
+                    continue;
+                }
+                let verge = (-1..=1).any(|dy| (-1..=1).any(|dx| self.at(x + dx, y + dy) == Tile::Path));
+                let shut = !verge && !open(x, y);
+                let score = (noise(x, y, 3, 231) + Self::brush_at(x, y)) / 2 + (h(x, y, 232) - 500) / 4;
+                let r = h(x, y, 233);
+                let d = match self.t[i] {
+                    Tile::Water if r < 80 => Some(Deco::Lily),
+                    Tile::Reeds if shut && score > 610 => Some(Deco::Tree),
+                    Tile::Mud if shut && score > 620 => Some(Deco::Tree),
+                    Tile::Reeds if r < 280 => Some(Deco::ReedClump),
+                    Tile::Moss | Tile::Fern if shut && score > 600 && x % 3 == 0 && y % 3 == 1 => Some(Deco::BigTree),
+                    Tile::Moss | Tile::Fern if shut && score > 515 => Some(Deco::Tree),
+                    Tile::Moss | Tile::Fern if r < 60 => Some(Deco::Mushroom),
+                    Tile::Moss | Tile::Mud if !open(x, y) && r < 90 => Some(Deco::Log),
+                    Tile::Moss | Tile::Mud if !open(x, y) && r < 110 => Some(Deco::Stump),
+                    Tile::Moss | Tile::Fern if !open(x, y) && r < 125 => Some(Deco::Stone),
+                    _ => None,
+                };
+                self.deco[i] = d;
+            }
+        }
+        // Standing stones round the Wisp Ring, and dead thorn-wood round the Rookery.
+        for (dx, dy) in [(-3, -2), (0, -3), (3, -2), (3, 2), (0, 3), (-3, 2)] {
+            let p = (ring.0 + dx, ring.1 + dy);
+            if !matches!(self.at(p.0, p.1), Tile::Water | Tile::Deep | Tile::Path) {
+                self.deco[idx(p.0, p.1)] = Some(Deco::Stone);
+            }
+        }
+        for (dx, dy, d) in [(-3, -1, Deco::Log), (3, 0, Deco::Stump), (-2, 2, Deco::Stump), (2, -3, Deco::Log)] {
+            if !matches!(self.at(rookery.0 + dx, rookery.1 + dy), Tile::Path) {
+                self.deco[idx(rookery.0 + dx, rookery.1 + dy)] = Some(d);
+            }
+        }
+        // Brush that no walker can get into from the Hold grows shut: trees fill every pocket
+        // the thicket closes off, so nothing open lies out of reach.
+        let reach = {
+            let mut seen = vec![false; (MW * MH) as usize];
+            let from = (HALL.0 + 4, HALL.1 + 1);
+            let mut todo = vec![from];
+            seen[idx(from.0, from.1)] = true;
+            while let Some((x, y)) = todo.pop() {
+                for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let (nx, ny) = (x + dx, y + dy);
+                    if on_map(nx, ny) && !seen[idx(nx, ny)] && !self.blocks_walk(nx, ny) && self.at(nx, ny) != Tile::Deep {
+                        seen[idx(nx, ny)] = true;
+                        todo.push((nx, ny));
+                    }
+                }
+            }
+            seen
+        };
+        for y in 0..MH {
+            for x in 0..MW {
+                let i = idx(x, y);
+                if reach[i] || self.blocks_walk(x, y) || self.t[i] == Tile::Deep {
+                    continue;
+                }
+                if self.t[i] == Tile::Water {
+                    self.t[i] = Tile::Reeds;
+                }
+                self.deco[i] = Some(Deco::Tree);
+            }
+        }
+        // Keep the fixed places clear, and the start buildings on dry land.
+        let lairs = vec![(ROOKERY, (3, 3)), (WALLOW, (4, 3)), (WISP_RING, (3, 3))];
+        let mut fixed = vec![(HALL, (4, 3)), (STAR_POND, (3, 3))];
+        for (p, fp) in [(CHORUS_LOG, (3, 2)), (BURROW, (2, 2)), (TWIG_LOFT, (2, 2)), (TOAD_HALL, (3, 2))] {
+            fixed.push((p, fp));
+            for y in p.1..p.1 + fp.1 {
+                for x in p.0..p.0 + fp.0 {
+                    self.set(x, y, Tile::Moss);
+                }
+            }
+        }
+        fixed.extend(lairs.iter().copied());
+        self.clear_round(&fixed);
+        self.place_wild(hall, &fixed, &lairs, &WILD);
+        // The clearing and its outcrops start explored; the lairs out in the brush don't.
+        for y in 0..MH {
+            for x in 0..MW {
+                if oval(x, y, CLEARING.0, (CLEARING.1 .0 + 5, CLEARING.1 .1 + 5), 0, 0) {
+                    self.explored[idx(x, y)] = true;
+                }
+            }
+        }
+    }
+
     /// Whether a square can hold a wild patch's spot: open meadow (walkable, damp, not water), not
     /// on or beside a fixed place, 15 to 45 squares from the Hall and more than 6 from any lair.
     fn wild_ok(&self, p: (i32, i32), hall: (i32, i32), fixed: &[Footprint], lairs: &[Footprint]) -> bool {
@@ -1469,6 +1741,309 @@ mod tests {
         }
         let damp = (0..MW).flat_map(|x| (0..MH).map(move |y| (x, y))).filter(|&(x, y)| m.damp(x, y)).count();
         assert!(damp * 100 >= (MW * MH) as usize * 97, "damp squares: {damp}");
+    }
+
+    /// The Underbrush's three lairs, each with its footprint.
+    fn underbrush_lairs() -> [((i32, i32), (i32, i32)); 3] {
+        use super::underbrush::*;
+        [(ROOKERY, (3, 3)), (WALLOW, (4, 3)), (WISP_RING, (3, 3))]
+    }
+
+    /// The Underbrush's start, standing on a map with nothing built, as `bog_with_the_start`.
+    fn underbrush_with_the_start() -> Map {
+        use super::underbrush::*;
+        let mut m = Map::underbrush();
+        for (p, fp) in [(HALL, (4, 3)), (STAR_POND, (3, 3)), (CHORUS_LOG, (3, 2)), (BURROW, (2, 2)), (TWIG_LOFT, (2, 2)), (TOAD_HALL, (3, 2))] {
+            for y in p.1..p.1 + fp.1 {
+                for x in p.0..p.0 + fp.0 {
+                    m.occ[idx(x, y)] = 1;
+                }
+            }
+        }
+        m
+    }
+
+    /// Document 10: from beside the Hall, walkers reach every lair, the perch and every wild
+    /// patch, within the game's own search of 6000 squares, and still do with deep water as a
+    /// wall: the Wallow by its path without swimming the turtles' mere or channel.
+    #[test]
+    fn the_underbrush_reaches_every_lair_the_perch_and_the_wild() {
+        use super::underbrush::*;
+        let m = Map::underbrush();
+        assert!(m.deep_walls, "deep water stops walkers in the Underbrush");
+        let from = (HALL.0 + 4, HALL.1 + 1);
+        for (p, _) in underbrush_lairs() {
+            let path = m.find_path(from, p, 2, false, 6000).expect("a path");
+            let end = *path.last().unwrap();
+            assert!(dist(end, p) <= 2, "reached {p:?}, got to {end:?}");
+        }
+        let mut squares = vec![PERCH];
+        squares.extend(m.wild.iter().flat_map(|w| w.1.iter().copied()));
+        for q in squares {
+            let path = m.find_path(from, q, 0, false, 6000).expect("a path");
+            assert_eq!(path.last(), Some(&q), "reached {q:?}");
+        }
+        // Lair to lair too, walking or swimming, so a pack or a band crossing the thicket doesn't
+        // stall in a dead end of the brush.
+        for (p, fp) in underbrush_lairs() {
+            for (q, _) in underbrush_lairs().into_iter().filter(|l| l.0 != p) {
+                for mover in [Mover::Walks, Mover::Swims] {
+                    let start = ring(p, fp, 1).into_iter().find(|s| !m.blocks(s.0, s.1, mover)).unwrap();
+                    let path = m.find_path_as(start, q, 2, mover, 6000).expect("a path");
+                    let end = *path.last().unwrap();
+                    assert!(dist(end, q) <= 2, "{mover:?} from {p:?} to {q:?} got to {end:?}");
+                }
+            }
+        }
+        // Without swimming: up to every lair, the perch and every spot.
+        let dry = wading(&m, from);
+        for (p, fp) in underbrush_lairs() {
+            assert!(ring(p, fp, 1).iter().any(|q| on_map(q.0, q.1) && dry[idx(q.0, q.1)]), "{p:?} only by swimming");
+        }
+        assert!(dry[idx(PERCH.0, PERCH.1)], "the perch only by swimming");
+        for (k, sq) in &m.wild {
+            for &(x, y) in sq {
+                assert!(dry[idx(x, y)], "{k:?} at {:?} only by swimming", (x, y));
+            }
+        }
+        // The turtles' water: from the deep water at the Wallow's bank a turtle swims, never
+        // leaving the water, through its mere and down the channel to the channel's head, nearer
+        // the Hold.
+        assert_eq!(m.at(MERE.0, MERE.1), Tile::Deep, "the turtles' mere");
+        assert_eq!(m.at(CHANNEL_HEAD.0, CHANNEL_HEAD.1), Tile::Deep, "the channel's head");
+        let mut water = vec![false; (MW * MH) as usize];
+        let mut todo = vec![(WALLOW.0 + 5, WALLOW.1 + 1)];
+        while let Some((x, y)) = todo.pop() {
+            if on_map(x, y) && !water[idx(x, y)] && matches!(m.at(x, y), Tile::Water | Tile::Deep) {
+                water[idx(x, y)] = true;
+                todo.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
+            }
+        }
+        assert!(water[idx(MERE.0, MERE.1)] && water[idx(CHANNEL_HEAD.0, CHANNEL_HEAD.1)], "the channel runs from the Wallow's mere to its head");
+        assert!(dist(CHANNEL_HEAD, hall_centre(HALL)) + 10 <= dist(WALLOW, hall_centre(HALL)), "the channel leads toward the Hold");
+        // The ford: shallows a walker wades straight across the channel.
+        for y in FORD.1 - 2..=FORD.1 + 2 {
+            assert_ne!(m.at(FORD.0, y), Tile::Deep, "the ford at {:?}", (FORD.0, y));
+        }
+        assert!(m.at(FORD.0, FORD.1) == Tile::Water && dry[idx(FORD.0, FORD.1)], "the ford is waded");
+    }
+
+    /// The middle of the Hall at `p`, as the game counts it.
+    fn hall_centre(p: (i32, i32)) -> (i32, i32) {
+        (p.0 + 2, p.1 + 1)
+    }
+
+    /// The Hold's clearing: the start buildings' sites, the Star Pond on deep water, and at least
+    /// six caves under its outcrops, each with a free square round it. The clearing and its
+    /// outcrops start explored; the lairs out in the brush don't.
+    #[test]
+    fn the_underbrush_has_the_star_pond_caves_and_start_sites() {
+        use super::underbrush::*;
+        let m = Map::underbrush();
+        let hall = (HALL.0 + 2, HALL.1 + 1);
+        assert!(m.can_place(STAR_POND.0, STAR_POND.1, 3, 3, Place::Pond), "the Star Pond sits on deep water");
+        assert!(dist(STAR_POND, hall) <= 12, "the Star Pond is {} from the Hall", dist(STAR_POND, hall));
+        for (p, fp) in [(HALL, (4, 3)), (CHORUS_LOG, (3, 2)), (BURROW, (2, 2)), (TWIG_LOFT, (2, 2)), (TOAD_HALL, (3, 2))] {
+            assert!(m.can_place(p.0, p.1, fp.0, fp.1, Place::Anywhere), "a start building at {p:?}");
+            assert!(dist(p, hall) <= 10, "{p:?} is {} from the Hall", dist(p, hall));
+        }
+        let mut m = underbrush_with_the_start();
+        let mut caves = Vec::new();
+        while let Some(p) = take_site(&mut m, hall, (3, 2), Place::Rock) {
+            if dist(p, hall) > 14 {
+                break;
+            }
+            caves.push(p);
+        }
+        assert!(caves.len() >= 6, "cave sites: {caves:?}");
+        for c in &caves {
+            assert!(!m.blocks_walk(c.0 + 1, c.1 + 2), "the door of a cave at {c:?} is shut in by the brush");
+        }
+        assert!(m.explored[idx(hall.0, hall.1)] && m.explored[idx(STAR_POND.0, STAR_POND.1)], "the clearing starts explored");
+        assert!(caves.iter().all(|c| m.explored[idx(c.0, c.1)]), "the caves' outcrops start explored");
+        for (p, fp) in underbrush_lairs() {
+            for y in p.1 - 2..p.1 + fp.1 + 2 {
+                for x in p.0 - 2..p.0 + fp.0 + 2 {
+                    assert!(!on_map(x, y) || !m.explored[idx(x, y)], "the lair at {p:?} starts seen at {:?}", (x, y));
+                }
+            }
+        }
+    }
+
+    /// Room for the scripted build order, as in the bog: at least twenty more 2 x 2 sites within
+    /// 14 squares of the Hall, and the scripted Elder's own order, chosen its way, all fits within
+    /// 14.
+    #[test]
+    fn the_underbrush_has_room_for_the_build_order() {
+        use super::underbrush::*;
+        use crate::data::{bld, BKind};
+        let hall = (HALL.0 + 2, HALL.1 + 1);
+        let mut m = underbrush_with_the_start();
+        let mut sites = 0;
+        while let Some(p) = take_site(&mut m, hall, (2, 2), Place::Anywhere) {
+            if dist(p, hall) > 14 {
+                break;
+            }
+            sites += 1;
+        }
+        assert!(sites >= 20, "2 x 2 sites within 14 of the Hall: {sites}");
+        let mut m = underbrush_with_the_start();
+        let mut kinds: Vec<BKind> = crate::bot::ORDER.iter().copied().filter(|k| *k != BKind::StarPond).collect();
+        kinds.resize(20, BKind::NewtHouse);
+        for k in kinds {
+            let info = bld(k);
+            let p = take_site(&mut m, hall, info.fp, info.place).unwrap_or_else(|| panic!("no room for {k:?}"));
+            assert!(dist(p, hall) <= 14, "{k:?} had to go {} squares out", dist(p, hall));
+        }
+    }
+
+    /// The three packs' lairs: each 25 to 35 squares from the Hall's middle (by the game's
+    /// measure and as the crow flies), no two within 60 degrees of each other, each at the end of
+    /// a path, and each in its own ground: the Rookery in the thickest brush, the Wallow on mud
+    /// with the turtles' deep water at its east side, the Wisp Ring in a wet hollow.
+    #[test]
+    fn the_packs_lairs_stand_out_in_three_directions() {
+        use super::underbrush::*;
+        let m = Map::underbrush();
+        let hall = (HALL.0 + 2, HALL.1 + 1);
+        let mut angles = Vec::new();
+        for (p, fp) in underbrush_lairs() {
+            assert!(m.can_place(p.0, p.1, fp.0, fp.1, Place::Anywhere), "the lair's site at {p:?}");
+            let c = (p.0 + fp.0 / 2, p.1 + fp.1 / 2);
+            let (dx, dy) = ((c.0 - hall.0) as f64, (c.1 - hall.1) as f64);
+            assert!((25..=35).contains(&dist(c, hall)), "{p:?} is {} from the Hall", dist(c, hall));
+            assert!((25.0..=35.0).contains(&dx.hypot(dy)), "{p:?} is {:.1} from the Hall as the crow flies", dx.hypot(dy));
+            angles.push((p, dy.atan2(dx).to_degrees()));
+            assert!(ring(p, fp, 1).iter().any(|q| m.at(q.0, q.1) == Tile::Path), "no path ends at {p:?}");
+        }
+        for (i, &(p, a)) in angles.iter().enumerate() {
+            for &(q, b) in &angles[i + 1..] {
+                let d = (a - b).abs() % 360.0;
+                let d = d.min(360.0 - d);
+                assert!(d > 60.0, "{p:?} and {q:?} are only {d:.0} degrees apart");
+            }
+        }
+        // What grows within 8 squares of a lair, past the square round it.
+        let round = |p: (i32, i32), fp: (i32, i32), f: &dyn Fn(i32, i32) -> bool| {
+            let c = (p.0 + fp.0 / 2, p.1 + fp.1 / 2);
+            let sq: Vec<(i32, i32)> = (c.1 - 8..=c.1 + 8).flat_map(|y| (c.0 - 8..=c.0 + 8).map(move |x| (x, y))).filter(|&(x, y)| on_map(x, y) && dist((x, y), c) > 2).collect();
+            sq.iter().filter(|q| f(q.0, q.1)).count() * 100 / sq.len()
+        };
+        let treed = |x: i32, y: i32| matches!(m.deco[idx(x, y)], Some(Deco::Tree | Deco::BigTree));
+        let rook = round(ROOKERY, (3, 3), &treed);
+        assert!(rook >= 60, "trees round the Rookery: {rook}%");
+        for (p, fp) in [(WALLOW, (4, 3)), (WISP_RING, (3, 3))] {
+            assert!(round(p, fp, &treed) < rook, "the brush round {p:?} is as thick as the Rookery's");
+        }
+        for y in WALLOW.1..WALLOW.1 + 3 {
+            for x in WALLOW.0..WALLOW.0 + 4 {
+                assert_eq!(m.at(x, y), Tile::Mud, "the Wallow's site at {:?}", (x, y));
+            }
+            assert_eq!(m.at(WALLOW.0 + 5, y), Tile::Deep, "the Wallow's bank at row {y}");
+        }
+        let wet = round(WISP_RING, (3, 3), &|x, y| matches!(m.at(x, y), Tile::Mud | Tile::Reeds | Tile::Water));
+        assert!(wet >= 70, "the wisps' hollow is {wet}% mud, reeds and water");
+        assert!(round(WISP_RING, (3, 3), &|x, y| m.at(x, y) == Tile::Water) > 0, "pools in the wisps' hollow");
+    }
+
+    /// The guided start's perch: a square of the Rookery's path 11 to 13 from the Hall's middle,
+    /// on the way a walker takes to the Rookery, explored from the start and in sight of the start
+    /// buildings (each sees 5 squares and half its width round its middle, as the fog does).
+    #[test]
+    fn the_perch_is_on_the_rookerys_path_in_sight_of_the_hold() {
+        use super::underbrush::*;
+        let mut m = Map::underbrush();
+        let hall = (HALL.0 + 2, HALL.1 + 1);
+        assert!((11..=13).contains(&dist(PERCH, hall)), "the perch is {} from the Hall", dist(PERCH, hall));
+        assert_eq!(m.at(PERCH.0, PERCH.1), Tile::Path);
+        assert!(!m.blocks_walk(PERCH.0, PERCH.1));
+        assert!(dist(PERCH, ROOKERY) < dist(hall, ROOKERY), "the perch is toward the Rookery");
+        let route = m.find_path((HALL.0 + 4, HALL.1 + 1), ROOKERY, 2, false, 6000).expect("a path");
+        assert!(route.iter().any(|q| dist(*q, PERCH) <= 1), "the way to the Rookery passes the perch: {route:?}");
+        assert!(m.explored[idx(PERCH.0, PERCH.1)], "the perch starts explored");
+        for (p, fp) in [(HALL, (4, 3)), (STAR_POND, (3, 3)), (CHORUS_LOG, (3, 2)), (BURROW, (2, 2)), (TWIG_LOFT, (2, 2)), (TOAD_HALL, (3, 2))] {
+            m.reveal((p.0 + fp.0 / 2, p.1 + fp.1 / 2), 5 + fp.0 / 2);
+        }
+        assert!(m.visible[idx(PERCH.0, PERCH.1)], "the Hold can't see the perch");
+    }
+
+    /// The Underbrush's five wild patches, fewer than the bog's: two fern glades, a morel log, an
+    /// ironcap rock and a puffball hollow, each on open damp ground in its glade, 15 to 40 squares
+    /// from the Hall and well away from the lairs. The map is damp but for its paths.
+    #[test]
+    fn the_underbrush_has_its_wild_patches_and_is_damp() {
+        use super::underbrush::*;
+        let m = Map::underbrush();
+        let hall = (HALL.0 + 2, HALL.1 + 1);
+        assert_eq!(m.wild.len(), 5);
+        for (k, want) in [(SpotKind::Fern, 2), (SpotKind::Red, 1), (SpotKind::White, 1), (SpotKind::Puff, 1)] {
+            assert_eq!(m.wild.iter().filter(|p| p.0 == k).count(), want, "{k:?} patches");
+        }
+        for (k, sq) in &m.wild {
+            assert_eq!(sq.len(), wild_size(*k), "a {k:?} patch has {} spots", sq.len());
+            for &(x, y) in sq {
+                assert!(matches!(m.at(x, y), Tile::Moss | Tile::Fern) && m.damp(x, y), "{k:?} at {:?}", (x, y));
+                assert!(m.deco[idx(x, y)].is_none(), "{k:?} at {:?} is under {:?}", (x, y), m.deco[idx(x, y)]);
+                assert!((15..=40).contains(&dist((x, y), hall)), "{k:?} at {:?}", (x, y));
+                for (p, fp) in underbrush_lairs() {
+                    let near = (x.clamp(p.0, p.0 + fp.0 - 1), y.clamp(p.1, p.1 + fp.1 - 1));
+                    assert!(dist((x, y), near) > 10, "{k:?} at {:?} is by the lair at {p:?}", (x, y));
+                }
+            }
+        }
+        let damp = (0..MW).flat_map(|x| (0..MH).map(move |y| (x, y))).filter(|&(x, y)| m.damp(x, y)).count();
+        assert!(damp * 100 >= (MW * MH) as usize * 95, "damp squares: {damp}");
+    }
+
+    /// Document 10's thicket: most of the brush is trees, with reeds and mud between, so a walker
+    /// keeps to the paths. Out past the clearing, every lair's way stays within a square of a
+    /// path; turned to reed beds, the paths and their verges make each walk longer, so no lane
+    /// through the brush is as quick.
+    #[test]
+    fn the_underbrush_paths_lead_through_the_thicket() {
+        use super::underbrush::*;
+        let m = Map::underbrush();
+        let hall = (HALL.0 + 2, HALL.1 + 1);
+        let from = (HALL.0 + 4, HALL.1 + 1);
+        let by_path = |m: &Map, x: i32, y: i32| (-1..=1).any(|dy| (-1..=1).any(|dx| m.at(x + dx, y + dy) == Tile::Path));
+        // The brush: outside the clearing and the glades, off the paths' verges, on open ground.
+        let (mut brush, mut treed, mut slow) = (0, 0, 0);
+        for y in 0..MH {
+            for x in 0..MW {
+                let (c, r) = CLEARING;
+                if oval(x, y, c, (r.0 + 1, r.1 + 1), 0, 0) || WILD.iter().any(|w| dist(w.1, (x, y)) <= 4) || by_path(&m, x, y) {
+                    continue;
+                }
+                if !matches!(m.at(x, y), Tile::Moss | Tile::Fern | Tile::Reeds | Tile::Mud) {
+                    continue;
+                }
+                let tree = matches!(m.deco[idx(x, y)], Some(Deco::Tree | Deco::BigTree));
+                brush += 1;
+                treed += tree as usize;
+                slow += (tree || matches!(m.at(x, y), Tile::Reeds | Tile::Mud)) as usize;
+            }
+        }
+        assert!(treed * 100 >= brush * 40, "trees in the brush: {treed} of {brush}");
+        assert!(slow * 100 >= brush * 70, "trees, reeds and mud in the brush: {slow} of {brush}");
+        let cost = |m: &Map, route: &[(i32, i32)]| route.iter().map(|q| m.step_cost(q.0, q.1)).sum::<i32>();
+        let mut reedy = Map::underbrush();
+        for y in 0..MH {
+            for x in 0..MW {
+                if dist((x, y), hall) > 13 && by_path(&m, x, y) && !m.blocks_walk(x, y) && !matches!(m.at(x, y), Tile::Water | Tile::Deep) {
+                    reedy.t[idx(x, y)] = Tile::Reeds;
+                }
+            }
+        }
+        for (p, fp) in underbrush_lairs() {
+            let c = (p.0 + fp.0 / 2, p.1 + fp.1 / 2);
+            let route = m.find_path(from, p, 2, false, 60000).expect("a path");
+            let out: Vec<(i32, i32)> = route.iter().copied().filter(|q| dist(*q, hall) > 13).collect();
+            let kept = out.iter().filter(|q| by_path(&m, q.0, q.1) || dist(**q, c) <= 3).count();
+            assert!(kept * 10 >= out.len() * 9, "the way to {p:?} leaves its path: {route:?}");
+            let reeds = reedy.find_path(from, p, 2, false, 60000).expect("a path");
+            assert!(dist(*reeds.last().unwrap(), p) <= 2, "{p:?} only by its path");
+            assert!(cost(&reedy, &reeds) > cost(&m, &route), "a lane through the brush to {p:?} is as quick as its path");
+        }
     }
 
     #[test]

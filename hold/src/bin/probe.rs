@@ -1,7 +1,7 @@
 //! Play a scenario headless with a scripted Elder and print how it goes.
 //!     cargo run --release --bin probe            five seeds, the summary
 //!     cargo run --release --bin probe -- 3 -v    one seed, every five minutes and the log
-//! Options: --starfall or --bog; --ten (seeds 1 to 10), --twenty (11 to 30); the Elder: --none, --idle, --random, --heroes,
+//! Options: --starfall, --bog or --underbrush (document 10's prototype, with --no-dread as its control); --ten (seeds 1 to 10), --twenty (11 to 30); the Elder: --none, --idle, --random, --heroes,
 //! --sprawl, --smart, --plus (steady plus one rule), --everything, or the steady one without a lever: --without=guard|call|stumps|gear|order.
 
 use hold::bot::{Bot, Lever, Style};
@@ -28,6 +28,12 @@ fn main() {
         Style::SteadyPlus
     } else if has("--everything") {
         Style::Everything
+    } else if has("--focus-order") {
+        Style::FocusOrder
+    } else if has("--focus-big") {
+        Style::FocusBig
+    } else if has("--balanced") {
+        Style::Balanced
     } else {
         Style::Steady
     };
@@ -43,6 +49,8 @@ fn main() {
         Scen::Starfall
     } else if args.iter().any(|a| a == "--bog") {
         Scen::Bog
+    } else if args.iter().any(|a| a == "--underbrush") {
+        Scen::Underbrush
     } else {
         Scen::Hollow
     };
@@ -56,6 +64,8 @@ fn main() {
     let (mut won, mut lost, mut open) = (0, 0, 0);
     for seed in seeds {
         let mut w = World::new_in(seed, scen);
+        // The Underbrush's control: the same scenario without the packs' dread.
+        w.no_dread = has("--no-dread");
         w.keep_log = verbose;
         let mut bot = match without {
             Some(l) => Bot::without(l),

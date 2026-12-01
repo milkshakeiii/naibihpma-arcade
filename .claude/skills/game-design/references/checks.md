@@ -51,12 +51,14 @@ Write it as "I'm a ___ trying to ___ while ___." It passes when:
 - At most three rules before the first fun moment. Later rules arrive one at a time, each taught where it first matters.
 - The goal is visible on screen within ten seconds: what am I trying to do, and how do I know I'm doing well?
 - Write the guided first minute as a script, second by second: what appears, what the player does, how the game shows it worked. Every rule in it is taught by doing, and the game waits for the player while it teaches.
+- Show, don't tell (Henry, 2026-11-30): every rule shows itself in what units do, with a consistent mark or animation. Text names the goal and the controls, never rules, causes or advice.
 - Every rule creates a decision. A rule that adds something to remember without a choice is complexity, not depth; cut it.
 
 **Fails when:**
 - the goal is never stated
 - more than three rules come before the fun
 - a rule is taught only in text
+- the game explains a rule, a cause or a counter in a sentence, where a visible signal could show it
 - the tutorial runs on a timer
 
 "Minimal text" means teaching by doing, not teaching less. The final judge is the fresh-player test (step 7 of SKILL.md), because you can't tell whether your own tutorial teaches.
@@ -92,7 +94,7 @@ Henry's rule (2026-11-29): players want to see the difference their decisions ma
 Name, on the concept page:
 - **two or three decisions** that change the outcome, and what each one changes
 - **a plausible wrong plan** that loses, not only doing nothing
-- **where on screen** the player sees each consequence happen: the cause and the result in one place, not in a list read afterwards
+- **where on screen** the player sees each consequence happen: the cause and the result in one place, not in a list read afterwards. Shown, not told: a unit's behaviour, a mark or an animation, not a sentence saying why (see "Show, don't tell" in `demo.md`).
 
 Once there's a build, test it with scripted players, not only a good one:
 - one that does nothing, which must lose

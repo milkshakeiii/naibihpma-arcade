@@ -57,14 +57,29 @@ Add a matching entry to `.claude/launch.json` so the browser pane can start it.
 - **Not tuned or timed to the track.** You can't hear whether that worked.
 - **The soundtrack keeps playing.** When a track ends while the player is still there, start the album's next one. A level never ends because its track did.
 
+## Show, don't tell
+
+Henry, 2026-11-30, about a lesson line that read "THEY WON'T GO. ONLY BUFO'S SPEAR CAN HURT A SHRIKE, AND ONE AGAINST A PACK MEANS DREAD.":
+
+> "no one expects games to spell everything out in words. They just expect to see fear affect their units and then they figure out how to get around it."
+
+He has seen this in every game Claude has designed for him: rules, causes and advice written out as sentences. Players expect self-explanatory feedback and discovery. The fun is in working out why, so a sentence that says why takes the discovery away.
+
+- **Words are for the goal and the controls:** "WIPE OUT THE THREE PACKS", "← → STEER". Not for rules, causes, reasons or advice.
+- **Show each rule as something happening.** Fear is units cowering and running, with a fear mark over them. A blow that doesn't land glances off with a mark (BLOCK). A refusal is a shake of the head with a symbol, not a sentence.
+- **Let the player work out the counter.** Show the problem plainly, and let them try things. The game confirms what works by working: the band that's big enough stands, and the pack breaks.
+- **One consistent signal per effect,** learned once and seen everywhere: the same icon, colour or animation every time. Numbers are fine where the player needs to compare (a count, a health bar), without a sentence around them.
+- **The news and panels name things,** with a symbol and the fewest words that identify them ("SHRIKE PACK", "4"). They don't explain them.
+- **Check it:** for every sentence of text in the game, ask what the player would see instead. If something visible can carry it, cut the sentence. The fresh-player test passes only if the player explains the rules from what they saw.
+
 ## The guided first minute
 
 Write it as a script before you build it: second by second, what appears, what the player does, and how the game shows it worked.
 
 - **From the first second,** the goal and a progress indicator are on screen.
-- **One rule at a time.** The game waits for the player while each is taught, and never runs a timer during teaching.
+- **One rule at a time,** set up as a situation that shows it: put the player where the rule bites, and let them see it bite. The game waits for the player, and never runs a timer during teaching.
 - **Teach by doing.** A ghost or hint shows the action, the player does it, and the game answers visibly and audibly.
-- **Keep words short and few,** on screen in the game's font, such as "← → STEER". No paragraphs.
+- **Words only for the goal and the controls,** short, on screen in the game's font, such as "← → STEER". No sentences explaining rules or causes (see "Show, don't tell").
 - **End the minute in real play,** with the core idea happening.
 
 ## Feedback keys

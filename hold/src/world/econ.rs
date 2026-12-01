@@ -65,7 +65,72 @@ impl World {
     /// What a pick of this spot gives when nothing has drained it.
     pub fn pick_yield(&self, s: &Spot) -> i32 {
         let owner = if s.owner == WILD { None } else { self.bi(s.owner).map(|bi| self.bs[bi].kind) };
-        spot_yield(owner, s.kind)
+        let n = spot_yield(owner, s.kind);
+        // Under the Underbrush's canopy ferns get half the light, and give half their dew
+        // (document 10).
+        if self.shaded(s.kind) {
+            (n * SHADE_QUARTERS + 3) / 4
+        } else {
+            n
+        }
+    }
+
+    /// A dew fountain's gift to a hero (Henry, 2026-11-30): if a running fountain stands, and
+    /// the hero is short of dew for the best thing it could buy (something in stock, in a slot it
+    /// has, better than what it carries), and the Hall's free dew can make up the difference, the
+    /// fountain and how much. At most `FOUNTAIN_MAX`, once every `FOUNTAIN_EVERY` per hero.
+    pub fn fountain_gift(&self, i: usize) -> Option<(Id, i32)> {
+        let c = &self.cs[i];
+        if !c.hero() || c.team != Team::Hold || c.fountain_at.is_some_and(|f| self.t < f + FOUNTAIN_EVERY) {
+            return None;
+        }
+        let fountain = self.bs.iter().filter(|b| b.kind == BKind::DewFountain && b.done() && b.flowing).min_by_key(|b| b.dist_to(c.pos)).map(|b| b.id)?;
+        let mut want: Option<(i32, i32)> = None;
+        for slot in c.info().slots {
+            let cur = c.gear(*slot).map_or(0, |it| item(it).lvl);
+            for b in self.bs.iter().filter(|b| b.team == Team::Hold && b.done()) {
+                for (it, n) in &b.stock {
+                    let ii = item(*it);
+                    if *n <= b.reserved(*it) || ii.slot != Some(slot.takes()) || ii.lvl <= cur {
+                        continue;
+                    }
+                    if want.is_none_or(|w| ii.lvl > w.0) {
+                        want = Some((ii.lvl, ii.price));
+                    }
+                }
+            }
+        }
+        let (_, price) = want?;
+        let short = price - c.purse;
+        if short <= 0 || short > FOUNTAIN_MAX || short > self.free_dew() {
+            return None;
+        }
+        Some((fountain, short))
+    }
+
+    /// A hero at a dew fountain takes what it's short of from the Hall's dew; the drops arc from
+    /// the fountain to it.
+    pub(crate) fn do_fountain(&mut self, i: usize, b: Id) -> bool {
+        let Some(bi) = self.bi(b).filter(|bi| !self.bs[*bi].dead) else { return true };
+        let door = self.bs[bi].door();
+        if !self.approach(i, door, 1) {
+            return false;
+        }
+        if let (Some((_, n)), Some(hall)) = (self.fountain_gift(i), self.hall()) {
+            self.b_mut(hall).add(Item::Dew, -n);
+            let c = &mut self.cs[i];
+            c.purse += n;
+            c.fountain_at = Some(self.t);
+            c.said = "FILLED ITS PURSE".into();
+            self.events.push(Ev::Shot(self.bs[bi].centre(), self.cs[i].pos, 4));
+            self.cs[i].busy = 30;
+        }
+        true
+    }
+
+    /// Whether a spot of this kind is shaded: ferns, under the Underbrush's canopy.
+    pub fn shaded(&self, k: SpotKind) -> bool {
+        self.scen == Scen::Underbrush && k == SpotKind::Fern
     }
 
     /// Why a spot isn't ripening just now, or None if it is: a spot ripens only while its ground

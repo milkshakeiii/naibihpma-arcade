@@ -168,7 +168,7 @@ impl World {
     /// Whether the Hold can use this strike as far as its fuel goes: in the bog, the axolotls'
     /// lightning and pond light each burn a dew of the Star Pond's (document 09).
     pub fn light_fed(&self, a: Ability) -> bool {
-        if self.scen != Scen::Bog || !matches!(a, Ability::Lightning | Ability::PondLight) {
+        if !self.bog_like() || !matches!(a, Ability::Lightning | Ability::PondLight) {
             return true;
         }
         self.find_bld(BKind::StarPond).is_some_and(|p| self.b(p).has(Item::Dew) > 0)
@@ -177,6 +177,14 @@ impl World {
     /// Whether creature `i` can hurt `target` at all: whether its best strike hits on better
     /// than a natural 20 (d20 + skill against 10 + the defence it tests). Heroes don't take on
     /// what they can't hurt, and say so on rewards: CAN'T HURT IT.
+    /// Whether creature `i` can hurt `target` well, for a pack's dread (document 10): its best
+    /// strike hits on 14 or better (d20 + skill against 10 + the defence it tests), three times
+    /// in ten. Stricter than `can_hurt`, so a lucky graze doesn't count.
+    pub fn hurts_well(&self, i: usize, target: &Creature) -> bool {
+        let c = &self.cs[i];
+        self.strikes(i).iter().any(|&(s, d)| 14 + c.skill(s) > 10 + target.skill(d))
+    }
+
     pub fn can_hurt(&self, i: usize, target: &Creature) -> bool {
         let c = &self.cs[i];
         self.strikes(i).iter().any(|&(s, d)| 19 + c.skill(s) > 10 + target.skill(d))
@@ -254,7 +262,7 @@ impl World {
             more.truncate(ai.targets as usize - 1);
             victims.extend(more);
         }
-        if (a == Ability::Lightning || a == Ability::PondLight) && self.scen == Scen::Bog && self.cs[i].team == Team::Hold {
+        if (a == Ability::Lightning || a == Ability::PondLight) && self.bog_like() && self.cs[i].team == Team::Hold {
             if let Some(p) = self.find_bld(BKind::StarPond) {
                 self.b_mut(p).add(Item::Dew, -1);
                 if self.b(p).has(Item::Dew) <= 0 && !self.pond_dry {
@@ -303,9 +311,10 @@ impl World {
                     _ => 3,
                 };
                 self.events.push(Ev::Struck(self.cs[vi].pos, how));
-                // Blocked: the defender learns from it (RockCollector).
-                let enc = roll + atk;
-                self.gain(vi, Some(def_skill), enc);
+                // A block, dodge or resist teaches nothing (Henry, 2026-11-30). RockCollector gave
+                // the defender practice and experience, so a few toads blocked their way to
+                // Defence 68 and level 57 and nothing could hurt them. Defences now come from
+                // attributes, level, gear and conditions.
                 continue;
             }
             let n = self.dice(dmg).max(if dmg.0 > 0 { 1 } else { 0 });
@@ -324,11 +333,11 @@ impl World {
                 add_cond(&mut self.cs[i], Cond::Poisoned, 2.0, 10.0);
             }
             // A heron that's hit calls its nest-mates within 15 squares (the demo, document 03).
-            if self.cs[vi].kind == Kind::Heron {
+            if matches!(self.cs[vi].kind, Kind::Heron | Kind::Shrike) {
                 let (home, vp) = (self.cs[vi].home, self.cs[vi].pos);
                 for k in 0..self.cs.len() {
                     let o = &self.cs[k];
-                    if o.kind == Kind::Heron && o.alive() && o.home == home && k != vi && dist(o.pos, vp) <= HERON_CALL && !matches!(o.task, Task::Hunt { .. }) {
+                    if o.kind == self.cs[vi].kind && o.alive() && o.home == home && k != vi && dist(o.pos, vp) <= HERON_CALL && !matches!(o.task, Task::Hunt { .. }) {
                         self.cs[k].task = Task::Hunt { t: me };
                     }
                 }
@@ -386,6 +395,22 @@ impl World {
         self.release(vi);
         let pos = c.pos;
         self.events.push(Ev::Died(c.kind, c.team == Team::Hold));
+        // A fallen hero still counts against a pack's dread for 30 seconds (document 10).
+        if c.team == Team::Hold && c.hero() {
+            self.fallen.push((pos, self.t));
+        }
+        // The Underbrush (document 10): when the last of a pack dies, its lair falls.
+        if let Some(lair) = c.home.and_then(|h| self.bi(h)).filter(|&bi| self.bs[bi].pack > 0 && !self.bs[bi].dead) {
+            let lid = self.bs[lair].id;
+            if !self.cs.iter().any(|o| o.alive() && o.home == Some(lid)) {
+                self.bs[lair].hatching = None;
+                let hp = self.bs[lair].hp;
+                let name = World::the(bld(self.bs[lair].kind).name);
+                self.damage_bld(lair, hp.max(1), by);
+                let at = self.bs[lair].centre();
+                self.news(format!("THE LAST OF ITS PACK IS DEAD. {name} FALLS."), at);
+            }
+        }
         // The killer's experience.
         if let Some(k) = by.and_then(|k| self.ci(k)) {
             let enc = 10 + c.level;
@@ -470,7 +495,7 @@ impl World {
                 self.say(format!("{} FELL, CARRYING {}.", with_a(c.info().name), with_a(&self.item_name(o))));
             }
             let dew = match c.kind {
-                Kind::Heron => 3,
+                Kind::Heron | Kind::Shrike => 3,
                 Kind::Snake => 2,
                 Kind::Turtle => 10,
                 Kind::Wisp => c.drained,
@@ -589,6 +614,13 @@ impl World {
             c.busy = ai.cooldown.max(10) * 10;
         }
         let Some(bi) = self.bi(b) else { return };
+        // A pack's lair can't be broken while any of its pack lives; it falls with the last of
+        // them (document 10).
+        let lid = self.bs[bi].id;
+        if self.bs[bi].pack > 0 && self.cs.iter().any(|c| c.alive() && c.home == Some(lid)) {
+            self.events.push(Ev::Struck(self.bs[bi].centre(), 1));
+            return;
+        }
         let diff = bld(self.bs[bi].kind).demolition;
         let roll = self.rng.r(1, 21);
         let r = roll + self.cs[i].skill(Skill::Demolition);
@@ -724,7 +756,7 @@ impl World {
             }
             // In the bog every outlying lair holds a Sun Orb: clearing lairs is how the Hold gets
             // more light (document 09).
-            if self.scen == Scen::Bog && matches!(b.kind, BKind::Nest | BKind::LoneNest | BKind::GorfStone) {
+            if self.bog_like() && matches!(b.kind, BKind::Nest | BKind::LoneNest | BKind::GorfStone | BKind::Wallow | BKind::Rookery | BKind::WispRing) {
                 self.drop_item(p, Item::SunOrb, 1);
             } else if b.kind == BKind::Nest && self.scen != Scen::Starfall && self.rng.r(0, 2) == 0 {
                 let o = [Item::SunOrb, Item::ClargentOrb, Item::MeteorOrb][self.rng.r(0, 3) as usize];

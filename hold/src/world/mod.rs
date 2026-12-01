@@ -27,6 +27,9 @@ pub enum Scen {
     /// The third: break Gorf's Sunken Citadel in his own bog, where Gorf's eye picks every
     /// force (document 09).
     Bog,
+    /// The fourth: wipe out three packs whose dread holds against any band too small to hurt
+    /// them (document 10). A prototype on the bog's map for now.
+    Underbrush,
 }
 
 impl Scen {
@@ -35,6 +38,7 @@ impl Scen {
             Scen::Hollow => "THE HOLLOW",
             Scen::Starfall => "STARFALL",
             Scen::Bog => "GORF'S BOG",
+            Scen::Underbrush => "THE UNDERBRUSH",
         }
     }
     pub fn goal(self) -> &'static str {
@@ -42,6 +46,7 @@ impl Scen {
             Scen::Hollow => "BREAK GORF'S HOLLOW, FAR TO THE EAST.",
             Scen::Starfall => "KEEP TWELVE FALLING STARS IN THE STAR POND.",
             Scen::Bog => "BREAK GORF'S SUNKEN CITADEL, IN THE MIDDLE OF HIS BOG.",
+            Scen::Underbrush => "WIPE OUT THE THREE PACKS OF THE UNDERBRUSH.",
         }
     }
 }
@@ -168,6 +173,8 @@ pub enum Task {
     Patrol { to: (i32, i32), until: u32 },
     DigPuddle { p: (i32, i32) },
     Widen { p: (i32, i32) },
+    /// A hero goes to a dew fountain for what it's short of.
+    Fountain { b: Id },
     CarryHusk { h: Id, dst: Id },
     PickUp { g: usize, dst: Id },
     Sleep,
@@ -212,6 +219,15 @@ pub struct Creature {
     pub friend: Option<Id>,
     pub grudge: Option<Kind>,
     pub dreamt: Option<Vision>,
+    /// When a pack's dread last fed on this hero's fear (document 10).
+    pub fed_dread: Option<u32>,
+    /// What frightened it, while it's Frightened: "THE HERON PACK'S DREAD".
+    pub fright: Option<String>,
+    /// When it last had dew from a fountain.
+    pub fountain_at: Option<u32>,
+    /// A pack creature: the heroes near it have stood against it, so its dread waits until
+    /// they're below two thirds of the pack (document 10).
+    pub band_stood: bool,
     pub orb: Option<Item>,
     pub drained: i32,
     pub swallowed: Option<(Id, u32)>,
@@ -323,6 +339,13 @@ pub struct Building {
     pub hits: Vec<(Id, i32)>,
     /// The tick it was last struck by the Hold (the Sunken Citadel wakes when struck).
     pub struck_at: Option<u32>,
+    /// A dew fountain is running (it can be shut).
+    pub flowing: bool,
+    /// A pack lair's pack: its size (0 if it isn't one), its creatures' level, and the day it
+    /// last grew (document 10).
+    pub pack: i32,
+    pub pack_level: i32,
+    pub grew_day: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -489,6 +512,14 @@ pub struct World {
     pub eye_saw: Option<(Force, Option<i32>)>,
     /// Whether the Star Pond's dew has run out and been told (document 09: light burns it).
     pub pond_dry: bool,
+    /// The Underbrush: which pack raids next, in turn (document 10).
+    pub pack_turn: usize,
+    /// For the decisions test only: the Underbrush without its packs' dread.
+    pub no_dread: bool,
+    /// Packs whose dread has been in the news already (document 10).
+    pub dread_told: Vec<Id>,
+    /// Where and when heroes fell, for 30 seconds: they still count against a pack's dread.
+    pub fallen: Vec<((i32, i32), u32)>,
 }
 
 /// Which of Gorf's forces an assault is (document 08): each needs its own answer.
@@ -500,6 +531,9 @@ pub enum Force {
     Turtles,
     /// From a Gorf's Stone, at night: a chill tests Resistance; only light touches a wisp.
     Wisps,
+    /// The Underbrush's shrike pack, from the Thorn Rookery: beaks test Defence; only a blow
+    /// up close lands on a shrike (document 10).
+    Shrikes,
 }
 
 impl Force {
@@ -508,6 +542,7 @@ impl Force {
             Force::Herons => Kind::Heron,
             Force::Turtles => Kind::Turtle,
             Force::Wisps => Kind::Wisp,
+            Force::Shrikes => Kind::Shrike,
         }
     }
 
@@ -776,6 +811,7 @@ impl World {
             map: match scen {
                 Scen::Starfall => Map::starfall(),
                 Scen::Bog => Map::bog(),
+                Scen::Underbrush => Map::underbrush(),
                 Scen::Hollow => Map::new(),
             },
             cs: Vec::new(),
@@ -820,11 +856,16 @@ impl World {
             held_log: Vec::new(),
             eye_saw: None,
             pond_dry: false,
+            pack_turn: 0,
+            no_dread: false,
+            dread_told: Vec::new(),
+            fallen: Vec::new(),
         };
         match scen {
             Scen::Hollow => w.setup(),
             Scen::Starfall => w.setup_starfall(),
             Scen::Bog => w.setup_bog(),
+            Scen::Underbrush => w.setup_underbrush(),
         }
         // Gorf's first quiet assault counts from the scenario's start (document 07).
         w.last_declared = w.t;
@@ -1016,6 +1057,93 @@ impl World {
     /// The first scenario's start (document 05).
     /// Gorf's bog (document 09): the Hold on its island with the Star Pond and one Sun Orb, the
     /// Sunken Citadel in the middle with Gorf inside, two nests, two Gorf's Stones and a roost.
+    /// Gorf's bog and the Underbrush share the bog's rules: light burns the Star Pond's dew,
+    /// turtles have the Ghoul's Resistance, a building haunted till dawn is lost, lairs hold Sun
+    /// Orbs, and the bog's habits.
+    pub fn bog_like(&self) -> bool {
+        matches!(self.scen, Scen::Bog | Scen::Underbrush)
+    }
+
+    /// The Underbrush (document 10): the Hold in its clearing, as in the bog, and three pack
+    /// lairs out in the thicket: the shrikes' Thorn Rookery, the turtles' Wallow, the Wisp Ring.
+    fn setup_underbrush(&mut self) {
+        use crate::terrain::underbrush::*;
+        let hall = self.place_bld(BKind::Hall, HALL, true);
+        let burrow = self.place_bld(BKind::Burrow, BURROW, true);
+        let loft = self.place_bld(BKind::TwigLoft, TWIG_LOFT, true);
+        let chorus = self.place_bld(BKind::ChorusLog, CHORUS_LOG, true);
+        let toads = self.place_bld(BKind::ToadHall, TOAD_HALL, true);
+        let pond = self.place_bld(BKind::StarPond, STAR_POND, true);
+        {
+            let h = self.b_mut(hall);
+            h.add(Item::Dew, UNDERBRUSH_START_DEW);
+            h.add(Item::Fungiwood, 6);
+            h.add(Item::CapIngot, 3);
+            h.add(Item::WoodenShovel, 4);
+            h.add(Item::SunOrb, 1);
+        }
+        self.b_mut(pond).auto_hatch = false;
+        for i in 0..8 {
+            let c = self.spawn(Kind::Newt, hall, Team::Hold);
+            if i == 0 {
+                self.c_mut(c).name = "TWEN".into();
+            }
+        }
+        for _ in 0..2 {
+            self.spawn(Kind::Caecilian, burrow, Team::Hold);
+            self.spawn(Kind::TreeFrog, loft, Team::Hold);
+        }
+        self.spawn(Kind::ChorusToad, chorus, Team::Hold);
+        for (name, tr, gear) in [("PIP", Trait::Bold, (Slot::Sling, Item::Slingshot)), ("BUFO", Trait::Timid, (Slot::Spear, Item::IronSpear))] {
+            let c = self.spawn(Kind::Toad, toads, Team::Hold);
+            let c = self.c_mut(c);
+            c.name = name.into();
+            c.trait_ = tr;
+            c.gear.push(gear);
+            c.purse = 10;
+        }
+        for s in self.spots.iter_mut() {
+            if s.owner == hall {
+                s.state = 2;
+            }
+        }
+        let mut rookery = None;
+        for (k, p) in [(BKind::Rookery, ROOKERY), (BKind::Wallow, WALLOW), (BKind::WispRing, WISP_RING)] {
+            let l = self.place_bld(k, p, true);
+            {
+                let b = self.b_mut(l);
+                b.pack = PACK_START;
+                b.pack_level = PACK_LEVEL;
+                b.grown = 0;
+            }
+            let kind = bld(k).houses[0].0;
+            for _ in 0..PACK_START {
+                let c = self.spawn(kind, l, Team::Gorf);
+                self.c_mut(c).level = PACK_LEVEL;
+            }
+            if k == BKind::Rookery {
+                rookery = Some(l);
+            }
+            // The lairs start hidden in the thicket: the Lookout's leopard frogs find them
+            // (document 10; they started seen while nothing could explore cheaply).
+        }
+        // Two of the shrikes perch on the path for the guided start, in sight of the Hold.
+        if let Some(r) = rookery {
+            let p = PERCH;
+            let perched: Vec<Id> = self.cs.iter().filter(|c| c.home == Some(r)).take(2).map(|c| c.id).collect();
+            for (n, id) in perched.into_iter().enumerate() {
+                let c = self.c_mut(id);
+                c.pos = (p.0 + n as i32, p.1);
+                c.from = c.pos;
+                c.inside = None;
+                c.said = "PERCHED ON THE PATH".into();
+                c.task = Task::Idle { until: 2 * MINUTE };
+            }
+        }
+        self.newest_bld = HALL;
+        self.reveal_all_near();
+    }
+
     fn setup_bog(&mut self) {
         use crate::terrain::bog::*;
         let hall = self.place_bld(BKind::Hall, HALL, true);
@@ -1222,6 +1350,10 @@ impl World {
             curse_r: 1,
             hits: Vec::new(),
             struck_at: None,
+            flowing: true,
+            pack: 0,
+            pack_level: 0,
+            grew_day: u32::MAX,
         };
         // Workshops keep their own inputs (document 01's fix).
         for m in info.makes {
@@ -1351,6 +1483,10 @@ impl World {
             friend: None,
             grudge: None,
             dreamt: None,
+            fed_dread: None,
+            fright: None,
+            fountain_at: None,
+            band_stood: false,
             orb: None,
             drained: 0,
             swallowed: None,
@@ -1376,7 +1512,7 @@ impl World {
         // In Starfall the sky is the only source of stars, so nothing hatches carrying one.
         match k {
             _ if self.scen == Scen::Starfall => {}
-            Kind::Heron => {
+            Kind::Heron | Kind::Shrike => {
                 c.orb = match self.rng.r(0, 6) {
                     0 => Some(Item::SunOrb),
                     1 => Some(Item::ClargentOrb),
@@ -1387,7 +1523,7 @@ impl World {
             Kind::Turtle => {
                 c.orb = Some([Item::SunOrb, Item::ClargentOrb, Item::MeteorOrb][self.rng.r(0, 3) as usize]);
                 // The bog's turtles have the Ghoul's +10 Resistance (document 09).
-                if self.scen == Scen::Bog {
+                if self.bog_like() {
                     c.skills[Skill::Resistance as usize] += BOG_TURTLE_RESISTANCE as f32;
                 }
             }
@@ -1633,11 +1769,17 @@ impl World {
                     Rec::Lost { k: BKind::Hall, by, .. } => *by,
                     _ => None,
                 });
-                out.push(match (assault, by) {
-                    (Some((n, from, f)), _) => format!("THE HALL FELL AT {when} TO {} FROM {from}.", f.count(n)),
+                out.push(match (&assault, by) {
+                    (Some((n, from, f)), _) => format!("THE HALL FELL AT {when} TO {} FROM {from}.", f.count(*n)),
                     (None, Some(k)) => format!("THE HALL FELL AT {when} TO {}.", with_a(kind(k).name)),
                     _ => format!("THE HALL FELL AT {when}."),
                 });
+                // The Underbrush (document 10): that pack's size, and how many could hurt it.
+                if let Some(lair) = assault.as_ref().filter(|_| self.scen == Scen::Underbrush).and_then(|a| self.force_lair(a.2)) {
+                    let (able, size) = self.pack_odds(lair);
+                    let word = World::pack_word(self.b(lair).kind);
+                    out.push(format!("THE {word} PACK WAS {size}. {} OF YOURS COULD HURT IT.", if able == 0 { "NONE".to_string() } else { able.to_string() }));
+                }
                 if let Some(h) = self.bs.iter().find(|b| b.kind == BKind::Hall) {
                     let heroes: Vec<&Creature> = self.cs.iter().filter(|c| c.alive() && c.hero()).collect();
                     let near = heroes.iter().filter(|c| h.dist_to(c.pos) <= 20).count();
@@ -1673,7 +1815,11 @@ impl World {
                     2 => format!("{} AND {}", names[0].1, names[1].1),
                     n => format!("{}, {} AND {} OTHERS", names[0].1, names[1].1, n - 2),
                 };
-                out.push(format!("{who} BROKE GORF'S HOLLOW AT {when}."));
+                out.push(match self.scen {
+                    Scen::Underbrush => format!("THE LAST PACK FELL AT {when}. THE UNDERBRUSH IS QUIET."),
+                    Scen::Bog => format!("{who} BROKE THE SUNKEN CITADEL AT {when}."),
+                    _ => format!("{who} BROKE GORF'S HOLLOW AT {when}."),
+                });
             }
             None => {}
         }
@@ -1757,6 +1903,10 @@ impl World {
             self.over = Some(true);
             self.events.push(Ev::Won);
             self.say("GORF'S HOLLOW IS BROKEN. THE MARSH IS FREE.");
+        } else if self.scen == Scen::Underbrush && !self.bs.iter().any(|b| b.pack > 0 && !b.dead) {
+            self.over = Some(true);
+            self.events.push(Ev::Won);
+            self.say("THE PACKS ARE GONE. THE UNDERBRUSH IS QUIET.");
         } else if self.scen == Scen::Bog && !self.bs.iter().any(|b| b.kind == BKind::Citadel && !b.dead) {
             self.over = Some(true);
             self.events.push(Ev::Won);
@@ -1788,7 +1938,7 @@ impl World {
             .iter()
             .filter(|c| c.team == Team::Hold && c.alive())
             .map(|c| (c.pos, if mist { c.info().sight / 2 } else { c.info().sight }))
-            .chain(self.bs.iter().filter(|b| b.team == Team::Hold && !b.dead).map(|b| (b.centre(), 5 + b.fp.0 / 2)))
+            .chain(self.bs.iter().filter(|b| b.team == Team::Hold && !b.dead).map(|b| (b.centre(), if b.kind == BKind::Lookout && b.done() { LOOKOUT_SIGHT } else { 5 + b.fp.0 / 2 })))
             .collect();
         for (p, r) in pts {
             self.map.reveal(p, r);

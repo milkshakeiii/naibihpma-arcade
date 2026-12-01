@@ -119,6 +119,30 @@ impl World {
         d > c.enc() * 3 * nerve / 200 || (c.hero() && hurt_pct < flee_at && enemies_near) || (c.folk() && predator && !defending && d > 0)
     }
 
+    /// The nearest square a scout can walk to at the edge of the fog: explored and walkable,
+    /// beside one that isn't explored, not within 8 of a lair it knows nor 15 of Gorf's seat.
+    pub(crate) fn frontier(&self, i: usize) -> Option<(i32, i32)> {
+        let me = self.cs[i].pos;
+        let mover = self.cs[i].mover();
+        let lairs: Vec<(i32, i32)> = self.bs.iter().filter(|b| !b.dead && b.team != Team::Hold && self.map.explored[idx(b.centre().0, b.centre().1)]).map(|b| b.centre()).collect();
+        let seat = self.gorf_seat().map(|s| self.b(s).centre());
+        let mut best: Option<(i32, (i32, i32))> = None;
+        for y in 1..MH - 1 {
+            for x in 1..MW - 1 {
+                let d = dist((x, y), me);
+                if best.is_some_and(|b| d >= b.0) || !self.map.explored[idx(x, y)] || self.map.blocks(x, y, mover) {
+                    continue;
+                }
+                let edge = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| !self.map.explored[idx(x + dx, y + dy)]);
+                if !edge || lairs.iter().any(|l| dist(*l, (x, y)) <= 8) || seat.is_some_and(|s| dist(s, (x, y)) <= 15) {
+                    continue;
+                }
+                best = Some((d, (x, y)));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
     fn rest_task(&self, i: usize) -> Option<Task> {
         let c = &self.cs[i];
         if c.dmg > 0 {
@@ -372,12 +396,13 @@ impl World {
             .min_by_key(|o| dist(o.pos, me))
             .map(|o| o.id);
         let at_home = self.home_door(i).and_then(|home| self.hurtable_near_point(i, home, 10));
+        // Heroes never flee when they're defending the Hold (Henry, 2026-11-30): whatever the odds,
+        // their wounds or fear. They used to weigh the odds here, so a big flight found no one
+        // to meet it, and heroes who ran died on the way home.
         if let Some(e) = raider.or(at_home) {
-            if self.odds_ok(i, e) {
-                self.cs[i].said = "DEFENDING THE HOLD".into();
-                self.bubble(i, Bubble::Spear);
-                return Task::Fight { t: e };
-            }
+            self.cs[i].said = "DEFENDING THE HOLD".into();
+            self.bubble(i, Bubble::Spear);
+            return Task::Fight { t: e };
         }
         // 2. Flee, or dig in.
         if self.should_flee(i) {
@@ -386,7 +411,11 @@ impl World {
                 self.cs[i].said = "DUG IN".into();
                 return Task::DigIn { until: t + 900 };
             }
-            self.cs[i].said = "FLEEING HOME".into();
+            // Fear says what frightened it: a pack's dread, or Gorf's croak.
+            self.cs[i].said = match self.cs[i].fright.clone().filter(|_| self.cs[i].stacks(Cond::Frightened) >= 1.0) {
+                Some(by) => format!("FLEEING {by}"),
+                None => "FLEEING HOME".into(),
+            };
             self.bubble(i, Bubble::Feet);
             return self.flee_task(i);
         }
@@ -469,6 +498,12 @@ impl World {
             self.bubble(i, Bubble::Flag);
             return Task::Reward { f };
         }
+        // Short of dew for something it wants to buy: the dew fountain, if it's running and the
+        // Hall can make up the difference (Henry, 2026-11-30).
+        if let Some((b, _)) = self.fountain_gift(i) {
+            self.cs[i].said = "TO THE DEW FOUNTAIN".into();
+            return Task::Fountain { b };
+        }
         // Kind habits, by chance (document 01's draft table).
         // Starfall: heroes fetch stars by habit, so rewards are for the ones they won't go for
         // (document 06). They wait while the guided start is teaching the rewards.
@@ -492,10 +527,10 @@ impl World {
         }
         // The bog's habits (document 09): a spearman looks for herons by day, and an axolotl
         // hunts wisps round the Hold at night while the Star Pond has dew for its light.
-        if self.scen == Scen::Bog {
+        if self.bog_like() {
             let me = self.cs[i].pos;
             if k == Kind::Toad && !is_night(t) && self.cs[i].gear.iter().any(|g| g.1 == Item::IronSpear) && self.chance(60) {
-                let heron = self.cs.iter().filter(|o| o.alive() && o.kind == Kind::Heron && o.inside.is_none() && dist(o.pos, me) <= BOG_HABIT_RANGE).filter(|o| self.can_hurt(i, o)).min_by_key(|o| dist(o.pos, me)).map(|o| o.id);
+                let heron = self.cs.iter().filter(|o| o.alive() && matches!(o.kind, Kind::Heron | Kind::Shrike) && o.inside.is_none() && dist(o.pos, me) <= BOG_HABIT_RANGE).filter(|o| self.can_hurt(i, o)).min_by_key(|o| dist(o.pos, me)).map(|o| o.id);
                 if let Some(e) = heron.filter(|e| self.level_ok(i, *e) && self.odds_ok(i, *e)) {
                     self.cs[i].said = "LOOKING FOR HERONS".into();
                     self.bubble(i, Bubble::Spear);
@@ -520,6 +555,14 @@ impl World {
             }
         }
         match k {
+            // The leopard frog explores, as Majesty's ranger does: to the nearest edge of the fog
+            // it can walk to, away from lairs it knows and from Gorf's seat (Henry, 2026-11-30).
+            Kind::LeopardFrog if self.chance(85) => {
+                if let Some(to) = self.frontier(i) {
+                    self.cs[i].said = "EXPLORING".into();
+                    return Task::Wander { to, until: t + 900 };
+                }
+            }
             Kind::Toad => {
                 if self.chance(85) {
                     if let Some(e) = self.nearest_hurtable(i, 12) {
@@ -826,7 +869,8 @@ impl World {
         let night = is_night(t);
         let home = self.cs[i].home.and_then(|h| self.bi(h)).filter(|bi| !self.bs[*bi].dead).map(|bi| self.bs[bi].door());
         match k {
-            Kind::Heron => {
+            // Shrikes hunt as herons do, in their packs (document 10).
+            Kind::Heron | Kind::Shrike => {
                 self.cs[i].said = "WATCHING ITS NEST".into();
                 let home = home.unwrap_or(self.cs[i].pos);
                 // A raid is in and out: after two minutes, or badly hurt, a raider flies home.
@@ -836,7 +880,12 @@ impl World {
                     return Task::Roost;
                 }
                 if self.cs[i].wave {
-                    if let Some(e) = self.nearest_enemy(i, 6) {
+                    // A raider goes for heroes it sees first (Henry, 2026-11-30: a big flight
+                    // used to fly over a Hold full of heroes to break the Hall), then anything
+                    // close.
+                    let me = self.cs[i].pos;
+                    let hero = self.cs.iter().filter(|o| o.alive() && o.team == Team::Hold && o.hero() && o.inside.is_none() && !o.dug_in && dist(o.pos, me) <= RAIDER_SEES_HEROES).min_by_key(|o| dist(o.pos, me)).map(|o| o.id);
+                    if let Some(e) = hero.or_else(|| self.nearest_enemy(i, 6)) {
                         self.cs[i].said = "RAIDING THE HOLD".into();
                         return Task::Hunt { t: e };
                     }
@@ -878,12 +927,12 @@ impl World {
                 }
                 // By day all but two brooders fly out to hunt folk within 12 of the nest.
                 let lair = self.cs[i].home;
-                let brooders: Vec<Id> = self.cs.iter().filter(|o| o.home == lair && o.kind == Kind::Heron && !o.dead).take(2).map(|o| o.id).collect();
+                let brooders: Vec<Id> = self.cs.iter().filter(|o| o.home == lair && o.kind == k && !o.dead).take(2).map(|o| o.id).collect();
                 if brooders.contains(&self.cs[i].id) {
                     return Task::Roost;
                 }
                 // In the bog herons fish the shallows: folk wading in open water first (document 09).
-                let bog = self.scen == Scen::Bog;
+                let bog = self.bog_like();
                 let prey = self
                     .cs
                     .iter()
@@ -969,11 +1018,17 @@ impl World {
                 }
                 // A procession (document 08) haunts its target till dawn, and chills whoever
                 // comes close.
+                // Under the Underbrush's canopy wisps don't fade at dawn (document 10).
+                let canopy = self.scen == Scen::Underbrush;
                 if self.cs[i].wave {
-                    if !night || t >= self.cs[i].wave_until {
+                    if !night && !canopy || t >= self.cs[i].wave_until {
                         self.cs[i].wave = false;
-                        return Task::Gone;
+                        if !canopy {
+                            return Task::Gone;
+                        }
                     }
+                }
+                if self.cs[i].wave {
                     if let Some(e) = self.nearest_enemy(i, 1) {
                         self.cs[i].said = "CHILLING".into();
                         return Task::Hunt { t: e };
@@ -983,7 +1038,7 @@ impl World {
                     }
                     self.cs[i].wave = false;
                 }
-                if !night {
+                if !night && !canopy {
                     return Task::Gone;
                 }
                 let p = self.cs[i].pos;
@@ -1011,6 +1066,17 @@ impl World {
                         self.cs[i].said = "GOING FOR A STAR".into();
                         return Task::Steal { g: Some(g), h: None };
                     }
+                }
+                // A pack's wisps keep near their ring between raids, as a pack keeps to its lair
+                // (document 10): under the canopy they'd otherwise haunt the Hold all day.
+                let pack_home = self.cs[i].home.and_then(|h| self.bi(h)).filter(|&bi| self.bs[bi].pack > 0).map(|bi| self.bs[bi].centre());
+                if let Some(hc) = pack_home {
+                    if dist(p, hc) > 12 {
+                        self.cs[i].said = "GOING BACK TO ITS RING".into();
+                        return Task::Wander { to: hc, until: t + 300 };
+                    }
+                    self.cs[i].said = "HOVERING BY ITS RING".into();
+                    return Task::Wander { to: (hc.0 + self.rng.r(-5, 6), hc.1 + self.rng.r(-5, 6)), until: t + 200 };
                 }
                 let fern = self.spots.iter().enumerate().filter(|(_, s)| s.kind == SpotKind::Fern && s.state == 2 && s.drained < self.pick_yield(s) && dist(s.pos, p) <= 30).min_by_key(|(_, s)| dist(s.pos, p)).map(|(si, _)| si);
                 let bld_dew = self.bs.iter().filter(|b| b.team == Team::Hold && b.done() && b.has(Item::Dew) > 0 && b.dist_to(p) <= 30).min_by_key(|b| b.dist_to(p)).map(|b| b.id);
@@ -1132,6 +1198,7 @@ impl World {
                 }
             }
             Task::Fight { t: target } | Task::Hunt { t: target } => self.do_fight(i, target, false),
+            Task::Fountain { b } => self.do_fountain(i, b),
             Task::Raid { b } => self.do_raid(i, b),
             Task::Flee { to, until } => {
                 let there = self.approach(i, to, 1);
@@ -1425,6 +1492,11 @@ impl World {
                 return true;
             }
             return false;
+        }
+        // A flying raider breaks off when a hero comes at it, and turns on the hero.
+        let me = self.cs[i].pos;
+        if self.cs[i].wave && self.cs[i].info().flies && self.cs.iter().any(|o| o.alive() && o.team == Team::Hold && o.hero() && o.inside.is_none() && dist(o.pos, me) <= 5) {
+            return true;
         }
         // Fight what gets in the way.
         if let Some(e) = self.nearest_enemy(i, 2) {

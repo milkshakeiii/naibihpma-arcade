@@ -134,6 +134,7 @@ enum Act {
     Call,
     /// The Star Pond's REGROW switch (document 07).
     Regrow,
+    Flow,
     Reward,
     More,
     Less,
@@ -203,6 +204,11 @@ pub enum Lesson {
     BgWait,
     BgDusk,
     BgLight,
+    // The Underbrush's (document 10).
+    UbGoal,
+    UbOffer,
+    UbRefuse,
+    UbLine,
     Done,
 }
 
@@ -343,7 +349,7 @@ impl Game {
         self.line = None;
         self.message = None;
         self.lesson = if lesson { self.first_lesson() } else { Lesson::Done };
-        self.world.lesson = lesson;
+        self.world.lesson = lesson && self.lesson != Lesson::Done;
         self.lesson_t = 0;
         self.goal_seen = false;
         self.screen = Screen::Play;
@@ -355,6 +361,7 @@ impl Game {
             Scen::Starfall => Lesson::SfGoal,
             Scen::Bog => Lesson::BgEye,
             Scen::Hollow => Lesson::Elder,
+            Scen::Underbrush => Lesson::UbGoal,
         }
     }
 
@@ -371,7 +378,7 @@ impl Game {
     pub fn start(&mut self, lesson: bool) {
         self.screen = Screen::Play;
         self.lesson = if lesson { self.first_lesson() } else { Lesson::Done };
-        self.world.lesson = lesson;
+        self.world.lesson = lesson && self.lesson != Lesson::Done;
         self.lesson_t = 0;
         self.goal_seen = false;
         self.centre_on_hall();
@@ -408,7 +415,7 @@ impl Game {
         self.centre_on(sq);
     }
 
-    fn centre_on(&mut self, sq: (i32, i32)) {
+    pub fn centre_on(&mut self, sq: (i32, i32)) {
         self.cam = (sq.0 * SQ + 8 - FB_W / 2, sq.1 * SQ + 8 - VIEW_H / 2);
         self.clamp_cam();
     }
@@ -680,6 +687,11 @@ impl Game {
             Lesson::BgWait => return None,
             Lesson::BgDusk => "HE SENDS WHAT YOUR HEROES ARE SLOWEST AGAINST. YOU HAVE TILL DUSK.",
             Lesson::BgLight => "LIGHT HURTS WISPS. NOW WATCH HIS EYE MOVE.",
+            Lesson::UbGoal if since < 70 && !self.goal_seen => "YOUR GOAL: WIPE OUT THE THREE PACKS OF THE UNDERBRUSH.",
+            Lesson::UbGoal => "A PACK'S DREAD SENDS HEROES RUNNING, UNLESS AS MANY WHO CAN HURT IT STAND TOGETHER.",
+            Lesson::UbOffer => "TWO SHRIKES PERCH ON THE PATH. OFFER DEW FOR ONE OF THEM.",
+            Lesson::UbRefuse => "THEY WON'T GO. ONLY BUFO'S SPEAR CAN HURT A SHRIKE, AND ONE AGAINST A PACK MEANS DREAD.",
+            Lesson::UbLine => "THE LINE AT THE TOP: EACH PACK, AND HOW MANY OF YOURS CAN HURT IT.",
             Lesson::Done => return None,
         })
     }
@@ -699,6 +711,9 @@ impl Game {
             Lesson::BgEye => Lesson::BgWait,
             Lesson::BgWait => Lesson::BgDusk,
             Lesson::BgDusk => Lesson::BgLight,
+            Lesson::UbGoal => Lesson::UbOffer,
+            Lesson::UbOffer => Lesson::UbRefuse,
+            Lesson::UbRefuse => Lesson::UbLine,
             _ => Lesson::Done,
         }
     }
@@ -764,6 +779,22 @@ impl Game {
                 self.world.cs.iter().any(|c| c.kind == Kind::Axolotl && c.alive()) || since > 1350
             }
             Lesson::BgLight => since > 150,
+            Lesson::UbGoal => since > 160,
+            Lesson::UbOffer => {
+                // Show the two perched shrikes, and select one.
+                let hall = self.world.hall().map(|h| self.world.b(h).centre()).unwrap_or((0, 0));
+                let perched = self.world.cs.iter().filter(|c| c.alive() && c.kind == Kind::Shrike).min_by_key(|c| dist(c.pos, hall)).map(|c| (c.id, c.pos));
+                if since == 1 {
+                    if let Some((id, p)) = perched {
+                        self.pan_to(p);
+                        self.sel = Sel::C(id);
+                    }
+                }
+                let offered = self.world.flags.iter().any(|f| !f.done && matches!(f.target, RTarget::Creature(c) if self.world.ci(c).is_some_and(|k| self.world.cs[k].kind == Kind::Shrike)));
+                offered && since > 30 || since > 1350
+            }
+            Lesson::UbRefuse => since > 180,
+            Lesson::UbLine => since > 150,
             Lesson::Elder => since > 140,
             Lesson::Offer => {
                 if since == 1 {
@@ -805,7 +836,7 @@ impl Game {
             self.lesson = Self::next_lesson(self.lesson);
             self.lesson_t = t;
             // In the bog only the first line holds Gorf back: he declares while you learn.
-            if self.lesson == Lesson::BgWait {
+            if matches!(self.lesson, Lesson::BgWait | Lesson::UbOffer) {
                 self.world.lesson = false;
             }
             if self.lesson == Lesson::Done {
@@ -814,6 +845,7 @@ impl Game {
                     Scen::Starfall => "THE MARSH WAKES. MORE STARS WILL FALL TONIGHT.",
                     Scen::Bog => "THE BOG STIRS. WATCH HIS EYE.",
                     Scen::Hollow => "THE MARSH WAKES. HERONS AND WORSE WILL COME.",
+                    Scen::Underbrush => "THE PACKS HUNT.",
                 });
             }
         }
@@ -863,6 +895,21 @@ impl Game {
                 self.sfx |= sfx::NOPE;
             }
             return;
+        }
+        // The Underbrush's packs line: clicking a pack goes to its lair (document 10).
+        if self.world.scen == Scen::Underbrush && matches!(self.mode, Mode::Normal) {
+            let ly = self.top_line_bottom();
+            if y >= ly - 1 && y < ly + 8 {
+                // Only a lair the Hold has found.
+                let found = |w: &World, l: Id| { let c = w.b(l).centre(); w.map.explored[idx(c.0, c.1)] };
+                let hit = self.packs_line_parts().into_iter().find(|p| p.2.is_some_and(|l| found(&self.world, l)) && x >= p.3 && x < p.3 + text_w(&p.0)).and_then(|p| p.2);
+                if let Some(l) = hit {
+                    let c = self.world.b(l).centre();
+                    self.pan_to(c);
+                    self.sel = Sel::B(l);
+                    return;
+                }
+            }
         }
         // The top line: news jumps the view to where it happened (document 07).
         if y < 15 && self.lesson_line().is_none() {
@@ -1050,7 +1097,7 @@ impl Game {
             return Sel::B(b);
         }
         for b in w.bs.iter().filter(|b| !b.dead && self.seen(b.centre())) {
-            let s = self.art.building(Self::blook(b.kind));
+            let s = self.art.building(Self::blook_of(b));
             let (x0, y1) = (b.pos.0 * SQ + b.fp.0 * SQ / 2 - s.w / 2, (b.pos.1 + b.fp.1) * SQ);
             if px.0 >= x0 && px.0 < x0 + s.w && px.1 >= y1 - s.h && px.1 < y1 {
                 return Sel::B(b.id);
@@ -1129,7 +1176,7 @@ impl Game {
             K_ENTER if self.lesson != Lesson::Done && self.lesson_line().is_some() && self.cursor_sq.is_none() && matches!(self.mode, Mode::Normal) => {
                 // A first lesson's goal line goes on to its second line, not past it.
                 let since = self.tick.saturating_sub(self.lesson_t);
-                if matches!(self.lesson, Lesson::Elder | Lesson::SfGoal | Lesson::BgEye) && since < 70 && !self.goal_seen {
+                if matches!(self.lesson, Lesson::Elder | Lesson::SfGoal | Lesson::BgEye | Lesson::UbGoal) && since < 70 && !self.goal_seen {
                     self.goal_seen = true;
                     return;
                 }
@@ -1143,7 +1190,7 @@ impl Game {
                 }
                 self.lesson = Self::next_lesson(self.lesson);
                 // In the bog Gorf declares while you learn, from the second lesson on.
-                if matches!(self.lesson, Lesson::Done | Lesson::BgWait) {
+                if matches!(self.lesson, Lesson::Done | Lesson::BgWait | Lesson::UbOffer) {
                     self.world.lesson = false;
                 }
             }
@@ -1348,7 +1395,8 @@ impl Game {
                 let s = match self.scen {
                     Scen::Hollow => Scen::Starfall,
                     Scen::Starfall => Scen::Bog,
-                    Scen::Bog => Scen::Hollow,
+                    Scen::Bog => Scen::Underbrush,
+                    Scen::Underbrush => Scen::Hollow,
                 };
                 self.set_scen(s);
             }
@@ -1438,6 +1486,11 @@ impl Game {
             Act::Regrow => {
                 if let Sel::B(b) = self.sel {
                     self.world.toggle_regrow(b);
+                }
+            }
+            Act::Flow => {
+                if let Sel::B(b) = self.sel {
+                    self.world.toggle_flow(b);
                 }
             }
             Act::Call => {
@@ -1670,6 +1723,8 @@ impl Game {
             Kind::Olm => Look::Olm,
             Kind::Daot => Look::Daot,
             Kind::Heron => Look::Heron,
+            Kind::Shrike => Look::Shrike,
+            Kind::LeopardFrog => Look::LeopardFrog,
             Kind::Snake => Look::Snake,
             Kind::Crow => Look::Crow,
             Kind::Wisp => Look::Wisp,
@@ -1714,6 +1769,14 @@ impl Game {
         self.art.creature(look, age, pose, left)
     }
 
+    /// A building's look as it stands now: a dew fountain shut off is dry.
+    fn blook_of(b: &crate::world::Building) -> BLook {
+        if b.kind == BKind::DewFountain && !b.flowing {
+            return BLook::DewFountainDry;
+        }
+        Self::blook(b.kind)
+    }
+
     fn blook(k: BKind) -> BLook {
         use BKind::*;
         match k {
@@ -1736,13 +1799,17 @@ impl Game {
             Nest => BLook::Nest,
             LoneNest => BLook::LoneNest,
             GorfStone => BLook::GorfStone,
+            Wallow => BLook::Wallow,
+            Rookery => BLook::Rookery,
+            WispRing => BLook::WispRing,
             LeechPool => BLook::LeechPool,
             CrowRoost => BLook::CrowRoost,
             GorfHollow => BLook::GorfHollow,
-            // Until the citadel's own art is in.
             Citadel => BLook::Citadel,
             WatchStump => BLook::WatchStump,
             FernBed => BLook::FernBed,
+            Lookout => BLook::Lookout,
+            DewFountain => BLook::DewFountain,
         }
     }
 
@@ -1980,6 +2047,18 @@ impl Game {
                         let p = (ax + (bx - ax) * s / steps + if s < steps { jig } else { 0 }, ay - 4 + (by - ay + 4) * s / steps);
                         self.fb.line(last.0, last.1, p.0, p.1, DEW);
                         last = p;
+                    }
+                }
+                // Dew from a fountain: three drops arcing to the hero.
+                4 => {
+                    for d in 0..3 {
+                        let s = (age - d).clamp(0, 6);
+                        if age - d < 0 || age - d > 6 {
+                            continue;
+                        }
+                        let px = ax + (bx - ax) * s / 6;
+                        let py = ay + (by - ay) * s / 6 - (s * (6 - s)) * 2 / 3;
+                        self.fb.rect(px, py, 2, 2, DEW);
                     }
                 }
                 3 if age < 5 => {
@@ -2448,9 +2527,55 @@ impl Game {
         }
     }
 
+    /// The Underbrush (document 10): each pack's size and, in brackets, how many of the Hold's
+    /// heroes can hurt it well. A pack they outnumber is in the good colour; the next to raid,
+    /// in Gorf's.
+    /// The packs line's parts: each one's text, colour, lair (if standing), and x where it
+    /// starts. Shared by drawing it and by clicking a pack on it to go there.
+    fn packs_line_parts(&self) -> Vec<(String, u8, Option<Id>, i32)> {
+        use crate::world::Force;
+        let w = &self.world;
+        let next = w.next_assault().map(|a| a.force);
+        let mut parts: Vec<(String, u8, Option<Id>)> = vec![("PACKS:".to_string(), KEY, None)];
+        for f in [Force::Shrikes, Force::Turtles, Force::Wisps] {
+            let Some(l) = w.force_lair(f) else {
+                parts.push((format!("{} GONE", World::force_word(f)), TEXT_DIM, None));
+                continue;
+            };
+            let (able, size) = w.pack_odds(l);
+            let col = if Some(f) == next { BAD } else if able >= size { GOOD } else { KEY };
+            parts.push((format!("{} {size} ({able})", World::force_word(f)), col, Some(l)));
+        }
+        let mut x = 4;
+        let mut out = Vec::new();
+        for (k, (s, col, l)) in parts.into_iter().enumerate() {
+            if k > 1 {
+                x += 6;
+            }
+            let w = text_w(&s);
+            out.push((s, col, l, x));
+            x += w + 6;
+        }
+        out
+    }
+
+    fn draw_packs_line(&mut self) {
+        let y = self.top_line_bottom();
+        for (k, (s, col, _, x)) in self.packs_line_parts().into_iter().enumerate() {
+            if k > 1 {
+                self.fb.rect(x - 5, y + 3, 2, 2, TEXT_DIM);
+            }
+            self.fb.text_shadow(&s, x, y, col, 1);
+        }
+    }
+
     fn draw_progress_line(&mut self) {
         if self.world.scen == Scen::Bog {
             self.draw_eye_line();
+            return;
+        }
+        if self.world.scen == Scen::Underbrush {
+            self.draw_packs_line();
             return;
         }
         let w = &self.world;
@@ -2479,7 +2604,7 @@ impl Game {
         } else if b.site || (b.grown == 0 && b.hp < b.max_hp && b.team == Team::Hold) {
             self.art.site(b.fp.0, b.fp.1)
         } else {
-            self.art.building(Self::blook(b.kind))
+            self.art.building(Self::blook_of(&b))
         };
         self.fb.blit(s, x0 + w / 2 - s.w / 2, y0 + h - s.h);
         if !b.dead {
@@ -2507,6 +2632,28 @@ impl Game {
         let y = py + 16 - sh - cy;
         let s = self.creature_sprite(&c).clone();
         self.fb.blit(&s, x, y);
+        // Daot at work: sparks rise from the tip of its staff while it makes something, drift
+        // and wink out, a calm loop at the game's cadence. Its own two work frames were too small
+        // to read at the game's scale (Henry, 2026-11-30).
+        if c.kind == Kind::Daot && matches!(c.task, crate::world::Task::Craft { until, .. } if until > 0) {
+            let left = c.pos.0 < c.from.0 || (c.pos.0 == c.from.0 && c.id % 2 == 0);
+            let tip = if left { x + 1 } else { x + sw - 2 };
+            const SWAY: [i32; 8] = [0, 0, 1, 1, 0, 0, -1, -1];
+            for k in 0..5i32 {
+                let phase = ((self.tick / 3) as i32 + k * 4) % 20;
+                // A spark lives 14 steps of the 20, rising a pixel a step; the rest it's gone.
+                if phase >= 14 {
+                    continue;
+                }
+                let sx = tip + SWAY[((phase + k * 3) % 8) as usize];
+                let sy = y - phase;
+                // Cyan dew among the star-pale and gold, so they read against a lit doorway.
+                let col = [DEW, STAR, KEY][(k % 3) as usize];
+                // Fresh sparks are 2 x 2, older ones a single pixel.
+                let size = if phase < 4 { 2 } else { 1 };
+                self.fb.rect(sx, sy, size, size, col);
+            }
+        }
         if let Some((it, n)) = c.carry {
             if n > 0 {
                 let ic = self.art.item(Self::item_look(it));
@@ -2569,7 +2716,7 @@ impl Game {
         }
         if self.paused && !matches!(self.mode, Mode::Menu | Mode::Info(_)) {
             // Below Gorf's eye in the bog, so it doesn't cover the numbers.
-            let y = if self.world.scen == Scen::Bog { self.top_line_bottom() + 11 } else { 18 };
+            let y = if matches!(self.world.scen, Scen::Bog | Scen::Underbrush) { self.top_line_bottom() + 11 } else { 18 };
             self.fb.bevel(FB_W / 2 - 30, y, 60, 13, PANEL, PANEL_HI, PANEL_LO);
             self.fb.text_centered("PAUSED", FB_W / 2, y + 3, KEY, 1);
         }
@@ -2820,6 +2967,11 @@ impl Game {
         }
     }
 
+    /// How much of a bar `bw` wide a creature's experience fills: a level takes level squared.
+    fn xp_width(c: &crate::world::Creature, bw: i32) -> i32 {
+        (bw * c.xp.max(0) / (c.level * c.level).max(1)).clamp(0, bw)
+    }
+
     fn draw_info(&mut self, info: Info) {
         self.fb.rect(0, 0, FB_W, VIEW_H, PANEL_LO);
         let title = match info {
@@ -2833,14 +2985,19 @@ impl Game {
         self.fb.text(help, 120, 6, TEXT_DIM, 1);
         let w = &self.world;
         let mut lines: Vec<String> = Vec::new();
+        // Each line's experience bar, if it has one (the header has none).
+        let mut xp_bars: Vec<Option<i32>> = vec![None];
         match info {
             Info::Heroes | Info::Folk => {
-                lines.push(format!("{:<11} {:<11} {:<3} {:<7} {} {}", "NAME", "KIND", "LVL", "NATURE", if info == Info::Heroes { "PURSE" } else { "     " }, "DOING"));
-                for c in w.cs.iter().filter(|c| c.alive() && c.team == Team::Hold && (c.hero() == (info == Info::Heroes))) {
+                let heroes = info == Info::Heroes;
+                // Heroes get an experience bar in the four spaces after their level.
+                lines.push(format!("{:<11} {:<11} {:<3} {:<4} {:<7} {} {}", "NAME", "KIND", "LVL", if heroes { "XP" } else { "" }, "NATURE", if heroes { "PURSE" } else { "     " }, "DOING"));
+                for c in w.cs.iter().filter(|c| c.alive() && c.team == Team::Hold && (c.hero() == heroes)) {
                     let purse = if c.hero() { format!("{:>4}", c.purse) } else { "    ".into() };
-                    let mut s = format!("{:<11} {:<11} L{:<2} {:<7} {} {}", c.name, c.info().name, c.level, c.trait_.name(), purse, w.doing(c));
+                    let mut s = format!("{:<11} {:<11} L{:<2} {:<4} {:<7} {} {}", c.name, c.info().name, c.level, "", c.trait_.name(), purse, w.doing(c));
                     s.truncate(64);
                     lines.push(s);
+                    xp_bars.push(heroes.then(|| Self::xp_width(c, 22)));
                 }
             }
             Info::Rewards => {
@@ -2880,7 +3037,14 @@ impl Game {
         }
         let start = self.info_scroll.min(lines.len().saturating_sub(1));
         for (n, l) in lines.iter().skip(start).take(20).enumerate() {
-            self.fb.text(l, 6, 30 + n as i32 * 10, TEXT, 1);
+            let ly = 30 + n as i32 * 10;
+            self.fb.text(l, 6, ly, TEXT, 1);
+            if let Some(Some(fill)) = xp_bars.get(start + n) {
+                // At column 28, where the four spaces after the level are.
+                let bx = 6 + 28 * 6;
+                self.fb.rect(bx, ly + 2, 22, 3, PANEL_HI);
+                self.fb.rect(bx, ly + 2, *fill, 3, KEY);
+            }
         }
         if lines.is_empty() {
             self.fb.text("NOTHING YET.", 6, 30, TEXT_DIM, 1);
@@ -2930,6 +3094,7 @@ impl Game {
                     Scen::Starfall => "STARFALL",
                     Scen::Bog => "BOG",
                     Scen::Hollow => "HOLLOW",
+                    Scen::Underbrush => "UNDERBRUSH",
                 });
                 v.push(Button { label: ml, key: 'M', x: 152, y: 238, w: 96, h: 15, act: Act::Scenario, enabled: true, icon: None });
                 let hl = if self.hints_on { "HINTS ON" } else { "HINTS OFF" };
@@ -3059,6 +3224,10 @@ impl Game {
                     if bb.kind == BKind::StarPond {
                         let l = if bb.regrow { "REGROW:Y" } else { "REGROW:N" };
                         v.push((l.into(), 'R', Act::Regrow, true));
+                    }
+                    if bb.kind == BKind::DewFountain {
+                        let l = if bb.flowing { "FLOW:Y" } else { "FLOW:N" };
+                        v.push((l.into(), 'W', Act::Flow, true));
                     }
                     if matches!(bb.kind, BKind::Hall | BKind::ChorusLog) {
                         v.push(("CALL".into(), 'C', Act::Call, w.call_ready()));
@@ -3247,6 +3416,8 @@ impl Game {
                     ["GOAL: KEEP TWELVE", "STARS IN THE POND.", "CLICK A STAR: FETCH.", "F5 HEROES F7 REWARDS", "F4 ANCIENT MAGIC"]
                 } else if w.scen == Scen::Bog {
                     ["GOAL: BREAK GORF'S", "SUNKEN CITADEL.", "CLICK THINGS, OR TAB.", "F5 HEROES F7 REWARDS", "F4 ANCIENT MAGIC"]
+                } else if w.scen == Scen::Underbrush {
+                    ["GOAL: WIPE OUT THE", "THREE PACKS.", "CLICK THINGS, OR TAB.", "F5 HEROES F7 REWARDS", "F4 ANCIENT MAGIC"]
                 } else {
                     ["GOAL: BREAK GORF'S", "HOLLOW, FAR EAST.", "CLICK THINGS, OR TAB.", "F5 HEROES F7 REWARDS", "F4 ANCIENT MAGIC"]
                 };
@@ -3263,11 +3434,18 @@ impl Game {
                     format!("{} L{} {}", cr.info().name, cr.level, cr.trait_.name())
                 };
                 self.fb.text(&sub, x, y + 9, TEXT_DIM, 1);
-                // Health.
+                // Health, and for a hero its experience towards the next level under it.
                 let bw = 60;
                 self.fb.rect(x, y + 19, bw, 3, INK);
                 self.fb.rect(x, y + 19, bw * cr.hp().max(0) / cr.max_hp().max(1), 3, HP_OK);
+                // A hero's experience bar takes two rows; the rest of the panel moves down as
+                // little as it can, so a two-line status still fits.
+                let down = if cr.hero() { 2 } else { 0 };
                 if cr.hero() {
+                    // The empty part shows too (on the panel, ink was invisible, so a new hero's
+                    // bar looked absent).
+                    self.fb.rect(x, y + 23, bw, 2, PANEL_HI);
+                    self.fb.rect(x, y + 23, Self::xp_width(&cr, bw), 2, KEY);
                     let p = format!("{}", cr.purse);
                     let ic = self.art.item(ItemLook::Dew).clone();
                     self.fb.blit(&ic, x + 66, y + 17);
@@ -3277,20 +3455,29 @@ impl Game {
                 let mut gx = x;
                 for (_, it) in &cr.gear {
                     let s = self.art.item(Self::item_look(*it)).clone();
-                    self.fb.blit(&s, gx, y + 24);
+                    self.fb.blit(&s, gx, y + 24 + down);
                     gx += s.w + 1;
                 }
                 let mut cx = x + 70;
                 for (cnd, st, _) in &cr.conds {
                     if *st >= 1.0 {
                         let s = self.art.cond(Self::cond_look(*cnd)).clone();
-                        self.fb.blit(&s, cx, y + 25);
+                        self.fb.blit(&s, cx, y + 25 + down);
                         cx += s.w + 2;
                     }
                 }
                 let mut doing = w.doing(&cr);
                 if let Some(o) = cr.orb.filter(|_| w.cs.iter().any(|h| h.dreamt == Some(crate::world::Vision::Orb(cr.id)))) {
                     doing = format!("CARRIES {}", with_a(item(o).name));
+                }
+                // A pack creature's dread: its pack's size, and how many of yours can hurt it well.
+                if let Some(lair) = cr.home.filter(|h| w.bi(*h).is_some_and(|bi| w.bs[bi].pack > 0)) {
+                    let (able, size) = w.pack_odds(lair);
+                    let s = format!("DREAD: PACK OF {size}. {able} OF YOURS CAN HURT IT.");
+                    self.wrap(&s, x, y + 25, 21, 2, if able >= size { GOOD } else { BAD });
+                    let beat = World::beat_with(cr.kind);
+                    self.wrap(&beat, x, y + 43, 21, 1, TEXT_DIM);
+                    return;
                 }
                 if cr.role() == crate::data::Role::Enemy {
                     // What beats it, from its three defences (RockCollector), then what it's doing.
@@ -3299,7 +3486,7 @@ impl Game {
                     self.wrap(&doing, x, y + 44, 21, 1, TEXT);
                     return;
                 }
-                self.wrap(&doing, x, y + 34, 21, 2, TEXT);
+                self.wrap(&doing, x, y + 34 + down / 2, 21, 2, TEXT);
             }
             Sel::B(b) => {
                 let bb = w.b(b).clone();
@@ -3375,6 +3562,10 @@ impl Game {
                 } else if let (Some((k, ready)), Team::Hold) = (bb.hatching, bb.team) {
                     let a = if matches!(kind(k).name.chars().next(), Some('A' | 'E' | 'I' | 'O' | 'U')) { "AN" } else { "A" };
                     format!("HATCHING {a} {} ({})", kind(k).name, clock(ready.saturating_sub(w.t)))
+                } else if bb.pack > 0 {
+                    // A pack's lair (document 10).
+                    let (able, size) = w.pack_odds(b);
+                    format!("PACK OF {size}, {able} OF YOURS CAN HURT IT. IT FALLS WITH ITS LAST.")
                 } else if bb.team != Team::Hold {
                     let n = w.cs.iter().filter(|c| c.home == Some(b) && c.alive() && dist(c.pos, bb.centre()) <= 3).count();
                     format!("{n} AT HOME")
@@ -3479,7 +3670,8 @@ impl Game {
                 // The title, then what a pick gives, as prices are shown.
                 let left = (w.pick_yield(&sp) - sp.drained).max(0);
                 self.fb.text(&title, x, y, KEY, 1);
-                self.draw_amounts(x, y + 10, &[(info.gives, format!("{left} A PICK"), false)]);
+                let pick = if w.shaded(sp.kind) { format!("{left} A PICK, SHADED: HALF") } else { format!("{left} A PICK") };
+                self.draw_amounts(x, y + 10, &[(info.gives, pick, false)]);
                 self.wrap(&text, x, y + 20, 21, 3, TEXT);
             }
             Sel::Ground(g) => {
@@ -3577,6 +3769,8 @@ pub fn bld_facts(k: BKind, named: bool) -> Vec<Vec<Seg>> {
         BKind::ChorusLog => &["CALLS HEROES HOME"],
         BKind::StarPond => &["REGROWS FALLEN HEROES"],
         BKind::WatchStump => &["SLINGS AT RAIDERS", "A REFUGE"],
+        BKind::Lookout => &["SLINGS AT RAIDERS"],
+        BKind::DewFountain => &["GIVES DEW TO HEROES"],
         BKind::Hall => &["A REFUGE"],
         _ => &[],
     };
@@ -3731,6 +3925,36 @@ mod tests {
     }
 
     #[test]
+    fn the_underbrush_guided_start_shows_the_dread() {
+        let mut g = Game::new(7);
+        for _ in 0..3 {
+            g.push(In::Char('m'));
+        }
+        frames(&mut g, 1);
+        assert_eq!(g.scen, Scen::Underbrush);
+        g.push(In::Char('s'));
+        frames(&mut g, 200);
+        assert_eq!(g.lesson, Lesson::UbOffer);
+        assert!(!g.world.lesson, "the packs' dread works while you learn");
+        // The lesson selects a perched shrike; post a reward on it.
+        let Sel::C(shrike) = g.sel else { panic!("a shrike is selected, not {:?}", g.sel) };
+        assert_eq!(g.world.c(shrike).kind, Kind::Shrike);
+        g.push(In::Char('r'));
+        frames(&mut g, 2);
+        let f = g.world.flags.iter().find(|f| !f.done && f.target == RTarget::Creature(shrike)).map(|f| f.id).expect("a reward on the shrike");
+        // Pip and Bufo won't go: Pip's sling can't hurt a shrike, and Bufo's spear is one against
+        // a pack, so dread.
+        use crate::world::elder::Answer;
+        let answers = g.world.candidates(f);
+        assert!(answers.iter().all(|(_, a)| matches!(a, Answer::Dread(..) | Answer::CantHurt)), "{answers:?}");
+        assert!(answers.iter().any(|(_, a)| matches!(a, Answer::Dread(1, _))), "{answers:?}");
+        frames(&mut g, 60);
+        assert_eq!(g.lesson, Lesson::UbRefuse);
+        frames(&mut g, 400);
+        assert_eq!(g.lesson, Lesson::Done);
+    }
+
+    #[test]
     fn starfalls_guided_start_plays_with_the_mouse() {
         let mut g = Game::new(7);
         g.push(In::Char('m'));
@@ -3768,8 +3992,14 @@ mod tests {
         g.sel = Sel::Flag(f);
         frames(&mut g, 1);
         g.push(In::Char('m'));
-        frames(&mut g, 300);
+        // Xolo may be busy a while (following a toad to heal it) before it takes the dive.
         let xolo = g.world.cs.iter().find(|c| c.name == "XOLO").unwrap().id;
+        for _ in 0..12 {
+            frames(&mut g, 100);
+            if g.world.flag(f).is_none_or(|x| x.takers.contains(&xolo)) {
+                break;
+            }
+        }
         assert!(g.world.flag(f).is_none_or(|x| x.takers.contains(&xolo)), "Xolo takes the dive");
         frames(&mut g, 400);
         assert_eq!(g.lesson, Lesson::Done);

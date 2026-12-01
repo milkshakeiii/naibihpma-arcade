@@ -23,6 +23,7 @@ These come from his own answers to a questionnaire. If project memory or `~/.cla
 - **Then quiet:** after he picks, don't check in again until there's something to play.
 - **Polish bar 4 out of 5:** placeholder gray boxes don't let him judge. A demo has the real music, real pixel art in the repo's style, and real sound.
 - **Teach in the game:** a guided first minute inside the demo, with nothing written beside it.
+- **Show, don't tell** (Henry, 2026-11-30): "no one expects games to spell everything out in words. They just expect to see fear affect their units and then they figure out how to get around it." He has seen Claude's game designs spell everything out in sentences, every time. Words name the goal and the controls. Everything else the player learns by seeing it happen (units cower and run, a blow glances off) and working out what to do about it. `references/demo.md` has the details.
 - **Five minutes:** he decides in about five minutes, so the core has to show up in the first minute.
 - **Neutral:** describe, don't sell. No "you'll love this".
 - **Feedback:** keep / change / drop controls in the demo, notes while he plays, then talking it through.

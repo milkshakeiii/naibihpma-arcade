@@ -488,8 +488,24 @@ pub const PEARL: u8 = 228;
 pub const HUSK0: u8 = 229;
 pub const HUSK1: u8 = 230;
 pub const LEAF2: u8 = 231;
+/// The shrike (document 10): black mask, wings and tail; grey back; white throat and wing patch.
+pub const SHRIKE0: u8 = 232;
+pub const SHRIKE1: u8 = 233;
+pub const SHRIKE2: u8 = 234;
+pub const SHRIKE3: u8 = 235;
+pub const SHRIKE4: u8 = 236;
 
-const RGB: [u32; 232] = [
+/// The leopard frog: a dark olive, olive flanks, a bright green back, its dark spots and the pale
+/// gold of their rings and its ridges; faded olive and sage when old.
+pub const LEO0: u8 = 237;
+pub const LEO1: u8 = 238;
+pub const LEO2: u8 = 239;
+pub const LEO_SPOT: u8 = 240;
+pub const LEO_PALE: u8 = 241;
+pub const OLD_LEO1: u8 = 242;
+pub const OLD_LEO2: u8 = 243;
+
+const RGB: [u32; 244] = [
     0x000000, // clear (never shown)
     0x080c10, // ink hulls
     0x0e2018, 0x15301f, 0x1c3a26, 0x2a4c32, // moss ramp
@@ -584,6 +600,9 @@ const RGB: [u32; 232] = [
     0xf4e8f4, // pearl
     0x9a9478, 0xd8d4b8, // husk
     0x7ab84a, // bright leaf
+    0x1c1c24, 0x4a4e58, 0x8a909a, 0xb8bcc4, 0xf0f0ec, // shrike
+    0x28401c, 0x5a8a30, 0x84c444, 0x1e2410, 0xd8d890, // leopard frog, spots, rings and ridges
+    0x748458, 0xa4b488, // old leopard frog
 ];
 
 /// What the sky is doing; the palette remaps only the *background* ramps for it.
@@ -738,10 +757,12 @@ pub enum Look {
     Wisp,
     Turtle,
     Gorf,
+    Shrike,
+    LeopardFrog,
 }
 
 impl Look {
-    pub const ALL: [Look; 17] = [
+    pub const ALL: [Look; 19] = [
         Look::Newt,
         Look::Caecilian,
         Look::TreeFrog,
@@ -759,19 +780,27 @@ impl Look {
         Look::Wisp,
         Look::Turtle,
         Look::Gorf,
+        Look::Shrike,
+        Look::LeopardFrog,
     ];
 
     /// The marsh's enemies (drawn as adults only).
     pub fn is_enemy(self) -> bool {
         matches!(
             self,
-            Look::Heron | Look::Snake | Look::Crow | Look::Wisp | Look::Turtle | Look::Gorf
+            Look::Heron
+                | Look::Snake
+                | Look::Crow
+                | Look::Wisp
+                | Look::Turtle
+                | Look::Gorf
+                | Look::Shrike
         )
     }
 
     /// Creatures that fly or float (their Fly poses are real flight frames).
     pub fn flies(self) -> bool {
-        matches!(self, Look::Heron | Look::Crow | Look::Wisp)
+        matches!(self, Look::Heron | Look::Crow | Look::Wisp | Look::Shrike)
     }
 }
 
@@ -840,10 +869,17 @@ pub enum BLook {
     WatchStump,
     FernBed,
     Citadel,
+    Rookery,
+    Wallow,
+    WispRing,
+    Lookout,
+    DewFountain,
+    /// The dew fountain shut off: its bowl and basin dry.
+    DewFountainDry,
 }
 
 impl BLook {
-    pub const ALL: [BLook; 25] = [
+    pub const ALL: [BLook; 31] = [
         BLook::Hall,
         BLook::Burrow,
         BLook::TwigLoft,
@@ -869,6 +905,12 @@ impl BLook {
         BLook::WatchStump,
         BLook::FernBed,
         BLook::Citadel,
+        BLook::Rookery,
+        BLook::Wallow,
+        BLook::WispRing,
+        BLook::Lookout,
+        BLook::DewFountain,
+        BLook::DewFountainDry,
     ];
 }
 
@@ -1113,13 +1155,15 @@ pub fn footprint(b: BLook) -> (i32, i32) {
     use BLook::*;
     match b {
         Citadel => (5, 4),
-        Hall | GorfHollow => (4, 3),
+        Hall | GorfHollow | Wallow => (4, 3),
         ChorusLog | ToadHall | ShellForge | DaotsGrotto | OlmsCave => (3, 2),
-        StarPond | SpawningPool => (3, 3),
+        StarPond | SpawningPool | Rookery | WispRing => (3, 3),
         GorfStone => (1, 2),
         FernBed => (2, 1),
         Burrow | TwigLoft | MorelCave | FairyRing | EmberLog | IroncapCave | Cauldron
-        | NewtHouse | Nest | LoneNest | LeechPool | CrowRoost | WatchStump => (2, 2),
+        | NewtHouse | Nest | LoneNest | LeechPool | CrowRoost | WatchStump | Lookout
+        | DewFountain
+        | DewFountainDry => (2, 2),
     }
 }
 
@@ -1167,7 +1211,7 @@ impl Default for Art {
 
 impl Art {
     pub fn new() -> Art {
-        let mut creatures = Vec::with_capacity(17 * 3 * 9 * 2);
+        let mut creatures = Vec::with_capacity(Look::ALL.len() * 3 * 9 * 2);
         for look in Look::ALL {
             for age in Age::ALL {
                 for pose in Pose::ALL {
@@ -1352,6 +1396,7 @@ fn amphibian_rows(look: Look, young: bool, pose: Pose) -> &'static [&'static str
         Look::Bullfrog => bullfrog_rows(young, pose),
         Look::Goliath => goliath_rows(young, pose),
         Look::Olm => olm_rows(young, pose),
+        Look::LeopardFrog => leopard_rows(young, pose),
         _ => daot_rows(young, pose),
     }
 }
@@ -1423,6 +1468,12 @@ fn amphibian_key(look: Look, age: Age) -> Vec<(char, u8)> {
             ('l', o(OLM2, OLD_OLM2)),
             ('B', o(OLM1, OLD_WHITE)),
         ],
+        Look::LeopardFrog => [
+            ('d', LEO0),
+            ('m', o(LEO1, OLD_LEO1)),
+            ('l', o(LEO2, OLD_LEO2)),
+            ('B', o(LEO2, OLD_WHITE)),
+        ],
         _ => [
             ('d', TOAD0),
             ('m', o(TOAD1, OLD_TOAD1)),
@@ -1466,6 +1517,17 @@ fn amphibian_key(look: Look, age: Age) -> Vec<(char, u8)> {
             k.push(('S', STONE2));
         }
         Look::Olm => k.push(('g', GILL0)),
+        Look::LeopardFrog => {
+            // Spots, their pale rings and the ridges down the back; a white belly; the sling's
+            // cords, its leather pouch and the slingstone in it.
+            k.push(('S', LEO_SPOT));
+            k.push(('r', o(LEO_PALE, OLD_LEO2)));
+            k.push(('y', LEO_PALE));
+            k.push(('b', o(TEXT, OLD_WHITE)));
+            k.push(('c', POLE));
+            k.push(('h', WOOD1));
+            k.push(('o', STONE2));
+        }
         Look::Daot => {
             k.push(('r', o(ROBE0, OLD_ROBE0)));
             k.push(('R', o(ROBE1, OLD_ROBE1)));
@@ -1492,6 +1554,9 @@ fn dream(look: Look, age: Age) -> Sprite {
     let young = age == Age::Young;
     if look == Look::Toad {
         return grid(toad_dream_rows(young), &amphibian_key(look, age));
+    }
+    if look == Look::LeopardFrog {
+        return grid(leopard_dream_rows(young), &amphibian_key(look, age));
     }
     let rows = amphibian_rows(look, young, Pose::Walk0);
     let shut: Vec<String> = rows
@@ -1580,6 +1645,20 @@ fn dug_in(look: Look, age: Age) -> Sprite {
                 t.set(w + 1, y, POLE);
             }
             t.set(w + 1, 0, IRON2);
+            t
+        };
+    }
+    if look == Look::LeopardFrog {
+        // The sling laid on the ground beside the mound: its cords coiled, a stone in the pouch.
+        s = {
+            let mut t = Sprite::new(w + 4, h + 2);
+            t.blit(&s, 0, 0);
+            t.rect(w, h + 1, 4, 1, WOOD1);
+            t.set(w + 1, h, STONE2);
+            t.set(w + 2, h, STONE1);
+            t.set(w - 1, h, POLE);
+            t.set(w - 2, h + 1, POLE);
+            t.set(w + 3, h, POLE);
             t
         };
     }
@@ -2657,6 +2736,177 @@ fn daot_rows(young: bool, pose: Pose) -> &'static [&'static str] {
     }
 }
 
+/// The leopard frog, the Lookout's scout, facing right: slim and long-legged, a pointed snout, a
+/// bright green back shading to olive flanks, dark round spots each ringed in pale gold, a pale
+/// ridge down each side of the back and a white belly. It carries a sling: cords (`c`), a leather
+/// pouch (`h`) and a slingstone (`o`). It sits tall, springs off its long hind legs to walk,
+/// whirls the sling over its head to strike.
+fn leopard_rows(young: bool, pose: Pose) -> &'static [&'static str] {
+    match (young, pose) {
+        // Springing: the long hind legs thrown back, toes still on the ground.
+        (false, Pose::Walk1) => &[
+            "..........dBd..",
+            "........ddlekd.",
+            "......ddlllllld",
+            "....ddlyyllmkkk",
+            "...dlyrSSrmbb..",
+            "..dlyrSSrmbbmmc",
+            ".dlmmmmmdbb...c",
+            "dmrSSrmd....hoh",
+            "dmmmmd......hhh",
+            ".drSd..........",
+            "..dmd..........",
+            "llll...........",
+        ],
+        // Tending the ground: head down, a hand on the sling's pouch set down beside it.
+        (false, Pose::Work0) => &[
+            "...............",
+            ".........dBd...",
+            "........dlekd..",
+            "......ddllllld.",
+            "....ddlyyllllmd",
+            "...dlyrSSrmkkkk",
+            "..dlyrSSrmbbm..",
+            ".dlmmmmmdbm.m..",
+            "dlrSSrmd.m...m.",
+            "dmmmmmd..m...m.",
+            ".drSSd...m...m.",
+            "lllllll.ll..hoh",
+        ],
+        // Head up, lifting the pouch.
+        (false, Pose::Work1) => &[
+            ".........dBd...",
+            "........dlekd..",
+            "......ddllllld.",
+            "....ddlyylllmmd",
+            "...dlyrSSrmkkkk",
+            "..dlyrSSrmbbmhh",
+            ".dlmmmmmdbm..ho",
+            "dlrSSrmd.m.....",
+            "dmmmmmd..m.....",
+            ".drSSd...m.....",
+            "..ddmmd..m.....",
+            "lllllll.ll.....",
+        ],
+        // Whirling the sling over its head, the stone flying out in front.
+        (false, Pose::Strike) => &[
+            "......cccc.....",
+            ".....c....c.ho.",
+            "........dBdmh..",
+            ".......dlekm...",
+            ".....ddllllld..",
+            "...ddlyylllmmd.",
+            "..dlyrSSrmkkkk.",
+            ".dlyrSSrmbbm...",
+            "dlmmmmmdbm.....",
+            "dmrSSrd..m.....",
+            ".dmmmd...m.....",
+            "lllllll.ll.....",
+        ],
+        // Sitting tall and alert, the sling hanging from its hand.
+        (false, _) => &[
+            ".........dBd...",
+            "........dlekd..",
+            "......ddllllld.",
+            "....ddlyylllmmd",
+            "...dlyrSSrmkkkk",
+            "..dlyrSSrmbbm..",
+            ".dlmmmmmdbm..c.",
+            "dlrSSrmd.bm..c.",
+            "dmmmmmd...m..c.",
+            ".drSSd....m.hoh",
+            "..dmmd....m.hhh",
+            "llllll...ll....",
+        ],
+        (true, Pose::Walk1) => &[
+            ".......dBd.",
+            ".....ddlekd",
+            "...ddlyylkk",
+            "..dlymSmbb.",
+            ".dmSmmbb.mc",
+            "dmmmmbb..oh",
+            "dmd........",
+            ".dd........",
+            "ll.........",
+        ],
+        (true, Pose::Work0) => &[
+            "...........",
+            "...........",
+            "......dBd..",
+            "....ddlekd.",
+            "..ddlyyllmd",
+            ".dlymSmkkkk",
+            "dlmSmmbbbmc",
+            "dmmmmd.bmho",
+            "lllll..ll..",
+        ],
+        (true, Pose::Work1) => &[
+            "...........",
+            "......dBd..",
+            "....ddlekd.",
+            "..ddlyyllmd",
+            ".dlymSmkkkk",
+            "dlmSmmbbbm.",
+            "dmmmmdbbmho",
+            ".dmmmd.m.c.",
+            "lllll..ll..",
+        ],
+        (true, Pose::Strike) => &[
+            "....ccc.ho.",
+            "...c...cm..",
+            "......dBm..",
+            "....ddlekd.",
+            "..ddlyyllmd",
+            ".dlymSmkkkk",
+            "dlmSmmbbbm.",
+            "dmmmmd.bm..",
+            "lllll..ll..",
+        ],
+        (true, _) => &[
+            "...........",
+            "......dBd..",
+            "....ddlekd.",
+            "..ddlyyllmd",
+            ".dlymSmkkkk",
+            "dlmSmmbbbmc",
+            "dmmmmdbbm.c",
+            ".dmmmd.m.ho",
+            "lllll..ll..",
+        ],
+    }
+}
+
+/// The leopard frog asleep on its back, eyes shut, long legs folded in the air, its sling laid on
+/// the ground beside it.
+fn leopard_dream_rows(young: bool) -> &'static [&'static str] {
+    if young {
+        &[
+            ".l....l....",
+            ".dm..md....",
+            "..dbbbd....",
+            ".dbbbbbd...",
+            "dmbbbbbbmd.",
+            "dmSmmmmdBd.",
+            ".ddmmmmmd..",
+            "ccchhocc...",
+        ]
+    } else {
+        &[
+            ".ll............",
+            "..dm...........",
+            "...dm..ll......",
+            "...dm...dm..l..",
+            "..dbbbbbbbbmd..",
+            ".dbbbbbbbbbbbd.",
+            "dmbbbbbbbbbbbmd",
+            "dmmrSSrmmmmdBd.",
+            ".dmmmmrSSrmmd..",
+            "..ddmmmmmmdd...",
+            "ccccchhocccc...",
+        ]
+    }
+}
+
 // ---- enemies -----------------------------------------------------------------------------------
 
 fn enemy(look: Look, pose: Pose) -> Sprite {
@@ -2666,6 +2916,7 @@ fn enemy(look: Look, pose: Pose) -> Sprite {
         Look::Crow => crow(pose),
         Look::Wisp => wisp(pose),
         Look::Turtle => turtle(pose),
+        Look::Shrike => shrike(pose),
         _ => gorf(pose),
     }
 }
@@ -3086,6 +3337,115 @@ fn gorf(pose: Pose) -> Sprite {
     )
 }
 
+const SHRIKE_KEY: [(char, u8); 5] = [
+    ('k', SHRIKE0),
+    ('d', SHRIKE1),
+    ('g', SHRIKE2),
+    ('G', SHRIKE3),
+    ('w', SHRIKE4),
+];
+
+/// A shrike, the thorn-bird of the Underbrush, facing right: a small fierce songbird with a big
+/// grey head, a black bandit's mask through the eye, a white throat and breast, black wings with
+/// a white patch, a long black tail edged white, and a stout hooked bill. It perches upright,
+/// hops, stoops to spike its prey, lunges, and flies with its white wing patches flashing.
+fn shrike(pose: Pose) -> Sprite {
+    let rows: &[&str] = match pose {
+        Pose::Walk1 => &[
+            "............",
+            "......gGG...",
+            ".....gGGGG..",
+            ".....kkkkkdd",
+            "....gGkwww.d",
+            "...ggggGwww.",
+            "kk.ggkkGGGG.",
+            "kkkkkwkGGG..",
+            "kw.kkkGGG...",
+            ".....d.d....",
+            "....dd.dd...",
+        ],
+        Pose::Work0 => &[
+            "............",
+            "............",
+            "kk..........",
+            ".kk.ggg.....",
+            "..kggGGGG...",
+            "..kkkgGGGG..",
+            "..kwkkkkkkdd",
+            "...kkGkwww.d",
+            "....GGGww...",
+            ".....d.d....",
+            "....dd.dd...",
+        ],
+        Pose::Work1 => &[
+            "............",
+            "............",
+            "............",
+            "kk..........",
+            ".kkkggg.....",
+            "..kggGGGG...",
+            "..kkkgGGGG..",
+            "..kwkkkkkkk.",
+            "...kkGkwwwdd",
+            "....GGd.d..d",
+            "....dd.dd...",
+        ],
+        Pose::Strike => &[
+            "..kk........",
+            "..kwk.gGG...",
+            "...kwgGGGG..",
+            "...kkkkkkkdd",
+            "...ggGkwww.d",
+            "..ggkkGwwd..",
+            ".kkkkwGGG...",
+            "kkkkkGGG....",
+            "kkw..d.d....",
+            "kw..d..d....",
+            "...dd.dd....",
+        ],
+        Pose::Fly0 => &[
+            "......kk........",
+            "......kkk.......",
+            ".......kwk......",
+            ".......kwkk.....",
+            "......gkkkg.gg..",
+            "kkk..ggggggGGGg.",
+            "kkkkgggggggkkkdd",
+            ".wkkGGGGGGwwww.d",
+            ".....GGGGGww....",
+            "................",
+            "................",
+        ],
+        Pose::Fly1 => &[
+            "................",
+            "................",
+            "................",
+            "................",
+            "............gg..",
+            "kkk..ggggggGGGg.",
+            "kkkkgggggggkkkdd",
+            ".wkkGGkkkkwwww.d",
+            ".....GkwkkGww...",
+            "......kwk.......",
+            ".....kkk........",
+        ],
+        _ => &[
+            "......gGG...",
+            ".....gGGGG..",
+            ".....kkkkkdd",
+            "....gGkwww.d",
+            "...ggggGwww.",
+            "..ggkkkGGGG.",
+            ".kkkkwkGGG..",
+            "kkkkkkGGG...",
+            "kkk..d.d....",
+            "kk...d.d....",
+            "k...dd.dd...",
+        ],
+    };
+    grid(rows, &SHRIKE_KEY)
+}
+
 // ---- buildings ---------------------------------------------------------------------------------
 
 /// A blank building canvas: the footprint's width less the hull, `h` tall (hull not included).
@@ -3130,6 +3490,12 @@ fn building(b: BLook) -> Sprite {
         BLook::Citadel => sunken_citadel(),
         BLook::WatchStump => watch_stump(),
         BLook::FernBed => fern_bed(),
+        BLook::Rookery => thorn_rookery(),
+        BLook::Wallow => wallow(),
+        BLook::WispRing => wisp_ring(),
+        BLook::Lookout => lookout(),
+        BLook::DewFountain => dew_fountain(false),
+        BLook::DewFountainDry => dew_fountain(true),
     };
     let (fw, fh) = footprint(b);
     debug_assert_eq!(s.w, fw * TILE, "{b:?} is its footprint wide");
@@ -4959,6 +5325,681 @@ fn sunken_citadel() -> Sprite {
     finish(s, Some(glow))
 }
 
+// The Underbrush's lairs (document 10): one for each of Gorf's three packs.
+
+/// A limb of dead wood from `a` to `b`, tapering from `w0` to `w1` px thick: weathered grey lit
+/// from the upper left, brown in its shade.
+fn limb(s: &mut Sprite, a: (i32, i32), b: (i32, i32), w0: i32, w1: i32) {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let n = dx.abs().max(dy.abs()).max(1) * 2;
+    let steep = dy.abs() >= dx.abs();
+    for t in 0..=n {
+        let (x, y) = (a.0 + dx * t / n, a.1 + dy * t / n);
+        let w = w0 + (w1 - w0) * t / n;
+        for i in 0..w {
+            let c = if w == 1 {
+                STONE1
+            } else if i == 0 {
+                STONE2
+            } else if i == w - 1 {
+                TWIG0
+            } else {
+                STONE1
+            };
+            if steep {
+                s.set(x - w / 2 + i, y, c);
+            } else {
+                s.set(x, y - w / 2 + i, c);
+            }
+        }
+    }
+}
+
+/// A cane of the black bramble: a quadratic curve from `p0` through `p1` to `p2`, dark with its
+/// upper side lit, thorns jutting from it every few pixels.
+fn bramble_cane(s: &mut Sprite, p0: (i32, i32), p1: (i32, i32), p2: (i32, i32), front: bool) {
+    let n = 64;
+    let mut pts: Vec<(i32, i32)> = vec![];
+    for t in 0..=n {
+        let (a, b, d) = ((n - t) * (n - t), 2 * (n - t) * t, t * t);
+        let p = (
+            (a * p0.0 + b * p1.0 + d * p2.0) / (n * n),
+            (a * p0.1 + b * p1.1 + d * p2.1) / (n * n),
+        );
+        if pts.last() != Some(&p) {
+            pts.push(p);
+        }
+    }
+    // The cane: two pixels thick, its upper side catching the light.
+    let (lit, body) = if front {
+        (CROW2, CROW1)
+    } else {
+        (CROW1, CROW0)
+    };
+    for &(x, y) in &pts {
+        s.set(x, y + 1, body);
+        s.set(
+            x,
+            y,
+            if matches!(s.get(x, y - 1), 0 | GROBE0) {
+                lit
+            } else {
+                body
+            },
+        );
+    }
+    // Thorns every few pixels, out from either side and raked back toward the root.
+    let free = |s: &Sprite, x: i32, y: i32| matches!(s.get(x, y), 0 | GROBE0);
+    for i in (2..pts.len().saturating_sub(1)).step_by(3) {
+        let (x, y) = pts[i];
+        let (tx, ty) = (
+            (pts[i + 1].0 - pts[i - 1].0).signum(),
+            (pts[i + 1].1 - pts[i - 1].1).signum(),
+        );
+        let (nx, ny) = if (i / 3) % 2 == 0 {
+            (ty, -tx)
+        } else {
+            (-ty, tx)
+        };
+        let (bx, by) = (x + nx, if ny > 0 { y + 1 + ny } else { y + ny });
+        if free(s, bx, by) {
+            s.set(bx, by, body);
+            let (sx, sy) = (bx + nx - tx, by + ny - ty);
+            if free(s, sx, sy) {
+                s.set(sx, sy, lit);
+            }
+        }
+    }
+}
+
+/// A shrike's nest in a fork: a deep cup of twigs, sticks poking out of it, white down at its rim.
+fn cup_nest(s: &mut Sprite, cx: i32, y: i32, rx: i32, seed: u32) {
+    for (j, inset) in [(0, 0), (1, 0), (2, 1), (3, 2)] {
+        for x in cx - rx + inset..=cx + rx - inset {
+            let h = hash(x, y + j, seed);
+            let c = match (j, h % 5) {
+                (0, 0..=2) => TWIG1,
+                (0, _) => WOOD1,
+                (_, 0) => TWIG1,
+                (_, 1) => WOOD0,
+                _ => TWIG0,
+            };
+            s.set(x, y + j, c);
+        }
+    }
+    // The dark hollow of the cup, and down at its rim.
+    for x in cx - rx + 2..=cx + rx - 2 {
+        s.set(x, y, WOOD0);
+    }
+    s.set(cx - rx + 1, y - 1, SHRIKE4);
+    s.set(cx + rx - 2, y, SHRIKE3);
+    // Sticks poking out.
+    s.line(cx - rx, y + 1, cx - rx - 2, y, TWIG1);
+    s.line(cx + rx, y, cx + rx + 2, y - 1, TWIG0);
+    s.set(cx + rx - 1, y + 4, TWIG0);
+}
+
+/// A beetle spiked on a thorn, head down: an oval shell lit at one shoulder, its dark head below.
+fn beetle(s: &mut Sprite, x: i32, y: i32, dark: u8, light: u8) {
+    s.rect(x, y, 3, 3, dark);
+    s.set(x + 1, y - 1, dark);
+    s.set(x, y, light);
+    s.set(x + 1, y - 1, light);
+    s.set(x, y + 1, light);
+    s.set(x + 1, y + 3, INK);
+    s.set(x, y + 4, INK);
+    s.set(x + 2, y + 4, INK);
+}
+
+/// The Thorn Rookery, the shrikes' lair: a dead, twisted hawthorn rising out of a tangle of black
+/// thorny bramble, shrike nests in its forks, a shrike brooding on one and another keeping watch
+/// from the top, and the shrikes' larder: a dragonfly and beetles spiked on its thorns.
+fn thorn_rookery() -> Sprite {
+    let mut s = canvas(BLook::Rookery, 72);
+    // The dead hawthorn's limbs, gnarled and kinked, every one bristling with spines.
+    let limbs: &[(&[(i32, i32)], i32)] = &[
+        (&[(20, 36), (16, 30), (12, 25), (8, 21), (5, 14), (6, 8)], 4),
+        (&[(12, 25), (6, 26), (1, 23)], 2),
+        (&[(8, 21), (3, 18)], 1),
+        (&[(23, 35), (26, 29), (24, 23), (25, 17)], 4),
+        (&[(26, 29), (31, 23), (32, 18)], 2),
+        (
+            &[(26, 36), (31, 31), (36, 29), (40, 24), (42, 17), (45, 13)],
+            4,
+        ),
+        (&[(36, 29), (40, 32), (44, 33)], 2),
+        (&[(40, 24), (37, 18), (38, 12)], 2),
+    ];
+    for &(pts, w) in limbs {
+        let n = pts.len() as i32 - 1;
+        for i in 0..n as usize {
+            let w0 = (w - (i as i32) * w / n.max(1)).max(1);
+            let w1 = (w - (i as i32 + 1) * w / n.max(1)).max(1);
+            limb(&mut s, pts[i], pts[i + 1], w0, w1);
+        }
+    }
+    // Spines: long straight thorns, pale at the tip.
+    for &(x, y, dx, dy, l) in &[
+        (6, 8, -1, -1, 2),
+        (6, 8, 1, -2, 2),
+        (5, 13, -1, 0, 3),
+        (7, 18, 1, -1, 2),
+        (10, 23, 0, -1, 2),
+        (14, 28, -1, 0, 2),
+        (18, 33, -1, -1, 2),
+        (1, 23, -1, -1, 2),
+        (4, 25, 0, 1, 2),
+        (3, 18, -1, -1, 2),
+        (25, 17, -1, -2, 3),
+        (25, 17, 1, -1, 2),
+        (24, 22, -1, 0, 2),
+        (32, 18, 0, -1, 3),
+        (30, 23, 1, -1, 2),
+        (45, 13, 1, -1, 2),
+        (45, 13, -1, -2, 2),
+        (42, 18, 1, 0, 2),
+        (41, 22, 1, -1, 2),
+        (38, 12, 0, -1, 2),
+        (38, 12, -1, -1, 2),
+        (37, 17, -1, 0, 2),
+        (44, 33, 1, 1, 2),
+        (42, 32, 0, 1, 2),
+        (33, 30, 0, -1, 2),
+    ] {
+        for i in 1..=l {
+            s.set(x + dx * i, y + dy * i, if i == l { STONE1 } else { TWIG0 });
+        }
+    }
+    // The twisted trunk: its grain spiralling up, lit on the left, a broken stub and a hollow.
+    for y in 32..=66i32 {
+        let up = 66 - y;
+        let cx = 23 + [0, 1, 2, 2, 1, 0, -1, -2, -1, 0][(up / 4 % 10) as usize];
+        let hw = 3 + (y - 32) * 2 / 34 + if y > 60 { (y - 60) * 2 / 3 } else { 0 };
+        for x in cx - hw..=cx + hw {
+            let f = (x - cx + hw) * 8 / (2 * hw + 1);
+            let mut c = match f {
+                0 => STONE2,
+                1..=3 => STONE1,
+                4..=5 => STONE0,
+                _ => TWIG0,
+            };
+            if (x - cx + y / 2).rem_euclid(5) == 0 {
+                c = if f < 4 { STONE0 } else { WOOD0 };
+            }
+            s.set(x, y, c);
+        }
+    }
+    limb(&mut s, (19, 47), (15, 44), 3, 2);
+    s.set(14, 43, STONE2);
+    s.set(15, 43, STONE1);
+    s.ellipse(25, 48, 1, 2, INK);
+    s.set(24, 46, STONE2);
+    // Nests in the forks, a shrike brooding on one, the lookout on the middle limb's tip.
+    let sitter = shrike(Pose::Walk0);
+    s.blit(&sitter, 30, 18);
+    cup_nest(&mut s, 34, 28, 4, 3);
+    cup_nest(&mut s, 23, 34, 5, 4);
+    cup_nest(&mut s, 11, 24, 3, 5);
+    let watcher = shrike(Pose::Walk0).flipped();
+    s.blit(&watcher, 17, 6);
+    // The black bramble round its foot: a tangle of thorny canes, dense and dark at the root.
+    for &(cx, cy, rx, ry) in &[(23, 67, 21, 5), (10, 66, 9, 5), (35, 66, 10, 5)] {
+        s.ellipse(cx, cy, rx, ry, GROBE0);
+    }
+    for &(p0, p1, p2, front) in &[
+        ((4, 71), (1, 44), (13, 52), false),
+        ((30, 71), (39, 40), (46, 56), false),
+        ((16, 71), (21, 40), (30, 52), false),
+        ((10, 71), (12, 42), (22, 54), true),
+        ((21, 70), (9, 42), (1, 58), true),
+        ((27, 71), (35, 40), (44, 55), true),
+        ((39, 71), (46, 50), (46, 66), true),
+        ((19, 70), (28, 42), (34, 54), true),
+        ((33, 70), (23, 44), (15, 55), true),
+        ((13, 71), (5, 61), (0, 66), true),
+        ((36, 71), (42, 62), (46, 70), true),
+        ((6, 70), (16, 58), (25, 64), true),
+        ((42, 70), (32, 58), (23, 63), true),
+        ((15, 71), (21, 62), (31, 66), true),
+        ((25, 71), (17, 62), (9, 68), true),
+    ] {
+        bramble_cane(&mut s, p0, p1, p2, front);
+    }
+    // Canes climbing the trunk.
+    bramble_cane(&mut s, (18, 62), (16, 54), (21, 47), true);
+    bramble_cane(&mut s, (28, 61), (31, 55), (27, 50), true);
+    // The larder: a dragonfly and beetles spiked on the thorns.
+    // The dragonfly hangs from a long spine of the left limb, its wings spread.
+    s.line(9, 22, 6, 30, TWIG0);
+    s.set(6, 29, STONE1);
+    s.set(6, 31, DEW);
+    s.set(6, 32, DEW_DK);
+    for y in 33..39 {
+        s.set(6, y, if y % 2 == 0 { DEW_DK } else { POOL2 });
+    }
+    s.set(6, 39, DEW);
+    for &(x, y) in &[
+        (2, 31),
+        (3, 31),
+        (4, 32),
+        (5, 32),
+        (7, 32),
+        (8, 32),
+        (9, 31),
+        (10, 31),
+    ] {
+        s.set(x, y, TEXT);
+    }
+    for &(x, y) in &[(3, 33), (4, 33), (5, 33), (7, 33), (8, 33), (9, 33)] {
+        s.set(x, y, STONE2);
+    }
+    // A green beetle on a spine of the right limb, a copper one on the bramble.
+    beetle(&mut s, 43, 23, BREW0, BREW1);
+    s.set(44, 22, STONE1);
+    beetle(&mut s, 4, 51, COPPER0, COPPER2);
+    s.set(5, 50, STONE1);
+    s.set(5, 49, STONE1);
+    beetle(&mut s, 32, 14, METEOR0, METEOR1);
+    // White down shed in the thorns.
+    s.rect(30, 55, 2, 1, SHRIKE4);
+    s.set(32, 54, SHRIKE3);
+    s.set(13, 57, SHRIKE4);
+    s.outlined()
+}
+
+/// The Wallow, the snapping turtles' lair: a wide pool of churned mud at the water's edge, thick
+/// by the trampled near bank and clearing to open water at the back, a sunken log with a snag,
+/// old shells on the bank, and a turtle's mossy back breaking the surface amid its ripples.
+fn wallow() -> Sprite {
+    let mut s = canvas(BLook::Wallow, 45);
+    let (cx, cy) = (31, 29);
+    let inside = |x: i32, y: i32, ex: i32, ey: i32, rx: i32, ry: i32| {
+        let (dx, dy) = (x - ex, y - ey);
+        dx * dx * ry * ry + dy * dy * rx * rx <= rx * rx * ry * ry
+    };
+    // The trampled bank: a broad lip of churned mud, its near face in shadow.
+    s.ellipse(cx, cy, 30, 15, EARTH0);
+    s.ellipse(cx, cy - 1, 30, 14, EARTH1);
+    for y in 14..45 {
+        for x in 0..62 {
+            if s.get(x, y) == EARTH1 && hash(x, y, 60) % 5 == 0 {
+                s.set(x, y, EARTH2);
+            }
+        }
+    }
+    // The wallow: thick mud-water by the near bank, clearing to open water at the back right.
+    let (px, py, prx, pry) = (cx + 1, cy, 26, 11);
+    for y in py - pry..=py + pry {
+        for x in px - prx..=px + prx {
+            if !inside(x, y, px, py, prx, pry) {
+                continue;
+            }
+            let w = (x - 6) + (py + 3 - y) * 3;
+            let c = if w > 40 {
+                POOL0
+            } else if w > 30 {
+                if (x + y) & 1 == 0 {
+                    POOL0
+                } else {
+                    EARTH0
+                }
+            } else if w > 22 && (x + y) % 4 == 0 {
+                POOL0
+            } else {
+                EARTH0
+            };
+            s.set(x, y, c);
+        }
+    }
+    // The pool's lit far rim and its dark near edge, where the bank drops into it.
+    for x in px - prx..=px + prx {
+        for y in py - pry - 1..=py + pry + 1 {
+            if !inside(x, y, px, py, prx, pry) && inside(x, y, px, py, prx + 1, pry + 1) {
+                s.set(x, y, if y < py { EARTH2 } else { EARTH1 });
+            }
+        }
+    }
+    // Swirls and wet sheen in the churned mud.
+    for &(x, y, l) in &[
+        (10, 33, 4),
+        (16, 37, 5),
+        (25, 38, 3),
+        (13, 29, 3),
+        (29, 35, 4),
+    ] {
+        s.rect(x, y, l, 1, EARTH1);
+        s.set(x + l, y - 1, EARTH1);
+        s.set(x + 1, y + 1, STONE0);
+    }
+    // The sunken log: lying in from the bank at the back left, its far end drowned in the mud.
+    for i in 0..20 {
+        let (x, y) = (4 + i, 16 + i * 10 / 19);
+        let drowned = i > 12;
+        for (j, c) in [(0, WOOD2), (1, WOOD1), (2, WOOD1), (3, WOOD0)] {
+            if !drowned || (j < 2 && (x + j) & 1 == 0) {
+                s.set(x, y + j, c);
+            }
+        }
+        if i % 6 == 3 && !drowned {
+            s.set(x, y + 1, WOOD0);
+            s.set(x + 1, y + 2, WOOD0);
+        }
+        if (3..9).contains(&i) {
+            s.set(x, y, if i % 3 == 0 { GORF1 } else { GORF2 });
+        }
+    }
+    // Its broken end: pale wood, the rings showing.
+    s.ellipse(4, 18, 2, 2, WOOD2);
+    s.set(4, 18, WOOD0);
+    s.set(3, 17, CREAM);
+    // A snag rising from it, a broken branch.
+    s.line(10, 19, 8, 6, WOOD1);
+    s.line(11, 19, 9, 6, WOOD0);
+    s.line(8, 11, 4, 5, WOOD1);
+    s.set(8, 5, WOOD2);
+    s.set(9, 5, WOOD2);
+    s.set(4, 4, WOOD2);
+    for i in 0..3 {
+        s.set(9, 9 + i * 3, GORF1);
+    }
+    // Ripples round the turtle, rings on the water and slow folds in the mud.
+    let (tx, ty) = (41, 28);
+    for &(rx, ry, dash) in &[(13, 5, 3), (18, 7, 2)] {
+        for y in ty - ry..=ty + ry {
+            for x in tx - rx..=tx + rx {
+                if inside(x, y, tx, ty, rx, ry)
+                    && !inside(x, y, tx, ty, rx - 1, ry - 1)
+                    && (x / dash) % 2 == 0
+                {
+                    match s.get(x, y) {
+                        POOL0 => s.set(x, y, POOL2),
+                        EARTH0 => s.set(x, y, EARTH1),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    // A snapping turtle's mossy back breaking the surface: a ridged dome, weed trailing off it,
+    // its head low on the water, watching.
+    let back = grid(
+        &[
+            "......l...l...l.......",
+            "....dGlGmmlmmmlmd.....",
+            "...dGGGllmmmmGGmmd....",
+            "..dmlGgmmlmmmlGgmmdSS.",
+            ".dmgmlmmmmmmmmmmmmdSeS",
+            "dmgmmmmmmmmmmmmmmdssSs",
+            "wdgddddddddgdddddwwww.",
+        ],
+        &[
+            ('d', TURT0),
+            ('m', TURT1),
+            ('l', TURT2),
+            ('g', GORF1),
+            ('G', GORF2),
+            ('s', TSKIN0),
+            ('S', TSKIN1),
+            ('e', EYE),
+            ('w', POOL2),
+        ],
+    );
+    s.blit(&back, tx - 10, ty - 6);
+    // Weed trailing from its shell into the water, and the waterline lapping round it.
+    for &(x, l) in &[(tx - 8, 2), (tx + 1, 2)] {
+        s.rect(x, ty + 1, 1, l, GORF1);
+    }
+    for x in tx - 13..tx + 14 {
+        if matches!(s.get(x, ty + 1), POOL0 | EARTH0) && (x & 3) != 1 {
+            s.set(x, ty + 1, if (x & 3) == 0 { POOL1 } else { POOL2 });
+        }
+    }
+    // Old shells on the bank: one empty and bleached, one upturned.
+    shell(&mut s, 11, 40, false);
+    shell(&mut s, 53, 38, true);
+    // A half-sunk shell, just its rim above the mud.
+    s.rect(24, 40, 6, 1, HUSK0);
+    s.rect(25, 39, 4, 1, HUSK1);
+    s.set(26, 39, TURT1);
+    s.set(28, 39, TURT1);
+    // Claw tracks down the near bank into the mud.
+    for &(x, y) in &[(35, 42), (40, 43), (45, 41), (19, 42)] {
+        for k in 0..3 {
+            s.set(x + k * 2, y, EARTH0);
+            s.set(x + k * 2 + 1, y - 1, EARTH0);
+        }
+    }
+    // Bubbles rising in the mud, glints on the open water.
+    for &(x, y) in &[(15, 31), (21, 34), (27, 31), (12, 35)] {
+        s.set(x, y, EARTH2);
+        s.set(x + 1, y, EARTH1);
+    }
+    for &(x, y) in &[(52, 24), (47, 20), (55, 30), (33, 21)] {
+        if s.get(x, y) == POOL0 {
+            s.set(x, y, WGLINT[(x % 3) as usize]);
+        }
+    }
+    // Reeds at the water's edge.
+    reed_fan(&mut s, 58, 25, 13, 3);
+    reed_fan(&mut s, 25, 18, 9, 4);
+    reed_fan(&mut s, 2, 33, 7, 5);
+    s.outlined()
+}
+
+/// An empty snapping-turtle shell, bleached, its scutes picked out; `upturned` shows the plastron.
+fn shell(s: &mut Sprite, x: i32, y: i32, upturned: bool) {
+    if upturned {
+        s.ellipse(x, y, 5, 3, TURT0);
+        s.ellipse(x, y - 1, 4, 2, HUSK1);
+        s.rect(x - 3, y - 1, 7, 1, HUSK0);
+        s.rect(x, y - 3, 1, 5, HUSK0);
+        s.set(x - 2, y - 2, CREAM);
+        s.set(x - 5, y + 1, TURT1);
+        s.set(x + 5, y + 1, TURT1);
+    } else {
+        s.ellipse(x, y, 5, 3, HUSK0);
+        s.rect(x - 5, y + 1, 11, 2, HUSK0);
+        s.ellipse(x - 1, y - 1, 3, 1, HUSK1);
+        // Scute seams: a keel of plates down the middle, the marginals round the rim.
+        for &(dx, dy) in &[(-2, -2), (-2, -1), (2, -2), (2, -1), (-4, 0), (4, 0)] {
+            s.set(x + dx, y + dy, TURT1);
+        }
+        for dx in -5..=5 {
+            s.set(x + dx, y + 2, if dx % 2 == 0 { TURT0 } else { HUSK0 });
+        }
+        s.rect(x - 4, y + 1, 9, 1, TURT1);
+        s.set(x - 1, y - 3, HUSK1);
+        // A crack through it.
+        s.set(x + 1, y - 2, INK);
+        s.set(x + 2, y, INK);
+        s.set(x + 3, y + 1, INK);
+    }
+    s.rect(x - 5, y + 3, 11, 1, EARTH0);
+}
+
+/// The Wisp Ring, the wisps' lair: a ring of small, mossy, leaning standing stones on a mound of
+/// moss round a dark still pool, faint violet light seeping from their cracks (foreground
+/// colours, so it keeps its glow at night), one stone fallen across the front.
+fn wisp_ring() -> Sprite {
+    let mut s = canvas(BLook::WispRing, 50);
+    let mut glow = Sprite::new(s.w + 2, s.h + 2);
+    let (cx, cy) = (23, 37);
+    // A low mound of moss, the ring's floor.
+    s.ellipse(cx, cy, 23, 12, GORF0);
+    s.ellipse(cx, cy - 1, 22, 11, GORF1);
+    for y in 24..50 {
+        for x in 0..46 {
+            if s.get(x, y) == GORF1 {
+                let h = hash(x, y, 90);
+                if h % 4 == 0 {
+                    s.set(x, y, LEAF0);
+                } else if h % 9 == 1 && y < cy {
+                    s.set(x, y, GORF2);
+                }
+            }
+        }
+    }
+    // The still pool in the middle: black water, a faint violet sheen, stars and the wisps' light.
+    s.ellipse(cx, cy, 14, 6, POOL1);
+    s.ellipse(cx, cy + 1, 13, 5, POOL0);
+    s.ellipse(cx, cy + 1, 9, 3, INK);
+    s.dither_in(cx, cy + 1, 11, 4, POOL0, INK);
+    for &(x, y) in &[(17, 37), (29, 39), (24, 35), (14, 39)] {
+        s.set(x, y, WISP0);
+    }
+    s.set(21, 39, STAR);
+    s.set(31, 36, STAR);
+    s.rect(cx - 9, cy - 5, 5, 1, POOL2);
+    // The stones, back to front: small, mossy, leaning, light seeping from their cracks.
+    for &(x, base, w, h, lean, crack) in &[
+        (22, 28, 6, 14, 1, 2),
+        (9, 30, 5, 11, -3, 0),
+        (35, 30, 5, 10, 3, 1),
+        (4, 36, 6, 12, -3, 1),
+        (41, 36, 5, 11, 2, 0),
+        (9, 43, 6, 10, -2, 1),
+        (36, 43, 6, 11, 3, 0),
+    ] {
+        standing_stone(&mut s, x, base, w, h, lean, crack);
+    }
+    // The front stone has fallen across the gap, mossy all over.
+    s.rect(18, 44, 11, 4, STONE1);
+    s.rect(18, 44, 11, 1, STONE2);
+    s.rect(18, 47, 11, 1, STONE0);
+    s.rect(28, 45, 1, 3, STONE0);
+    for x in 18..29 {
+        if hash(x, 44, 3) % 3 != 0 {
+            s.set(x, 44, if x % 4 == 0 { GORF2 } else { GORF1 });
+        }
+    }
+    s.set(22, 46, WISP0);
+    s.set(23, 46, WISP1);
+    s.set(24, 45, WISP0);
+    s.ellipse(29, 46, 1, 2, STONE2);
+    s.set(29, 46, STONE1);
+    // Pale mushrooms at the stones' feet.
+    for &(x, y) in &[(15, 30), (31, 31)] {
+        s.set(x, y, CREAM);
+        s.rect(x - 1, y - 1, 2, 1, HUSK1);
+        s.set(x + 1, y - 1, HUSK0);
+    }
+    // Faint violet motes over the water and round the stones, unhulled.
+    for &(x, y, c) in &[
+        (19, 31, WISP0),
+        (27, 28, WISP1),
+        (23, 24, WISP0),
+        (12, 25, WISP0),
+        (34, 23, WISP0),
+        (30, 33, WISP0),
+    ] {
+        glow.set(x + 1, y + 1, c);
+    }
+    finish(s, Some(glow))
+}
+
+/// A small standing stone on the ring, its foot at row `base`, `w` wide and `h` tall, leaning
+/// `lean` px at its top: rounded, lit on the left, mossy on its crown and foot. `crack` picks how
+/// it is cracked, violet light seeping from the cracks (0 a long one, 1 a fork, 2 a carved rune).
+fn standing_stone(s: &mut Sprite, x: i32, base: i32, w: i32, h: i32, lean: i32, crack: i32) {
+    let seed = (x * 7 + base) as u32;
+    for i in 0..h {
+        let y = base - i;
+        let off = lean * i / h;
+        // Worn shoulders: the top two rows inset, more on the side it leans away from.
+        let (l, r) = match (h - 1 - i, lean >= 0) {
+            (0, true) => (2, 1),
+            (0, false) => (1, 2),
+            (1, true) => (1, 0),
+            (1, false) => (0, 1),
+            _ => (0, 0),
+        };
+        for j in l..w - r {
+            let xx = x - w / 2 + j + off;
+            // Lit left edge, shaded right edge dithered one pixel in.
+            let shade = j == w - 1 - r || (j == w - 2 - r && (xx + y) & 1 == 0);
+            let c = if j == l {
+                STONE2
+            } else if shade {
+                STONE0
+            } else {
+                STONE1
+            };
+            s.set(xx, y, c);
+        }
+    }
+    // Moss on the crown and at the foot.
+    for i in 0..h {
+        let y = base - i;
+        let off = lean * i / h;
+        for j in 0..w {
+            let xx = x - w / 2 + j + off;
+            if !matches!(s.get(xx, y), STONE0 | STONE1 | STONE2) {
+                continue;
+            }
+            let h2 = hash(xx, y, seed);
+            if i >= h - 2 && h2 % 3 != 0 {
+                s.set(
+                    xx,
+                    y,
+                    if i == h - 1 || h2 % 2 == 0 {
+                        GORF2
+                    } else {
+                        GORF1
+                    },
+                );
+            } else if i == h - 3 && h2 % 3 == 0 {
+                s.set(xx, y, GORF1);
+            } else if i < 2 && h2 % 2 == 0 {
+                s.set(xx, y, if i == 0 { GORF0 } else { GORF1 });
+            }
+        }
+    }
+    // The crack, and the light in it.
+    let at = |i: i32| x + lean * i / h;
+    match crack {
+        0 => {
+            // A long crack down the stone, glowing where it is widest.
+            for (k, i) in (2..h - 3).enumerate() {
+                let xx = at(i) + [0, 0, 1, 1, 0, -1][k % 6];
+                let c = match k {
+                    2 => WISP1,
+                    1 | 3 => WISP0,
+                    _ => GROBE0,
+                };
+                s.set(xx, base - i, c);
+            }
+        }
+        1 => {
+            // A forked crack, light pooled at the fork.
+            let (fx, fy) = (at(h / 2), base - h / 2);
+            for i in 0..3 {
+                s.set(fx - 1 - i / 2, fy + 1 + i, GROBE0);
+                s.set(fx + 1 + i / 2, fy - 1 - i / 2, GROBE0);
+            }
+            s.set(fx, fy, WISP1);
+            s.set(fx - 1, fy + 1, WISP0);
+            s.set(fx, fy - 1, GROBE0);
+        }
+        _ => {
+            // A spiral rune, faintly lit.
+            let (rx, ry) = (at(h / 2), base - h / 2);
+            for &(dx, dy, c) in &[
+                (0, 0, WISP1),
+                (1, 0, WISP0),
+                (1, 1, WISP0),
+                (0, 1, WISP1),
+                (-1, 1, WISP0),
+                (-1, 0, WISP0),
+                (-1, -1, WISP1),
+                (0, -1, WISP0),
+                (1, -1, WISP0),
+            ] {
+                s.set(rx + dx, ry + dy, c);
+            }
+        }
+    }
+}
+
 /// A watch stump: a tall hollow stump kept by a newt, a plank lookout under a reed-thatch roof on
 /// top, a lit doorway at its foot.
 fn watch_stump() -> Sprite {
@@ -5116,6 +6157,355 @@ fn fern_bed() -> Sprite {
     s.set(16, 3, LEAF2);
     s.set(16, 4, LEAF1);
     s.outlined()
+}
+
+/// A filled ellipse measured from pixel edges rather than centres: rounder ends than
+/// `Sprite::ellipse`, with no lone pixel at its tips, for the flat ovals of rims and pools.
+fn oval(s: &mut Sprite, cx: i32, cy: i32, rx: i32, ry: i32, c: u8) {
+    let (a, b) = (2 * rx + 1, 2 * ry + 1);
+    for y in cy - ry..=cy + ry {
+        for x in cx - rx..=cx + rx {
+            let (dx, dy) = (2 * (x - cx), 2 * (y - cy));
+            if dx * dx * b * b + dy * dy * a * a <= a * a * b * b {
+                s.set(x, y, c);
+            }
+        }
+    }
+}
+
+/// A stilt of bundled reeds from `top` down to `foot`, `w` px thick: the bundle lit on its left,
+/// lashed with dark cord every few pixels. Back stilts are drawn a shade darker.
+fn reed_stilt(s: &mut Sprite, top: (i32, i32), foot: (i32, i32), w: i32, back: bool) {
+    let (lit, mid, dark, band) = if back {
+        (HUSK0, TWIG1, TWIG0, WOOD0)
+    } else {
+        (POLE, HUSK0, TWIG1, TWIG0)
+    };
+    let n = (foot.1 - top.1).max(1);
+    for i in 0..=n {
+        let (x, y) = (top.0 + (foot.0 - top.0) * i / n, top.1 + i);
+        for j in 0..w {
+            let c = if i % 7 == 4 {
+                if j == 0 {
+                    WOOD2
+                } else {
+                    band
+                }
+            } else if j == 0 {
+                lit
+            } else if j == w - 1 {
+                dark
+            } else if (j + i / 3) % 2 == 0 {
+                mid
+            } else {
+                lit
+            };
+            s.set(x + j, y, c);
+        }
+    }
+}
+
+/// The Lookout, the leopard frogs' home: a tall tower of bundled reeds and twigs on four stilts
+/// standing in a little puddle, cross-braced, a ladder up the front to a platform with a woven
+/// parapet under a peaked reed thatch, a spotted pennant on the peak. A sling hangs from the rail
+/// and a lantern from the eave (foreground colours, so it keeps its glow at night); a scout's
+/// eyes peep over the parapet, and slingstones wait in a basket at the ladder's foot.
+fn lookout() -> Sprite {
+    let mut s = canvas(BLook::Lookout, 60);
+    let mut glow = Sprite::new(s.w + 2, s.h + 2);
+    // The puddle it stands in.
+    pool(&mut s, 15, 54, 13, 5, 41);
+    // Back stilts and their bracing, then the front ones.
+    let (bl, br) = ((8, 28), (20, 28));
+    let (bfl, bfr) = ((6, 50), (22, 50));
+    s.line(bl.0 + 1, 33, bfr.0, 46, TWIG0);
+    s.line(br.0 + 1, 33, bfl.0 + 1, 46, TWIG0);
+    reed_stilt(&mut s, bl, bfl, 2, true);
+    reed_stilt(&mut s, br, bfr, 2, true);
+    let (fl, fr) = ((4, 28), (23, 28));
+    let (ffl, ffr) = ((2, 56), (25, 56));
+    // Front bracing: two bays of crossed twigs lashed where they cross.
+    for &(y0, y1) in &[(31, 42), (42, 53)] {
+        let at = |y: i32, left: bool| {
+            let (t, f) = if left { (fl, ffl) } else { (fr, ffr) };
+            t.0 + (f.0 - t.0) * (y - t.1) / (f.1 - t.1) + if left { 2 } else { 0 }
+        };
+        s.line(at(y0, true), y0, at(y1, false), y1, WOOD1);
+        s.line(at(y1, true), y1, at(y0, false), y0, TWIG1);
+        let my = (y0 + y1) / 2;
+        let mx = (at(my, true) + at(my, false)) / 2;
+        s.set(mx, my, TWIG0);
+        s.set(mx + 1, my, TWIG0);
+    }
+    reed_stilt(&mut s, fl, ffl, 3, false);
+    reed_stilt(&mut s, fr, ffr, 3, false);
+    // Ripples round the stilts' feet.
+    for &(x, y) in &[(1, 56), (24, 56), (5, 50), (21, 50)] {
+        for dx in [-1, 4] {
+            if s.get(x + dx, y) == POOL0 || s.get(x + dx, y) == POOL1 {
+                s.set(x + dx, y, POOL2);
+            }
+        }
+    }
+    // The ladder up the front, its foot in the water.
+    for y in 26..58 {
+        s.set(12, y, WOOD1);
+        s.set(16, y, WOOD0);
+        if y % 3 == 0 {
+            s.rect(13, y, 3, 1, WOOD2);
+        }
+    }
+    // The platform floor: a beam on the stilts' heads, pole ends showing along its face.
+    s.rect(0, 25, 30, 1, WOOD2);
+    s.rect(0, 26, 30, 2, WOOD1);
+    for x in (1..30).step_by(3) {
+        s.set(x, 26, CREAM);
+        s.set(x, 27, WOOD0);
+    }
+    s.rect(0, 28, 30, 1, WOOD0);
+    // The cabin: dark inside, corner posts, a woven parapet with a rail.
+    s.rect(2, 14, 26, 11, INK);
+    s.dither_rect(2, 19, 26, 6, INK, WOOD0);
+    for x in [1, 14, 27] {
+        s.rect(x, 13, 2, 12, TWIG1);
+        s.rect(x, 13, 1, 12, WOOD2);
+    }
+    for y in 20..25 {
+        for x in 1..29 {
+            let c = if (x + y * 2) % 4 == 0 || (2 * x - y) % 5 == 0 {
+                TWIG1
+            } else {
+                TWIG0
+            };
+            s.set(x, y, c);
+        }
+    }
+    s.rect(0, 19, 30, 1, WOOD2);
+    s.rect(0, 20, 30, 1, WOOD1);
+    // A scout's eyes peeping over the parapet.
+    s.set(8, 17, LEO2);
+    s.set(10, 17, LEO2);
+    s.rect(7, 18, 5, 1, LEO1);
+    s.set(8, 18, EYE);
+    s.set(10, 18, EYE);
+    s.set(9, 18, LEO2);
+    // The roof: peaked reed thatch, lit on the left, its ragged eave overhanging the posts.
+    for y in 3..15 {
+        let hw = 1 + (y - 3) * 14 / 11;
+        for x in 15 - hw..=14 + hw {
+            let c = if (x + y / 2) % 3 == 0 {
+                TWIG1
+            } else if x < 15 - hw / 2 {
+                POLE
+            } else if x > 14 + hw / 2 && (x + y) & 1 == 0 {
+                TWIG1
+            } else {
+                HUSK0
+            };
+            s.set(x, y, c);
+        }
+    }
+    for x in 0..30 {
+        if hash(x, 15, 7) % 3 != 0 {
+            s.set(x, 15, if x % 2 == 0 { HUSK0 } else { TWIG1 });
+        }
+    }
+    s.rect(0, 13, 30, 1, TWIG0);
+    // The pennant on its pole at the peak: leopard green with a dark spot.
+    s.rect(15, 0, 1, 4, WOOD1);
+    s.rect(16, 0, 4, 2, LEO2);
+    s.set(20, 0, LEO2);
+    s.set(17, 0, LEO_SPOT);
+    s.set(18, 1, LEO1);
+    // The sling hanging from the rail over the platform's side: two cords down to its pouch,
+    // a slingstone in it.
+    for y in 20..31 {
+        s.set(0, y, POLE);
+        s.set(2, y, if y < 25 { POLE } else { HUSK0 });
+    }
+    s.set(1, 20, POLE);
+    s.rect(0, 31, 3, 2, WOOD1);
+    s.set(1, 31, STONE2);
+    s.rect(0, 33, 3, 1, WOOD0);
+    s.set(1, 33, WOOD1);
+    // The lantern hanging from the eave at the right front corner.
+    s.set(27, 16, POLE);
+    s.rect(26, 17, 3, 1, COPPER1);
+    s.rect(26, 18, 3, 2, COPPER0);
+    s.rect(27, 18, 1, 2, GLOW);
+    s.set(27, 20, COPPER1);
+    // Its light on the eave and the corner post.
+    for &(x, y) in &[(26, 15), (28, 15), (27, 14)] {
+        glow.set(x + 1, y + 1, COPPER2);
+    }
+    // A basket of slingstones at the ladder's foot, reeds at the water's edge.
+    s.rect(18, 55, 5, 3, TWIG1);
+    s.rect(18, 55, 5, 1, WOOD2);
+    s.dither_rect(18, 56, 5, 2, TWIG1, TWIG0);
+    for &(x, c) in &[(18, STONE2), (19, STONE1), (20, STONE2), (21, STONE1)] {
+        s.set(x + (x == 21) as i32, 54, c);
+    }
+    s.set(19, 53, STONE2);
+    s.set(20, 53, STONE1);
+    reed_fan(&mut s, 1, 52, 10, 2);
+    reed_fan(&mut s, 28, 51, 8, 6);
+    finish(s, Some(glow))
+}
+
+/// The dew fountain: a fountain of mossy stone shaped as an upturned mushroom cap on its stalk,
+/// carved with the Hall's spots, brimming with dew that spills over its gilled rim in four
+/// streams into a round basin below, dew beads glinting on the rims. The streams are drawn in the
+/// rotating glint colours, each pixel a step behind the one above, so the dew runs down them
+/// (palette cycling: the building itself has one frame). Dry (shut off), the same stone with no
+/// dew: the bowl and basin show their dark stone floors with a pale crust where dew dried, and
+/// dark stains run down from the lips where the streams were.
+fn dew_fountain(dry: bool) -> Sprite {
+    // A dry stone floor: dark stone, dithered, with a pale crust ring where the dew stood.
+    fn dry_floor(s: &mut Sprite, cx: i32, cy: i32, rx: i32, ry: i32, seed: i32) {
+        oval(s, cx, cy, rx, ry, STONE0);
+        for y in cy - ry..=cy + ry {
+            for x in cx - rx..=cx + rx {
+                if s.get(x, y) == STONE0 && (x + y) & 1 == 0 && (x - cx).abs() < rx - 2 {
+                    s.set(x, y, STONE1);
+                }
+            }
+        }
+        for k in 0..6 {
+            let h = hash(k, seed, 41);
+            let x = cx - rx + 2 + (h % (2 * rx as u32 - 3)) as i32;
+            let y = cy - ry + (h / 97 % (2 * ry as u32 + 1)) as i32;
+            if matches!(s.get(x, y), STONE0 | STONE1) {
+                s.set(x, y, HUSK0);
+            }
+        }
+    }
+    let mut s = canvas(BLook::DewFountain, 34);
+    let mut glow = Sprite::new(s.w + 2, s.h + 2);
+    let (cx, by) = (15, 26);
+    // The basin: a round stone wall, lit on the left, mossy, holding a pool of dew.
+    oval(&mut s, cx, by + 3, 14, 4, STONE1);
+    s.rect(1, by, 29, 4, STONE1);
+    for y in by - 1..by + 8 {
+        for x in 0..30 {
+            if s.get(x, y) == STONE1 {
+                if x < 4 || (x < 6 && (x + y) & 1 == 0) {
+                    s.set(x, y, STONE2);
+                } else if x > 25 || (x > 22 && (x + y) & 1 == 0) {
+                    s.set(x, y, STONE0);
+                }
+            }
+        }
+    }
+    oval(&mut s, cx, by, 14, 4, STONE2);
+    oval(&mut s, cx, by, 12, 3, STONE1);
+    if dry {
+        dry_floor(&mut s, cx, by + 1, 11, 2, 5);
+    } else {
+        oval(&mut s, cx, by + 1, 11, 2, DEW_DK);
+        s.rect(cx - 7, by, 5, 1, DEW);
+        s.rect(cx + 3, by + 1, 4, 1, DEW);
+    }
+    // Moss on the basin's wall and rim.
+    for k in 0..26 {
+        let h = hash(k, 2, 33);
+        let (x, y) = ((h % 30) as i32, by - 3 + (h / 30 % 10) as i32);
+        if matches!(s.get(x, y), STONE0 | STONE1 | STONE2) {
+            s.set(x, y, if h % 3 == 0 { GORF2 } else { GORF1 });
+        }
+    }
+    // The stalk, with a ring like a mushroom's.
+    for y in 9..by {
+        for x in cx - 2..=cx + 2 {
+            let c = match x - cx {
+                -2 => STONE2,
+                2 => STONE0,
+                1 if y & 1 == 0 => STONE0,
+                _ => STONE1,
+            };
+            s.set(x, y, c);
+        }
+    }
+    s.rect(cx - 4, 16, 9, 1, STONE2);
+    s.rect(cx - 4, 17, 9, 1, STONE1);
+    s.rect(cx - 3, 18, 7, 1, STONE0);
+    s.set(cx - 4, 17, GORF1);
+    s.set(cx + 3, 16, GORF2);
+    // The upturned cap: its dome turned under into a deep stone bowl meeting the stalk, lit from
+    // the left, carved with the Hall's round spots, moss gathered where it meets the stalk.
+    let mut dome = Sprite::new(s.w, s.h);
+    oval(&mut dome, cx, 5, 11, 9, STONE1);
+    for y in 5..15 {
+        for x in 0..s.w {
+            if dome.get(x, y) != 0 {
+                s.set(x, y, STONE1);
+            }
+        }
+    }
+    for y in 5..15 {
+        for x in 3..28 {
+            if s.get(x, y) != STONE1 {
+                continue;
+            }
+            let d = (x - cx) * 3 + (y - 5) * 2;
+            if d > 16 || (d > 8 && (x + y) & 1 == 0) {
+                s.set(x, y, STONE0);
+            } else if d < -18 || (d < -12 && (x + y) & 1 == 0) {
+                s.set(x, y, STONE2);
+            }
+        }
+    }
+    for &(x, y) in &[(7, 9), (13, 11), (19, 10), (10, 13)] {
+        s.rect(x, y, 2, 2, HUSK1);
+        s.set(x + 1, y + 1, HUSK0);
+    }
+    s.set(23, 9, HUSK1);
+    for &(x, y, c) in &[(14, 14), (16, 14), (15, 13), (12, 13), (17, 12)]
+        .map(|(x, y)| (x, y, if x % 2 == 0 { GORF1 } else { GORF2 }))
+    {
+        s.set(x, y, c);
+    }
+    // Its rim, the gills fanning inward from it, and the brimming dew inside.
+    oval(&mut s, cx, 5, 11, 4, STONE2);
+    oval(&mut s, cx, 5, 10, 3, STONE1);
+    for y in 2..9 {
+        for x in 5..26 {
+            if s.get(x, y) == STONE1 && (x + (y > 5) as i32) % 2 == 0 {
+                s.set(x, y, STONE0);
+            }
+        }
+    }
+    if dry {
+        dry_floor(&mut s, cx, 5, 8, 2, 9);
+        // Stains down the cap where the streams ran.
+        for &(x, lip) in &[(5, 7), (19, 9), (25, 7)] {
+            s.set(x, lip, STONE0);
+            s.set(x, lip + 1, STONE0);
+        }
+        return finish(s, None);
+    }
+    oval(&mut s, cx, 5, 8, 2, DEW_DK);
+    oval(&mut s, cx, 5, 7, 1, DEW);
+    s.rect(cx - 5, 4, 3, 1, TEXT);
+    s.set(cx + 4, 6, TEXT);
+    // Dew spilling over the rim: a bright lip where it brims over, then a thin unhulled stream of
+    // drops in the rotating glint colours, each a step behind the one above, so the dew runs down.
+    for &(x, lip, y1) in &[(5, 7, by - 2), (19, 9, by), (25, 7, by - 1)] {
+        s.set(x, lip, DEW);
+        s.set(x, lip + 1, DEW_DK);
+        for y in lip + 2..y1 {
+            glow.set(x + 1, y + 1, WGLINT[((3 - y % 3) % 3) as usize]);
+        }
+        // Where it lands: a ring of ripples.
+        glow.set(x + 1, y1 + 1, DEW);
+        glow.set(x, y1 + 1, DEW_DK);
+        glow.set(x + 2, y1 + 1, DEW_DK);
+    }
+    // Dew beads glinting on the rims.
+    for &(x, y) in &[(3, by - 1), (27, by), (9, by + 3), (4, 5), (26, 4)] {
+        glow.set(x + 1, y + 1, DEW);
+        glow.set(x + 1, y, TEXT);
+    }
+    finish(s, Some(glow))
 }
 
 // ---- building sites and ruins ------------------------------------------------------------------
@@ -7086,6 +8476,81 @@ mod tests {
         assert!(
             cit.w > hol.w && cit.h > hol.h,
             "citadel bigger than the Hollow"
+        );
+        // The Underbrush's lairs (document 10): the Rookery's dead tree stands over a heron's
+        // nest; the Wallow and the Wisp Ring lie low, no taller than a square above their own.
+        assert_eq!(footprint(BLook::Rookery), (3, 3));
+        assert_eq!(footprint(BLook::Wallow), (4, 3));
+        assert_eq!(footprint(BLook::WispRing), (3, 3));
+        let (rook, nest) = (a.building(BLook::Rookery), a.building(BLook::Nest));
+        assert!(rook.h > nest.h, "the Rookery taller than a heron's nest");
+        for b in [BLook::Wallow, BLook::WispRing] {
+            assert!(
+                a.building(b).h <= (footprint(b).1 + 1) * TILE,
+                "{b:?} lies low"
+            );
+        }
+        // The leopard frogs' Lookout: 2x2, a tower rising well above its squares, taller than the
+        // Watch Stump yet under the Hall; the dew fountain: 2x2, lying low.
+        assert_eq!(footprint(BLook::Lookout), (2, 2));
+        assert_eq!(footprint(BLook::DewFountain), (2, 2));
+        let look = a.building(BLook::Lookout);
+        assert_eq!((look.w, look.h), (32, 62), "Lookout");
+        assert!(look.h > a.building(BLook::WatchStump).h, "Lookout over the stump");
+        assert!(look.h < a.building(BLook::Hall).h, "Lookout under the Hall");
+        let foun = a.building(BLook::DewFountain);
+        assert_eq!((foun.w, foun.h), (32, 36), "dew fountain");
+        let dry = a.building(BLook::DewFountainDry);
+        assert_eq!((dry.w, dry.h), (foun.w, foun.h), "the dry fountain matches the running one");
+        assert!(dry.px.iter().all(|&p| p != DEW && p != DEW_DK), "the dry fountain holds no dew");
+        // Each sits right on its footprint's bottom edge: only the hull below it.
+        for b in [BLook::Rookery, BLook::Wallow, BLook::WispRing, BLook::Lookout, BLook::DewFountain, BLook::DewFountainDry] {
+            let s = a.building(b);
+            assert!(
+                (0..s.w).any(|x| s.get(x, s.h - 2) != 0 && s.get(x, s.h - 2) != INK),
+                "{b:?} sits on its bottom row"
+            );
+        }
+        // The shrike is a small bird: less of it than of the heron in every pose.
+        let body = |s: &Sprite| s.px.iter().filter(|&&p| p != 0).count();
+        for p in Pose::ALL {
+            let sh = a.creature(Look::Shrike, Age::Adult, p, false);
+            let he = a.creature(Look::Heron, Age::Adult, p, false);
+            assert!(body(sh) < body(he), "{p:?}: shrike smaller than the heron");
+            assert!(
+                sh.w <= he.w && sh.h <= he.h,
+                "{p:?}: shrike fits in the heron's frame"
+            );
+        }
+        // The leopard frog: every adult frame 17 x 14 (15 x 12 inside its hull), taller than the
+        // toad and with less of it, so it reads lean; the young 13 x 11; the old as the adult.
+        let body = |s: &Sprite| s.px.iter().filter(|&&p| p != 0 && p != INK).count();
+        for p in [
+            Pose::Walk0,
+            Pose::Walk1,
+            Pose::Work0,
+            Pose::Work1,
+            Pose::Strike,
+        ] {
+            for left in [false, true] {
+                for (age, size) in [
+                    (Age::Young, (13, 11)),
+                    (Age::Adult, (17, 14)),
+                    (Age::Old, (17, 14)),
+                ] {
+                    let s = a.creature(Look::LeopardFrog, age, p, left);
+                    assert_eq!((s.w, s.h), size, "leopard frog {age:?} {p:?}");
+                }
+            }
+        }
+        let (leo, toad) = (
+            a.creature(Look::LeopardFrog, Age::Adult, Pose::Walk0, false),
+            a.creature(Look::Toad, Age::Adult, Pose::Walk0, false),
+        );
+        assert!(leo.h > toad.h, "the leopard frog stands taller than the toad");
+        assert!(
+            body(leo) * toad.h as usize <= body(toad) * leo.h as usize,
+            "the leopard frog is leaner than the toad for its height"
         );
         assert_eq!((a.bubble().w, a.bubble().h), (13, 14), "bubble");
         for b in BubbleLook::ALL {

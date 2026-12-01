@@ -18,6 +18,9 @@ pub enum Answer {
     CantDive,
     /// No strike it has would hit the target on better than a natural 20.
     CantHurt,
+    /// A pack's dread would hold (document 10): of the Hold's heroes, this many can hurt the
+    /// pack well, and it's this big; or this hero can't hurt it well itself.
+    Dread(i32, i32),
 }
 
 impl Answer {
@@ -32,6 +35,7 @@ impl Answer {
             Answer::Hurt => "HURT".into(),
             Answer::Asleep => "ASLEEP".into(),
             Answer::Taken => "TAKEN".into(),
+            Answer::Dread(a, n) => format!("DREAD: {a} OF {n}"),
         }
     }
 }
@@ -110,6 +114,21 @@ impl World {
             }
         }
         let Some(tp) = self.target_pos(f.target) else { return Answer::TooWeak };
+        // A pack (document 10): its dread decides, not the danger. A hero goes only if it can
+        // hurt the pack well and the Hold has as many such heroes as the pack is big.
+        let pack = match f.target {
+            RTarget::Creature(e) => self.ci(e).and_then(|k| self.cs[k].home),
+            RTarget::Bldg(b) => Some(b),
+            _ => None,
+        }
+        .filter(|l| self.bi(*l).is_some_and(|bi| self.bs[bi].pack > 0 && !self.bs[bi].dead));
+        if let (Some(lair), RKind::Attack) = (pack, f.kind) {
+            let (able, size) = self.pack_odds(lair);
+            let me_able = self.cs.iter().find(|o| o.alive() && o.home == Some(lair)).is_some_and(|m| self.hurts_well(i, m));
+            if !me_able || able < size {
+                return Answer::Dread(able, size);
+            }
+        }
         let d = self.target_danger(f.target);
         let company: i32 = f.takers.iter().filter_map(|t| self.ci(*t)).map(|k| self.cs[k].enc()).sum();
         let s = c.enc() + company;
@@ -122,7 +141,7 @@ impl World {
                 }
             }
         }
-        if ratio > 2 * nerve && f.kind == RKind::Attack {
+        if ratio > 2 * nerve && f.kind == RKind::Attack && pack.is_none() {
             return Answer::TooWeak;
         }
         // The dry ground on the way, there and back.
@@ -154,6 +173,10 @@ impl World {
         if dream || grudge {
             price /= 2;
         }
+        // The scout explores for half what others ask (Henry, 2026-11-30).
+        if c.kind == Kind::LeopardFrog && f.kind == RKind::Explore {
+            price /= 2;
+        }
         Answer::Wants(((price + 4) / 5 * 5).max(5))
     }
 
@@ -169,7 +192,7 @@ impl World {
         for (id, a) in self.candidates(f) {
             let b = match a {
                 Answer::Wants(n) if n > dew => Bubble::Dew,
-                Answer::TooWeak | Answer::CantHurt => Bubble::Skull,
+                Answer::TooWeak | Answer::CantHurt | Answer::Dread(..) => Bubble::Skull,
                 Answer::TooDry => Bubble::Sun,
                 Answer::Hurt => Bubble::Heart,
                 _ => continue,
@@ -568,6 +591,16 @@ impl World {
             }
         }
         self.spots.retain(|s| s.owner != b);
+    }
+
+    /// Run or shut a dew fountain.
+    pub fn toggle_flow(&mut self, b: Id) {
+        if let Some(bi) = self.bi(b) {
+            let bb = &mut self.bs[bi];
+            if bb.kind == BKind::DewFountain {
+                bb.flowing = !bb.flowing;
+            }
+        }
     }
 
     pub fn toggle_auto_hatch(&mut self, b: Id) {
