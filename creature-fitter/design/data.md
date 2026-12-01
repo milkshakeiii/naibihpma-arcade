@@ -27,5 +27,6 @@ Items come in small, medium and large sizes (S/M/L), listed as S/M/L values.
 | Item | Slot | Body (S/M/L) | Mind (S/M/L) | Effect (S/M/L) |
 |---|---|---|---|---|
 | Heart | Internal | 25 / 50 / 85 | | +45 / 125 / 225 max HP; +0 / 1 / 2 HP regen per second |
+| Mind | Internal? | | 25 / 50 / 85? | The heart's counterpart for mana: less maximum, more regen. Numbers to come. |
 
 The numbers will need balancing.
