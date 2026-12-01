@@ -2,7 +2,7 @@
 
 Look-and-feel rules for small Rust games on a 400x300 VGA renderer, kept faithful to early-1990s DOS pixel graphics:
 
-- [`AGENTS.md`](AGENTS.md): the rules every project follows (integer-only grid, exact `Nx` scaling, indexed palette, 15 FPS ticks, hardware mouse pointer).
+- [`AGENTS.md`](AGENTS.md): the rules every project follows (integer-only grid, exact `Nx` scaling, indexed palette, 15 FPS ticks, hardware mouse pointer), and the phone shape, an alternative for games played on a phone: the frame takes the screen's shape at an exact `Nx`, and touch replaces keys.
 - [`visual_and_rendering_principles.md`](visual_and_rendering_principles.md): the longer rationale and implementation notes behind those rules.
 - [`music_listening_notes.md`](music_listening_notes.md): a catalog of the five mastered albums (`s1`–`s5`) used for game music.
 - [`hold/`](hold/): Naibihpma Hold v1, a Majesty-like village of amphibians in *The Enchanted Forest of Naibihpma*, built from the five design documents in `hold/design/`, with the album as its soundtrack. The first five-minute demo is kept in `hold/demo-v0/`.

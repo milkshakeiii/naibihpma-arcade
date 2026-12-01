@@ -79,3 +79,33 @@ A pointer drawn into the framebuffer moves in `66.667 ms` jumps, and at that rat
 - **Polled with the Keyboard at 250 Hz:** Position (`GetCursorPos` + `ScreenToClient`) and buttons are read in the same `4 ms` loop, with press and release edges latched until the tick. Physical coordinates map to logical ones as `(p − viewport_offset) / N`, using the offset and `N` from the last present. `WM_MOUSEWHEEL` deltas accumulate in an atomic and drain on the tick. A drag that paints tiles walks every tile between successive samples so fast strokes leave no gaps.
 - **Responses Stay Discrete:** Hover highlights, tooltips and clicks resolve on the next `15 FPS` frame; only the pointer itself tracks the hand.
 - **Buttons as Well as Keys:** Anything the mouse can drive also gets an on-screen button (e.g., run/pause, restart and speed for playback), each with a keyboard shortcut.
+
+---
+
+## 8. Phone Shape: the Frame Takes the Screen's Shape
+
+A fixed `400×300` (or `640×360`) frame scaled by whole numbers leaves a phone mostly black: an upright phone is about `9:19.5`, the Claude app's bars take part of it, and the next whole number up rarely fits, so the picture lands at `2×` or `3×` with wide margins and pixels too small for a finger. The phone shape keeps every rule that makes the look (whole-pixel blocks, indexed `& 0xFC` palette, `1px` outlines, `15 FPS`) and gives up only the fixed frame size. First built for Worldspan's phone page (`worldspan/web-js/`, 2026-12-01).
+
+1. **Scale First, Then the Frame.** In true physical pixels, a game pixel is about `1/235` of the screen's short side, rounded to a whole number, and the frame is however many such pixels fit:
+   $$N = \max\!\left(1,\; \operatorname{round}\!\left(\frac{\text{short side}}{235}\right)\right),\qquad f_w = \min\!\left(640,\; \left\lfloor \frac{\text{long side}}{N} \right\rfloor\right),\qquad f_h = \min\!\left(360,\; \left\lfloor \frac{\text{short side}}{N} \right\rfloor,\; f_w\right)$$
+   `N` comes down by one while `f_w` is narrower than the game's widest UI (`360` for Worldspan's note bar). The frame then fills the screen to within `N − 1` physical pixels on each side. Physical pixels are CSS pixels × `devicePixelRatio`.
+
+   | Screen | Physical pixels | `N` | Frame | Black left (long / short side, px) |
+   | :--- | :---: | :---: | :---: | :---: |
+   | iPhone 15, Claude app, upright | `1170×2130` | `5×` | `426×234`, turned | 0 / 0 |
+   | iPhone 15, Claude app, sideways | `2532×1020` | `4×` | `633×255` | 0 / 0 |
+   | iPhone 15, full screen, upright | `1179×2556` | `5×` | `511×235`, turned | 1 / 4 |
+   | iPhone SE, upright | `750×1120` | `3×` | `373×250`, turned | 1 / 0 |
+   | Pixel 8, upright | `1082×2402` | `5×` | `480×216`, turned | 2 / 2 |
+   | iPad Air, upright | `1640×2360` | `6×` | `393×273`, turned | 2 / 2 |
+   | Desktop 1920×1080 | `1920×1080` | `5×` | `384×216` | 0 / 0 |
+
+2. **Always Landscape, Turned on an Upright Phone.** Games here are laid out wide, so the frame is never taller than wide. On a touch screen held upright, the expanded `(f_w·N) × (f_h·N)` image is turned a quarter clockwise as it is copied out, whole pixels only, so the frame's long side runs down the phone's long side; turning the phone left shows it upright. Whether or not the host app rotates with the phone, the player sees the same picture at the same `N`. Touches map back through the same turn: a physical point `(p_x, p_y)` in the turned image is logical `(⌊p_y / N⌋, ⌊(f_h·N − 1 − p_x) / N⌋)`. Scanlines are made before the turn, so they run along the frame's rows.
+3. **The Field Follows the Frame.** The playfield is the frame. When the screen changes shape (a rotation, the app's bars, a browser window), the frame is re-fitted and the field resized in place: positions are world pixels, so nothing moves; pieces step inside the new edges; procedural ground is painted from a fixed `1024×1024` span (its pebbles and cracks placed in that span, its noise by world position), so a resize shows more or less of the same ground. Rotating mid-game keeps the game. While the phone keyboard is up, the page resizes under it; the frame is held still until typing ends.
+4. **Touch Input.**
+   - **No hover:** a tap first moves the pointer to where it lands, then presses, and that resting point stands in for hover (Worldspan's aim ring shows over the mortar last touched). After a button that acts on a piece (the turn arrows), the pointer rests on that piece; after any other button (pause, note), it rests nowhere, so no button looks hovered.
+   - **Buttons for everything:** with no keyboard, every key action gets an on-screen button (Worldspan's turn arrows stand in for `Q`, `Shift+Q` and the wheel). Small buttons are `24px` with `10–11px` icons drawn in `2px` strokes, primary actions `36px`, and each takes taps `4px` beyond its edge. At `5×` on a `3×` phone one game pixel is about `1.7` points, so these are about `40` and `60` points across.
+   - **Words for fingers:** on-screen help says "tap"; tooltips that only name keys aren't shown.
+   - **Text:** a hidden native text box (`16px` so the phone doesn't zoom), focused from inside the tap that asks for text, brings up the phone's keyboard; the game keeps the text box's contents and draws them in its own font, in a bar near the top. Return (the form's submit) saves; a tap outside the bar goes back, since phones have no `Esc`.
+   - **Detection:** touch mode starts when the device reports `pointer: coarse` or on the first touch; a mouse click on a non-touch device turns it back off.
+5. **The Pointer and Scanlines.** Section 7's hardware cursor is built only for mice and is skipped when the frame is turned. Scanlines stay on by default; `F2` toggles them from a keyboard, and a phone build that wants the toggle needs an on-screen button (Worldspan's has none yet).
