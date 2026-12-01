@@ -12,9 +12,10 @@ Only Henry's decisions go here, in his words where possible, with the date. Clau
 - A hull is a species.
 - Slots are **held**, **worn** and **internal**, corresponding to EVE's high, medium and low slots.
 - **Mind** and **body** correspond to EVE's CPU and powergrid (mind to CPU, body to powergrid).
+- Battles are team against team, for team synergies like Warhammer or some RTSs.
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- In a battle, does one fitted creature fight one other, or does each side field a team of fitted creatures, like an EVE fleet?
+- How many creatures are on a team?
