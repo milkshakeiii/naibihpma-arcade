@@ -22,9 +22,10 @@ Only Henry's decisions go here, in his words where possible, with the date. Clau
 - Some abilities will raise heat in other ways than the heat action.
 - A creature only has the heat action if it has a slot that gives it; the same goes for all active abilities.
 - When a battle begins, you see your opponent's species and thermometer, then you choose the map shape.
+- The map shapes to choose from: open field, 2 lanes, 3 lanes, S shape, rooms, dense spotted, light spotted, single choke point, a lake or circle you have to walk around, C shape, Manhattan blocks, mostly open with a few 4x1 walls for cover, and arena.
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- When you choose the map shape, what are you choosing from?
+- Both sides scout each other: who gets to choose the map shape?
