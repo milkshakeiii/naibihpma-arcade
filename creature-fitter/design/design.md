@@ -74,12 +74,12 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - Creatures don't block line of sight.
 - Area attacks hit allies too.
 - Dead creatures leave corpses, which only matter if we make items that care.
+- Stacking: unless otherwise noted, two modules of the same type stack, but severe diminishing returns kick in after that.
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01). Basics still open before the data design:
 
-- Stacking: how bonuses from several sources combine (D&D's DR doesn't stack; EVE has stacking penalties).
 - Fitting limits: is a fit over its mind or body simply not allowed, as in EVE?
 - The battlefield's size, and where the summoning stones and starting creatures stand.
 - The thermometer's scale, and how much the heat action raises it.
