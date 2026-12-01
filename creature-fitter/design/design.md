@@ -33,6 +33,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - A team wins by destroying the opponent's **summoning stone**.
 - Some abilities will raise heat in other ways than the heat action.
 - Heat only rises during a battle.
+- An arriving creature appears next to its team's summoning stone by default.
 - A creature only has the heat action if it has a slot that gives it; the same goes for all active abilities.
 - When a battle begins, you see your opponent's species and thermometer, then you choose the map shape.
 - The map shapes to choose from: open field, 2 lanes, 3 lanes, S shape, rooms, dense spotted, light spotted, single choke point, a lake or circle you have to walk around, C shape, Manhattan blocks, mostly open with a few 4x1 walls for cover, and arena.
@@ -67,4 +68,4 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 Asked one at a time (Henry, 2026-12-01).
 
-- When the thermometer reaches a creature's spot, where does it appear: next to your summoning stone, or somewhere else?
+- Does the summoning stone do anything (fight back, heal, raise heat), or is it just a target with health?
