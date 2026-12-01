@@ -32,9 +32,10 @@ Only Henry's decisions go here, in his words where possible, with the date. Clau
 - They can be **spellified** by enemies who pump them full of 2x their max mana. A spellified creature is effectively dead.
 - Mana is spent mostly on activated abilities.
 - Mana is more like a traditional mana pool: by default it starts empty and fills linearly, more slowly than EVE's capacitor (and unlike the capacitor's curve).
+- Health doesn't regenerate by default, but things that give max HP often also give health regeneration.
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- Does health regenerate during a battle, or does it only come back through abilities?
+- Does DR work like D&D's, with damage types that get past it (DR 5/fire, say), or is it a flat reduction off every hit?
