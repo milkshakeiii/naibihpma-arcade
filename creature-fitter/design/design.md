@@ -68,15 +68,17 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - Walls, at first, are solid: they block everything but are otherwise inert.
 - Time is faux-real-time, via finely grained ticks.
 - Whether an attack costs mana or runs on a cooldown is a data question (per item).
+- Movement works like D&D's, maybe even down to attacks of opportunity, because otherwise there's a lot of weird dancing.
+- Creatures block each other.
+- Reach is possible.
+- Creatures don't block line of sight.
+- Area attacks hit allies too.
+- Dead creatures leave corpses, which only matter if we make items that care.
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01). Basics still open before the data design:
 
-- Movement: how creatures move on the grid, and whether creatures block each other's tiles (bigger footprints need room to path).
-- Reach: do attacks have a range in tiles, and do creatures (not just walls) block line of sight?
-- Friendly fire: do area attacks hit your own creatures?
-- Death: does a dead or spellified creature leave the field, or leave something behind?
 - Stacking: how bonuses from several sources combine (D&D's DR doesn't stack; EVE has stacking penalties).
 - Fitting limits: is a fit over its mind or body simply not allowed, as in EVE?
 - The battlefield's size, and where the summoning stones and starting creatures stand.
