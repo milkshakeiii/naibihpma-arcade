@@ -1,0 +1,43 @@
+# Worldspan palette. One line per index: index, hex RGB (resolved at 6-bit DAC precision, & 0xFC),
+# name. Index 0 is transparent. Sprite files map characters to these indices (see ART.md).
+0 000000 transparent
+1 0a0a12 ink
+2 000000 black
+3 ffffff white
+4 e8ecf8 text
+5 8890b0 text_dim
+6 ffd84a yellow
+7 e04040 red
+8 40c060 green
+9 101420 ui0
+10 283048 ui1
+11 3c4868 ui2
+# Dirt: a dark, recessed ground so pieces stand out against it.
+16 22180f dirt0
+17 2f2216 dirt1
+18 3b2b1d dirt2
+19 483626 dirt3
+20 5c4632 dirt4
+21 7c6448 dust
+22 a48a68 dust_light
+# Stone (a tower's drum), dark to light.
+24 2e2e36 stone0
+25 52525c stone1
+26 7a7a84 stone2
+27 a8a8b0 stone3
+# Iron (a mortar's tube), dark to light.
+28 1c2028 iron0
+29 3a4252 iron1
+30 667084 iron2
+31 9aa4b8 iron3
+# Team colours, dark to light: blue, red.
+32 1c4c8c team0_0
+33 3c8ce0 team0_1
+34 9cd4ff team0_2
+35 8c2c1c team1_0
+36 e0603c team1_1
+37 ffb490 team1_2
+# The disc: pale cyan light against the brown ground.
+40 1e5a66 disc0
+41 4cb4c0 disc1
+42 b4f4f8 disc2

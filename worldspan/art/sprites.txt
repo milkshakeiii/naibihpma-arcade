@@ -1,0 +1,90 @@
+# Worldspan sprites. See ART.md for the characters.
+
+# The mortar's drum: a squat stone drum with a team band and an iron socket on top. The game
+# draws the tube from the socket in the tower's facing. Its ground point is (10, 14): the
+# centre of the drum's bottom.
+sprite drum 20x20
+......oooooooo......
+...ooodddddcccooo...
+..oddddddccccccbbo..
+.odddddooooooccccbo.
+odddddojjjiiioccccbo
+odddddoiiiiiiocccbbo
+oddddcoiiiiiioccbbbo
+oaddddcoooooocccbbao
+ocaaddddcccccccbbaao
+occcaaaccccccccbaaao
+occccaaaaaaaaaaaaaao
+orrrrrqqqqqqqqpppppo
+oqqqqqpppppppppppppo
+occccbbbabbbbbaaaaao
+occccbbbbbbbbbaaaaao
+occccbbbbbbbabaaaaao
+.occcbbbbbbbbbaaaao.
+..occbbbbbbbbbaaao..
+...ooobbbbbbbbooo...
+......oooooooo......
+end
+
+# The disc, tilted towards the viewer, in two spin frames (the glint moves round).
+sprite disc0 11x6
+...ooooo...
+.oozzzyyoo.
+ozzWzyyyyxo
+oyyyyyyyxxo
+.oxxxxxxxo.
+..ooooooo..
+end
+
+sprite disc1 11x6
+...ooooo...
+.oozzzyyoo.
+ozzzzyyWyxo
+oyyyyyyyxxo
+.oxxxxxxxo.
+..ooooooo..
+end
+
+sprite pointer 8x11
+o.......
+oo......
+owo.....
+owwo....
+owwwo...
+owwwwo..
+owwwwwo.
+owwwwwwo
+owwwoooo
+owoowwo.
+oo..oo..
+end
+
+sprite icon_pause 7x7
+.ww.ww.
+.ww.ww.
+.ww.ww.
+.ww.ww.
+.ww.ww.
+.ww.ww.
+.ww.ww.
+end
+
+sprite icon_play 7x7
+.w.....
+.ww....
+.www...
+.wwww..
+.www...
+.ww....
+.w.....
+end
+
+sprite icon_note 7x7
+wwwwwww
+w.....w
+w.www.w
+w.....w
+wwwwwww
+.ww....
+.w.....
+end

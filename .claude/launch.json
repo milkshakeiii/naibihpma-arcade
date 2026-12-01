@@ -30,6 +30,21 @@
         "marshworks/feedback.jsonl"
       ],
       "port": 8767
+    },
+    {
+      "name": "worldspan",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-I",
+        ".claude/skills/game-design/scripts/demo_server.py",
+        "--dir",
+        "worldspan/web/www",
+        "--port",
+        "8768",
+        "--feedback",
+        "worldspan/feedback.jsonl"
+      ],
+      "port": 8768
     }
   ]
 }
