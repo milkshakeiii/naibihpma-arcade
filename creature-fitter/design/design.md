@@ -25,6 +25,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - Look: probably the repo's DOS rules, with the higher resolution.
 - Slots are **held**, **worn** and **internal**, corresponding to EVE's high, medium and low slots.
 - **Mind** and **body** correspond to EVE's CPU and powergrid (mind to CPU, body to powergrid).
+- A fit that goes over its mind or body isn't allowed, as in EVE.
 - Battles are team against team, for team synergies like Warhammer or some RTSs.
 - A team is 5 to 15 creatures, depending on whether you go wide or tall.
 - A team is limited by a **points budget**, spent on a combination of your creatures' strength and where you place them on your **thermometer**.
@@ -80,7 +81,6 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 Asked one at a time (Henry, 2026-12-01). Basics still open before the data design:
 
-- Fitting limits: is a fit over its mind or body simply not allowed, as in EVE?
 - The battlefield's size, and where the summoning stones and starting creatures stand.
 - The thermometer's scale, and how much the heat action raises it.
 - Can a team field the same fit more than once?
