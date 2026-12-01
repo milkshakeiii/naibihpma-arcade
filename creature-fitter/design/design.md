@@ -37,6 +37,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - A team wins by destroying the opponent's **summoning stone**. The stone is just a target with health.
 - Some abilities will raise heat in other ways than the heat action.
 - Heat only rises during a battle.
+- The thermometer runs from 0 to 1000; how much things raise heat comes with the data.
 - An arriving creature appears next to its team's summoning stone by default.
 - A creature only has the heat action if it has a slot that gives it; the same goes for all active abilities.
 - When a battle begins, you see your opponent's species and thermometer, then you choose the map shape.
@@ -82,5 +83,4 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 
 Asked one at a time (Henry, 2026-12-01). Basics still open before the data design:
 
-- The thermometer's scale, and how much the heat action raises it.
 - Can a team field the same fit more than once?
