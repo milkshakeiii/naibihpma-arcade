@@ -28,7 +28,7 @@ Only Henry's decisions go here, in his words where possible, with the date. Clau
 - In battle, creatures are run by a clever general gameplay solver algorithm, which Claude is to come up with.
 - Campaign mode's design is deferred.
 - Creatures have a **health** pool and a **mana** pool.
-- They can gain D&D-style **DR** (damage reduction).
+- They can gain D&D-style **DR** (damage reduction): like D&D's, certain damage types get past it (DR 5/fire, say).
 - They can be **spellified** by enemies who pump them full of 2x their max mana. A spellified creature is effectively dead.
 - Mana is spent mostly on activated abilities.
 - Mana is more like a traditional mana pool: by default it starts empty and fills linearly, more slowly than EVE's capacitor (and unlike the capacitor's curve).
@@ -38,4 +38,4 @@ Only Henry's decisions go here, in his words where possible, with the date. Clau
 
 Asked one at a time (Henry, 2026-12-01).
 
-- Does DR work like D&D's, with damage types that get past it (DR 5/fire, say), or is it a flat reduction off every hit?
+- What are the damage types?
