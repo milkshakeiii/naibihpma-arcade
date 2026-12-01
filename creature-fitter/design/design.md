@@ -31,9 +31,10 @@ Only Henry's decisions go here, in his words where possible, with the date. Clau
 - They can gain D&D-style **DR** (damage reduction).
 - They can be **spellified** by enemies who pump them full of 2x their max mana. A spellified creature is effectively dead.
 - Mana is spent mostly on activated abilities.
+- Mana is more like a traditional mana pool: by default it starts empty and fills linearly, more slowly than EVE's capacitor (and unlike the capacitor's curve).
 
 ## Open questions
 
 Asked one at a time (Henry, 2026-12-01).
 
-- How does a creature's mana fill up: does it start full and regenerate over time, like EVE's capacitor, or something else?
+- Does health regenerate during a battle, or does it only come back through abilities?
