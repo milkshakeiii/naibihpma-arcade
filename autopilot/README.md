@@ -2,6 +2,8 @@
 
 An AI that designs, builds and tests small games for Henry to play, so that he plays games he didn't design. It runs as a scheduled task, one run a night, and does one job per run. Henry's side is the hub page: pick a pitch, play what's ready, say keep, change or drop.
 
+It runs in the cloud as the scheduled task "Arcade autopilot", nightly at 2:44 AM Eastern, on the branch `autopilot`, with one pull request ("Autopilot") kept open. If a run can't reach the hub's store, Henry can leave picks and verdicts as comments on that pull request instead.
+
 The procedure is the unattended mode of the game-design skill: [`.claude/skills/game-design/references/autopilot.md`](../.claude/skills/game-design/references/autopilot.md).
 
 ## Files
