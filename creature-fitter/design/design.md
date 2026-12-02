@@ -53,6 +53,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - They can gain D&D-style **DR** (damage reduction): like D&D's, certain damage types get past it (DR 5/fire, say).
 - Damage types: the traditional elemental ones, plus piercing, bludgeoning and slashing. D&D's elements (fire, cold, lightning, acid) to start with. Poison is its own damage type too (from the poison glands).
 - They can be **spellified** by enemies who pump them full of 2x their max mana. A spellified creature is effectively dead.
+  - For now, spellifying takes twice the creature's max mana or 40, whichever is higher (so a creature with no mana pool isn't spellified by any mana at all). Hopefully spellifying gets developed further later; otherwise it will be cut.
 - Mana is spent mostly on activated abilities.
 - Mana is more like a traditional mana pool: by default it starts empty and fills linearly, more slowly than EVE's capacitor (and unlike the capacitor's curve).
 - Health doesn't regenerate by default, but things that give max HP often also give health regeneration.
@@ -88,4 +89,4 @@ The data itself goes in [`data.md`](data.md), starting with the newt.
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- Two fancy weapons (more points) and fancy spells including a disable (Claude to suggest). Item point costs are still to set (a points pass).
+- Mana Flood on an ally: half the mana, and never past the ally's max (so it can't spellify a friend)?

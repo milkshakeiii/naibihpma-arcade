@@ -50,6 +50,11 @@ Some items come in small, medium and large sizes (S/M/L), listed as S/M/L values
 | Deep Spirit (S/M/L) | Internal | | 25 / 50 / 85 | Fancy: Spirit's +30 / 80 / 150 max mana and +1 / 2 / 4 mana regen per second, plus +20 / 60 / 110 max HP |
 | Discipline | Internal | 10 | | Fancy: Learning's +30 mind, plus +15 body |
 | Shadow Cloak (S/M/L) | Worn | | 10 / 20 / 35 | Fancy: Cloak's +20 / 40 / 70 dodge, plus +0.05 / 0.1 / 0.15 speed |
+| Rapier | Held | 15 | 5 | Fancy weapon (short sword's fitting): 12 piercing every 0.9 s; accuracy 120; reach 1 |
+| Glaive | Held | 80 | 15 | Fancy weapon (greatsword's fitting): 40 slashing every 2.5 s; accuracy 60; reach 2 |
+| Hold (M/L) | Held | | 60 / 100 | Fancy spell, the disable: for 40 / 70 mana, the target can't move, attack, cast or use abilities for 3 / 5 s; hit or miss; accuracy 90 / 80; range 6 / 7; cooldown 10 / 12 s |
+| Mana Flood (M/L) | Held | | 50 / 90 | Fancy spell: for 30 / 60 mana, pours 60 / 150 mana into an enemy; accuracy 100 / 90; range 6 / 7; cooldown 6 / 8 s. Works on allies too, at reduced effectiveness if needed (details to come). |
+| Chain Lightning (L only) | Held | 10 | 95 | Fancy spell: for 60 mana, 80 lightning damage to the target, then jumps to up to two more within 3 tiles for 40 each; accuracy 90; range 7; cooldown 6 s |
 | Cloak (S/M/L) | Worn | | 10 / 20 / 35 | +20 / 40 / 70 dodge |
 | Eyes (S/M/L) | Internal | | 10 / 20 / 35 | +15 / 25 / 40% accuracy on all attacks |
 | Muscle (S/M/L) | Internal | 10 / 20 / 35 | | +10 / 18 / 30% weapon damage |
