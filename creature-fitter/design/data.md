@@ -36,7 +36,10 @@ Some items come in small, medium and large sizes (S/M/L), listed as S/M/L values
 | Frost Bolt, Fire Bolt, Shock Bolt (S/M/L) | Held | 0 / 5 / 10 | 20 / 45 / 80 | Direct spell, one target, hit or miss: 25 / 55 / 120 damage (cold, fire, lightning respectively); 10 / 20 / 40 mana per cast; cooldown 2 / 3 / 4 s; accuracy 120 / 100 / 80; range 6 / 7 / 8 |
 | Acid Splash, Fireball (M/L only) | Held | 5 / 10 | 55 / 95 | Splashy spell, area (hits allies too; dodge reduces it partially): 35 / 75 damage (acid, fire respectively); 30 / 60 mana per cast; area 3x3 / 5x5; cooldown 4 / 6 s; accuracy 90 / 70; range 6 / 7 |
 | Armor (S/M/L) | Worn | 15 / 35 / 70 | | Physical DR 3 / 6 / 10 (elemental damage gets past it); L also costs 25% of dodge |
-| Frost, Fire, Shock, Acid Ward (S/M/L) | Worn | | 10 / 25 / 45 | DR 4 / 8 / 14 against its element (cold, fire, lightning, acid respectively) |
+| Frost, Fire, Shock, Acid, Poison Ward (S/M/L) | Worn | | 10 / 25 / 45 | DR 4 / 8 / 14 against its element (cold, fire, lightning, acid, poison respectively) |
+| Shield (S/M/L) | Held | ? | ? | DR, bypassed by bludgeoning |
+| Thick Skin (M only) | Worn | ? | ? | DR, bypassed by slashing |
+| Bravery (S/M/L) | Internal | ? | ? | DR, bypassed by piercing |
 | Cloak (S/M/L) | Worn | | 10 / 20 / 35 | +20 / 40 / 70 dodge |
 | Eyes (S/M/L) | Internal | | 10 / 20 / 35 | +15 / 25 / 40% accuracy on all attacks |
 | Muscle (S/M/L) | Internal | 10 / 20 / 35 | | +10 / 18 / 30% weapon damage |
