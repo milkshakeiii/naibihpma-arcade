@@ -88,4 +88,4 @@ The data itself goes in [`data.md`](data.md), starting with the newt.
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- Base speeds for the seven species, and the speed items (Claude to suggest). Then the heat-action item.
+- Numbers for Feet, the Fire Amulet, Summoner's Staffs, Fervor, Summoning Stance and the Energy Ballista (Claude to suggest).

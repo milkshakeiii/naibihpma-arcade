@@ -8,15 +8,15 @@ Slot counts are always written held / worn / internal.
 
 Species are listed in increasing point cost.
 
-| Species | Footprint | Slots (held / worn / internal) | Mind | Body | Passive |
-|---|---|---|---|---|---|
-| Newt | the smallest | 2 / 2 / 2 | 75? | 75? | Dodge from items in its internal slots is 25% stronger. |
-| Toad | 2x2 | 2 / 3 / 3 | 50 | 150 | Gains mana equal to 10% of HP lost; +20% HP regen from effects that increase HP regen. |
-| Axolotl | 1x1 | 4 / 1 / 2 | 110 | 40 | Regeneration: heals HP equal to 25% of the mana it spends. A small magic user. |
-| Salamander | 2x2 | 4 / 4 / 4 | 150 | 150 | +30% fire damage; reduces fire damage taken by 5. |
-| Frog | 1x1 | 4 / 2 / 3 | 80 | 160 | Leap: moves over other creatures instead of being blocked by them, and its movement never provokes attacks of opportunity. An advanced small fighter. |
-| Olm | 1x1 | 1 / 4 / 6 | 200 | 60 | Can wear spell held items in its worn slots. |
-| Giant caecilian | 3x3 | 0 / 8 / 8 | 200 | 200 | Can wear weapons in its worn slots; +30% max HP and mana from internal slots. |
+| Species | Footprint | Slots (held / worn / internal) | Mind | Body | Base speed (tiles/s) | Passive |
+|---|---|---|---|---|---|---|
+| Newt | the smallest | 2 / 2 / 2 | 75? | 75? | 1.5 | Dodge from items in its internal slots is 25% stronger. |
+| Toad | 2x2 | 2 / 3 / 3 | 50 | 150 | 1.0 | Gains mana equal to 10% of HP lost; +20% HP regen from effects that increase HP regen. |
+| Axolotl | 1x1 | 4 / 1 / 2 | 110 | 40 | 1.0 | Regeneration: heals HP equal to 25% of the mana it spends. A small magic user. |
+| Salamander | 2x2 | 4 / 4 / 4 | 150 | 150 | 1.2 | +30% fire damage; reduces fire damage taken by 5. |
+| Frog | 1x1 | 4 / 2 / 3 | 80 | 160 | 1.6 | Leap: moves over other creatures instead of being blocked by them, and its movement never provokes attacks of opportunity. An advanced small fighter. |
+| Olm | 1x1 | 1 / 4 / 6 | 200 | 60 | 0.8 | Can wear spell held items in its worn slots. |
+| Giant caecilian | 3x3 | 0 / 8 / 8 | 200 | 200 | 0.6 | Can wear weapons in its worn slots; +30% max HP and mana from internal slots. |
 
 **To watch:** the frog's leap (never provoking attacks of opportunity is a pretty big deal); kept for now, watched for balance and for how well the AI can use it.
 
@@ -48,7 +48,13 @@ Some items come in small, medium and large sizes (S/M/L), listed as S/M/L values
 | Grips (S/M/L) (maybe) | Worn | 10 / 20 / 35 | | Weapon attacks 10 / 18 / 30% faster (attack interval divided by 1 + bonus); the only attack-speed item |
 | Spear (S/M/L) | Held | 12 / 35 / 70 | 5 / 10 / 15 | Attack: 9 / 16 / 30 piercing every 1 / 1.4 / 2.2 s; accuracy 105 / 85 / 60; reach 1 / 1 / 2 (the large spear has reach) |
 | Bow and arrow (S/M/L) | Held and worn (takes one of each) | 25 / 55 / 100 | 15 / 25 / 35 | Attack: 9 / 16 / 30 piercing every 1.2 / 1.6 / 2.2 s; accuracy 100 / 85 / 70; range 7 / 9 / 11. The giant caecilian (no held slots, can wear weapons) can fit it across two worn slots. |
+| Feet (S/M/L) | Worn | 10 / 20 / 35 | | Speed boost, smaller than +0.2 / 0.4 / 0.6 (numbers to come) |
+| Fire Amulet (M only) | Worn | expensive | expensive | Nearby melee attacks raise heat (temperature) |
+| Summoner's Staff (S/M/L) | Held | ? | ? | Uses mana (numbers to come) |
+| Fervor (S/L only) | Internal | ? | ? | Raises heat when damaged |
+| Summoning Stance (S/M/L) | Held, takes two held slots | ? | ? | Drains its own health very slowly and gains heat; can't do anything else while in the stance |
+| Energy Ballista (L only) | Held | ? | ? | Magic spell with very long range that does piercing damage |
 
-So far a lot of these are basic items rather than amphibian items, and that's fine.
+So far a lot of these are basic items rather than amphibian items, and that's fine; a lot of them will end up general (hence plain names like "Feet").
 
 The numbers will need balancing.
