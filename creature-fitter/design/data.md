@@ -30,5 +30,8 @@ Some items come in small, medium and large sizes (S/M/L), listed as S/M/L values
 | Spirit | Internal | | 25 / 50 / 85 | +30 / 80 / 150 max mana; +1 / 2 / 4 mana regen per second (the heart's counterpart for mana: less maximum, more regen) |
 | Learning | Internal | 10 | | +30 mind |
 | Training | Internal | | 10 | +30 body |
+| Short sword | ? | ? | ? | ? |
+| Longsword | ? | ? | ? | ? |
+| Greatsword | ? | ? | ? | ? |
 
 The numbers will need balancing.
