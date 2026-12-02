@@ -14,7 +14,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - A hull is a species.
 - The species are a mixture from across the seven worlds.
 - Besides its slot counts, mind and body, a species defines a **grid footprint** and a single special **passive ability**.
-- A creature's health, mana and speed all come from what's fitted in its slots.
+- A creature's health and mana come from what's fitted in its slots. Speed: each species has a base speed, and items boost it (changed 2026-12-01; speed was first slots-only).
 - Any slot item can go on any species that has the right slot and the mind and body to fit it.
 - What goes in held, worn and internal slots takes partial inspiration from EVE's high, mid and low slots; the rest comes with the data design.
 - Henry hopes to design an analog to EVE's small, medium and large ships and modules: fitting a large item on a medium creature is possible but hard, and so on; small creatures are able to evade, but if they do get hit with a big blast they're in trouble.
@@ -88,4 +88,4 @@ The data itself goes in [`data.md`](data.md), starting with the newt.
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- Still missing: an item that gives speed (creatures get speed only from slots) and one that gives the heat action. Which first?
+- Base speeds for the seven species, and the speed items (Claude to suggest). Then the heat-action item.
