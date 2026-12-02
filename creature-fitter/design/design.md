@@ -88,4 +88,4 @@ The data itself goes in [`data.md`](data.md), starting with the newt.
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- Internals and worns for armor, resistance, accuracy, damage and dodge (Claude to suggest).
+- Numbers for the water amulet, poison glands and slingshots (Claude to suggest).
