@@ -42,8 +42,10 @@ Some items come in small, medium and large sizes (S/M/L), listed as S/M/L values
 | Muscle (S/M/L) | Internal | 10 / 20 / 35 | | +10 / 18 / 30% weapon damage |
 | Focus (S/M/L) | Internal | | 10 / 20 / 35 | +10 / 18 / 30% spell damage |
 | Reflexes (S/M/L) | Internal | 10 / 25 / 45 | | +30 / 60 / 100 dodge (the newt's passive makes it 37 / 75 / 125) |
-| Water amulet | ? | ? | ? | Gives mana and HP regeneration to amphibians nearby, based on those amphibians' maximums |
-| Poison glands | Worn | ? | ? | Adds poison to physical attacks |
-| Slingshot (S/M only) | ? | ? | ? | ? |
+| Water Amulet (S/M/L) | Worn | | 15 / 30 / 55 | Allied amphibians within 3 / 4 / 5 tiles, the wearer included, regenerate 0.5 / 1 / 1.5% of their own max HP and max mana per second |
+| Poison Glands (S/M/L) | Worn | 10 / 20 / 35 | | Every physical hit also deals +3 / 6 / 10 poison damage (poison is its own damage type) |
+| Slingshot (S/M only) | Held | 10 / 25 | 5 / 10 | Attack: 6 / 12 bludgeoning every 1.2 / 1.8 s; accuracy 90 / 75; range 5 / 7 |
+
+So far a lot of these are basic items rather than amphibian items, and that's fine.
 
 The numbers will need balancing.

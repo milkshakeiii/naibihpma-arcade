@@ -51,7 +51,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - Campaign mode's design is deferred.
 - Creatures have a **health** pool and a **mana** pool.
 - They can gain D&D-style **DR** (damage reduction): like D&D's, certain damage types get past it (DR 5/fire, say).
-- Damage types: the traditional elemental ones, plus piercing, bludgeoning and slashing. D&D's elements (fire, cold, lightning, acid) to start with.
+- Damage types: the traditional elemental ones, plus piercing, bludgeoning and slashing. D&D's elements (fire, cold, lightning, acid) to start with. Poison is its own damage type too (from the poison glands).
 - They can be **spellified** by enemies who pump them full of 2x their max mana. A spellified creature is effectively dead.
 - Mana is spent mostly on activated abilities.
 - Mana is more like a traditional mana pool: by default it starts empty and fills linearly, more slowly than EVE's capacitor (and unlike the capacitor's curve).
@@ -88,4 +88,4 @@ The data itself goes in [`data.md`](data.md), starting with the newt.
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- Numbers for the water amulet, poison glands and slingshots (Claude to suggest).
+- Basic attack speed items (Claude to suggest).
