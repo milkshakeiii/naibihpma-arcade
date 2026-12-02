@@ -12,7 +12,7 @@ last = hist[-1]
 
 # data.js: one PRICES table applied over the item definitions
 data = (web / 'data.js').read_text()
-table = {'species': end['species'], 'items': end['items'], 'maxDiscount': end['maxDiscount']}
+table = {'species': end['species'], 'items': end['items']}
 block = ("  // Point costs: simulation price draft 2 (Claude, from self-play, for Henry's review; see\n"
          "  // design/points-draft-2.md). The points in the item definitions above are draft 1.\n"
          "  const PRICES = " + json.dumps(table, separators=(',', ':')) + ";\n"
@@ -22,7 +22,6 @@ data = re.sub(r"  // Point costs: simulation price draft 2.*?species\[id\]\.poin
 anchor = "  for (const it of items) byId[it.id] = it;\n"
 assert data.count(anchor) == 1
 data = data.replace(anchor, anchor + block)
-data = re.sub(r"budget: 850, maxDiscount: [0-9.]+,", "budget: 850, maxDiscount: PRICES.maxDiscount,", data)
 (web / 'data.js').write_text(data)
 
 # the document

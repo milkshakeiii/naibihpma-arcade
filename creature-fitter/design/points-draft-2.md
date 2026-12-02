@@ -54,6 +54,8 @@ Pass 2 then moved the items in the strongest builds further.
 
 ## The thermometer
 
+> **Since this draft:** Henry chose faster heat, bigger discounts and accelerating returns (see [`design.md`](design.md)). The discount is now 90% at heat 1000, heat counts 1.5x, and it comes in up to another 1.5x faster as the thermometer fills. The heat items' prices were set before that change, so they may now be cheap for what they do.
+
 Points paid for waiting creatures bought about 0.11 of their price in value, so waiting was overpriced. The maximum discount moved from 0.6 to 0.8 (at heat 1000).
 
 This mostly reflects random teams, whose heat makers are random too. A team built around heat (the Kiln, the Furnace) gets far more from its waiting creatures. The flat price can't tell those apart.
@@ -139,7 +141,7 @@ Single-fit teams (one fit, as many as the budget buys, all at heat 0), playing e
 
 Henry's frog fit (Greatsword, medium Shock Bolt, medium Heart, medium Spirit, Learning) goes from 127 points to 247. The bolt-only version goes from 105 to 227.
 
-**Still open, and not a price question:** anything that starts entirely at heat 0 beats the example teams.
+**Open at the time, and not a price question (since answered by the faster-heat rule):** anything that starts entirely at heat 0 beat the example teams.
 - Henry's frogs: the 3 that now fit the budget still beat every example team.
 - Single-fit rushes win 64–83% against them.
 - The example teams put most of their points on the thermometer. In the simulations, points paid for waiting creatures bought about a tenth of their price in value. Battles against a rush are over before the heat arrives.

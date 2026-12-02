@@ -339,10 +339,13 @@ const CF_ENGINE = (() => {
     if (src) src.kills++;
     B.events.push({ k: 'death', c, how });
   }
+  // Heat from creatures and items: scaled by the data's heat multiplier, and faster the fuller the
+  // thermometer is (heatAccel: at the top, heat comes in 1 + heatAccel times as fast).
   function addHeat(B, team, h, src) {
     const tm = B.teams[team];
     const before = tm.heat;
-    tm.heat = Math.min(D.heatMax, tm.heat + h);
+    const k = (D.heatMult || 1) * (1 + (D.heatAccel || 0) * tm.heat / D.heatMax);
+    tm.heat = Math.min(D.heatMax, tm.heat + h * k);
     if (src) src.heatMade += tm.heat - before;
   }
   function hitChance(c, act, tgt) {
