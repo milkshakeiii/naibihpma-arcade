@@ -88,4 +88,4 @@ The data itself goes in [`data.md`](data.md), starting with the newt.
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- Numbers for the Shield, Thick Skin and Bravery (Claude to suggest).
+- Fancier basic stat boosters: strictly better, costing more points, each boosting two different types of stats (Claude to suggest).
