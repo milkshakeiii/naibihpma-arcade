@@ -88,4 +88,4 @@ The data itself goes in [`data.md`](data.md), starting with the newt.
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- Numbers for Feet, the Fire Amulet, Summoner's Staffs, Fervor, Summoning Stance and the Energy Ballista (Claude to suggest).
+- The next slot items.

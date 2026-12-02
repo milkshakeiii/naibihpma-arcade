@@ -48,12 +48,12 @@ Some items come in small, medium and large sizes (S/M/L), listed as S/M/L values
 | Grips (S/M/L) (maybe) | Worn | 10 / 20 / 35 | | Weapon attacks 10 / 18 / 30% faster (attack interval divided by 1 + bonus); the only attack-speed item |
 | Spear (S/M/L) | Held | 12 / 35 / 70 | 5 / 10 / 15 | Attack: 9 / 16 / 30 piercing every 1 / 1.4 / 2.2 s; accuracy 105 / 85 / 60; reach 1 / 1 / 2 (the large spear has reach) |
 | Bow and arrow (S/M/L) | Held and worn (takes one of each) | 25 / 55 / 100 | 15 / 25 / 35 | Attack: 9 / 16 / 30 piercing every 1.2 / 1.6 / 2.2 s; accuracy 100 / 85 / 70; range 7 / 9 / 11. The giant caecilian (no held slots, can wear weapons) can fit it across two worn slots. |
-| Feet (S/M/L) | Worn | 10 / 20 / 35 | | Speed boost, smaller than +0.2 / 0.4 / 0.6 (numbers to come) |
-| Fire Amulet (M only) | Worn | expensive | expensive | Nearby melee attacks raise heat (temperature) |
-| Summoner's Staff (S/M/L) | Held | ? | ? | Uses mana (numbers to come) |
-| Fervor (S/L only) | Internal | ? | ? | Raises heat when damaged |
-| Summoning Stance (S/M/L) | Held, takes two held slots | ? | ? | Drains its own health very slowly and gains heat; can't do anything else while in the stance |
-| Energy Ballista (L only) | Held | ? | ? | Magic spell with very long range that does piercing damage |
+| Feet (S/M/L) | Worn | 10 / 20 / 35 | | +0.1 / 0.2 / 0.3 speed |
+| Fire Amulet (M only) | Worn | 25 | 60 | Each melee attack within 3 tiles of the wearer, by either side, hit or miss, adds 1 heat to the wearer's team |
+| Summoner's Staff (S/M/L) | Held | | 15 / 35 / 65 | Action: spend 10 / 20 / 40 mana to add 15 / 35 / 80 heat; every 2 / 3 / 4 s |
+| Fervor (S/L only) | Internal | | 15 / 45 | Adds heat equal to 10 / 25% of the damage it takes (after DR) |
+| Summoning Stance (S/M/L) | Held, takes two held slots | | 15 / 35 / 60 | In the stance: loses 0.5 / 1 / 2 HP and adds 4 / 9 / 20 heat per second; can't move, attack or cast. Entering or leaving it is the creature's action. |
+| Energy Ballista (L only) | Held | 20 | 90 | Magic spell: 60 piercing damage for 50 mana; every 5 s; accuracy 110; range 18 |
 
 So far a lot of these are basic items rather than amphibian items, and that's fine; a lot of them will end up general (hence plain names like "Feet").
 
