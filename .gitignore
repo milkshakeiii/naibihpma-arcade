@@ -51,3 +51,6 @@ worldspan/web-js/worldspan.js
 worldspan/web-js/parity/out/
 worldspan/web-js/tests/shots/
 worldspan/web-js/nb/raw/
+
+# Creature Fitter playtest screenshots
+creature-fitter/web/tests/shots/

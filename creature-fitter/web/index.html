@@ -1,0 +1,2167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Creature Fitter playtest</title>
+<style>
+/* VOICE: the game alone, as Henry's DOS rules have it; nothing around it.
+   IDEA: a 1990s VGA monitor: one exact-pixel picture on black.
+   PICTURE: the game's own frame: 640x360 on a desktop, the screen's shape on a phone.
+   COLOUR and TYPE: black, and the game's palette and 5x7 font; no page type.
+   LAYOUT: full-screen canvas; turned a quarter on an upright phone. */
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+canvas {
+  display: block; position: fixed; left: 0; top: 0; width: 100vw; height: 100vh;
+  touch-action: none; outline: none; -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+#noteform { position: fixed; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; margin: 0; }
+#note {
+  width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px;
+  background: transparent; color: transparent; caret-color: transparent;
+}
+</style>
+</head>
+<body>
+<canvas id="screen" tabindex="0" aria-label="Creature Fitter playtest: amphibian teams fight to break each other's summoning stone"></canvas>
+<form id="noteform" autocomplete="off"><input id="note" type="text" enterkeyhint="done" autocapitalize="sentences" aria-label="Note"></form>
+<script>
+// Creature Fitter game data, from design/data.md (Henry's decisions) and design/points-draft.md
+// (Claude's draft point costs, under review). Sizes are S, M, L, or '-' for one-size items.
+const CF_DATA = (() => {
+  'use strict';
+  const SIZES = ['S', 'M', 'L'];
+  // Build an item's sizes from per-size arrays (null where a size doesn't exist).
+  function sized(sizes, fn) {
+    const out = {};
+    sizes.forEach((s, i) => { if (s) out[s] = fn(i); });
+    return out;
+  }
+  const items = [];
+  function item(id, name, slot, sizes, kind, extra) {
+    items.push(Object.assign({ id, name, slot, kind, sizes }, extra || {}));
+  }
+  const SML = SIZES;
+  const ONE = ['-'];
+
+  // ---- internal stat items ----
+  item('heart', 'Heart', 'internal', sized(SML, (i) => ({ points: [6, 14, 26][i], body: [25, 50, 85][i], mind: 0,
+    stats: { maxHp: [45, 125, 225][i], hpRegen: [0, 1, 2][i] } })), 'stat');
+  item('spirit', 'Spirit', 'internal', sized(SML, (i) => ({ points: [6, 14, 26][i], body: 0, mind: [25, 50, 85][i],
+    stats: { maxMana: [30, 80, 150][i], manaRegen: [1, 2, 4][i] } })), 'stat');
+  item('learning', 'Learning', 'internal', sized(ONE, () => ({ points: 6, body: 10, mind: 0, stats: { mind: 30 } })), 'stat');
+  item('training', 'Training', 'internal', sized(ONE, () => ({ points: 6, body: 0, mind: 10, stats: { body: 30 } })), 'stat');
+  item('eyes', 'Eyes', 'internal', sized(SML, (i) => ({ points: [5, 10, 17][i], body: 0, mind: [10, 20, 35][i],
+    stats: { accPct: [15, 25, 40][i] } })), 'stat');
+  item('muscle', 'Muscle', 'internal', sized(SML, (i) => ({ points: [5, 10, 17][i], body: [10, 20, 35][i], mind: 0,
+    stats: { weaponPct: [10, 18, 30][i] } })), 'stat');
+  item('focus', 'Focus', 'internal', sized(SML, (i) => ({ points: [5, 10, 17][i], body: 0, mind: [10, 20, 35][i],
+    stats: { spellPct: [10, 18, 30][i] } })), 'stat');
+  item('reflexes', 'Reflexes', 'internal', sized(SML, (i) => ({ points: [6, 12, 20][i], body: [10, 25, 45][i], mind: 0,
+    stats: { dodge: [30, 60, 100][i] } })), 'stat');
+  item('bravery', 'Bravery', 'internal', sized(SML, (i) => ({ points: [5, 10, 16][i], body: 0, mind: [10, 25, 45][i],
+    stats: { dr: { slashing: [3, 5, 8][i], bludgeoning: [3, 5, 8][i] } } })), 'stat');
+  item('fervor', 'Fervor', 'internal', sized(['S', null, 'L'], (i) => ({ points: [6, 0, 18][i], body: 0, mind: [15, 0, 45][i],
+    stats: { fervorPct: [10, 0, 25][i] } })), 'stat');
+  // fancy internals
+  item('hunters_eyes', "Hunter's Eyes", 'internal', sized(SML, (i) => ({ points: [10, 20, 34][i], body: 0, mind: [10, 20, 35][i],
+    stats: { accPct: [15, 25, 40][i], weaponPct: [5, 9, 15][i] } })), 'stat', { fancy: true });
+  item('berserker_muscle', 'Berserker Muscle', 'internal', sized(SML, (i) => ({ points: [10, 20, 34][i], body: [10, 20, 35][i], mind: 0,
+    stats: { weaponPct: [10, 18, 30][i], atkSpeedPct: [5, 9, 15][i] } })), 'stat', { fancy: true });
+  item('arcane_focus', 'Arcane Focus', 'internal', sized(SML, (i) => ({ points: [10, 20, 34][i], body: 0, mind: [10, 20, 35][i],
+    stats: { spellPct: [10, 18, 30][i], manaRegen: [1, 1, 2][i] } })), 'stat', { fancy: true });
+  item('quicksilver', 'Quicksilver Reflexes', 'internal', sized(SML, (i) => ({ points: [12, 24, 40][i], body: [10, 25, 45][i], mind: 0,
+    stats: { dodge: [30, 60, 100][i], speed: [0.05, 0.1, 0.15][i] } })), 'stat', { fancy: true });
+  item('great_heart', 'Great Heart', 'internal', sized(SML, (i) => ({ points: [12, 28, 52][i], body: [25, 50, 85][i], mind: 0,
+    stats: { maxHp: [45, 125, 225][i], hpRegen: [0, 1, 2][i], maxMana: [15, 40, 75][i] } })), 'stat', { fancy: true });
+  item('deep_spirit', 'Deep Spirit', 'internal', sized(SML, (i) => ({ points: [12, 28, 52][i], body: 0, mind: [25, 50, 85][i],
+    stats: { maxMana: [30, 80, 150][i], manaRegen: [1, 2, 4][i], maxHp: [20, 60, 110][i] } })), 'stat', { fancy: true });
+  item('discipline', 'Discipline', 'internal', sized(ONE, () => ({ points: 12, body: 10, mind: 0, stats: { mind: 30, body: 15 } })), 'stat', { fancy: true });
+
+  // ---- worn ----
+  item('armor', 'Armor', 'worn', sized(SML, (i) => ({ points: [6, 13, 24][i], body: [15, 35, 70][i], mind: 0,
+    stats: { dr: { slashing: [3, 6, 10][i], piercing: [3, 6, 10][i], bludgeoning: [3, 6, 10][i] }, dodgeMult: [1, 1, 0.75][i] } })), 'stat');
+  [['frost_ward', 'Frost Ward', 'cold'], ['fire_ward', 'Fire Ward', 'fire'], ['shock_ward', 'Shock Ward', 'lightning'],
+    ['acid_ward', 'Acid Ward', 'acid'], ['poison_ward', 'Poison Ward', 'poison']].forEach(([id, name, el]) =>
+    item(id, name, 'worn', sized(SML, (i) => ({ points: [4, 8, 14][i], body: 0, mind: [10, 25, 45][i],
+      stats: { dr: { [el]: [4, 8, 14][i] } } })), 'stat'));
+  item('thick_skin', 'Thick Skin', 'worn', sized(['M'], () => ({ points: 12, body: 30, mind: 0,
+    stats: { dr: { piercing: 6, bludgeoning: 6 } } })), 'stat');
+  item('cloak', 'Cloak', 'worn', sized(SML, (i) => ({ points: [6, 12, 20][i], body: 0, mind: [10, 20, 35][i],
+    stats: { dodge: [20, 40, 70][i] } })), 'stat');
+  item('shadow_cloak', 'Shadow Cloak', 'worn', sized(SML, (i) => ({ points: [12, 24, 40][i], body: 0, mind: [10, 20, 35][i],
+    stats: { dodge: [20, 40, 70][i], speed: [0.05, 0.1, 0.15][i] } })), 'stat', { fancy: true });
+  item('grips', 'Grips', 'worn', sized(SML, (i) => ({ points: [6, 12, 20][i], body: [10, 20, 35][i], mind: 0,
+    stats: { atkSpeedPct: [10, 18, 30][i] } })), 'stat');
+  item('feet', 'Feet', 'worn', sized(SML, (i) => ({ points: [4, 8, 13][i], body: [10, 20, 35][i], mind: 0,
+    stats: { speed: [0.1, 0.2, 0.3][i] } })), 'stat');
+  item('poison_glands', 'Poison Glands', 'worn', sized(SML, (i) => ({ points: [5, 10, 17][i], body: [10, 20, 35][i], mind: 0,
+    stats: { poisonOnHit: [3, 6, 10][i] } })), 'stat');
+  item('water_amulet', 'Water Amulet', 'worn', sized(SML, (i) => ({ points: [8, 16, 28][i], body: 0, mind: [15, 30, 55][i],
+    aura: { kind: 'regen', radius: [3, 4, 5][i], pct: [0.5, 1, 1.5][i] } })), 'aura');
+  item('fire_amulet', 'Fire Amulet', 'worn', sized(['M'], () => ({ points: 20, body: 25, mind: 60,
+    aura: { kind: 'meleeHeat', radius: 3, heat: 1 } })), 'aura');
+
+  // ---- held: weapons ----
+  function weapon(id, name, sizes, f, extra) {
+    item(id, name, (extra && extra.slot) || 'held', sized(sizes, f), 'weapon', Object.assign({ weapon: true }, extra || {}));
+  }
+  weapon('short_sword', 'Short Sword', ONE, () => ({ points: 8, body: 15, mind: 5,
+    action: { kind: 'attack', dmg: 10, type: 'piercing', every: 1, acc: 100, reach: 1 } }));
+  weapon('longsword', 'Longsword', ONE, () => ({ points: 14, body: 40, mind: 10,
+    action: { kind: 'attack', dmg: 18, type: 'slashing', every: 1.5, acc: 75, reach: 1 } }));
+  weapon('greatsword', 'Greatsword', ONE, () => ({ points: 22, body: 80, mind: 15,
+    action: { kind: 'attack', dmg: 40, type: 'slashing', every: 2.5, acc: 50, reach: 1 } }));
+  weapon('spear', 'Spear', SML, (i) => ({ points: [8, 14, 24][i], body: [12, 35, 70][i], mind: [5, 10, 15][i],
+    action: { kind: 'attack', dmg: [9, 16, 30][i], type: 'piercing', every: [1, 1.4, 2.2][i], acc: [105, 85, 60][i], reach: [1, 1, 2][i] } }));
+  weapon('slingshot', 'Slingshot', ['S', 'M'], (i) => ({ points: [6, 12][i], body: [10, 25][i], mind: [5, 10][i],
+    action: { kind: 'attack', dmg: [6, 12][i], type: 'bludgeoning', every: [1.2, 1.8][i], acc: [90, 75][i], range: [5, 7][i] } }));
+  weapon('bow', 'Bow and Arrow', SML, (i) => ({ points: [12, 22, 36][i], body: [25, 55, 100][i], mind: [15, 25, 35][i],
+    action: { kind: 'attack', dmg: [9, 16, 30][i], type: 'piercing', every: [1.2, 1.6, 2.2][i], acc: [100, 85, 70][i], range: [7, 9, 11][i] } }),
+    { slot: 'held+worn' });
+  weapon('rapier', 'Rapier', ONE, () => ({ points: 16, body: 15, mind: 5,
+    action: { kind: 'attack', dmg: 12, type: 'piercing', every: 0.9, acc: 120, reach: 1 } }), { fancy: true });
+  weapon('glaive', 'Glaive', ONE, () => ({ points: 44, body: 80, mind: 15,
+    action: { kind: 'attack', dmg: 40, type: 'slashing', every: 2.5, acc: 60, reach: 2 } }), { fancy: true });
+  item('shield', 'Shield', 'held', sized(SML, (i) => ({ points: [7, 14, 24][i], body: [15, 35, 65][i], mind: 0,
+    stats: { dr: { slashing: [4, 7, 12][i], piercing: [4, 7, 12][i] } } })), 'stat');
+
+  // ---- held: spells ----
+  function spell(id, name, sizes, f, extra) {
+    item(id, name, 'held', sized(sizes, f), 'spell', Object.assign({ spell: true }, extra || {}));
+  }
+  [['frost_bolt', 'Frost Bolt', 'cold'], ['fire_bolt', 'Fire Bolt', 'fire'], ['shock_bolt', 'Shock Bolt', 'lightning']].forEach(([id, name, el]) =>
+    spell(id, name, SML, (i) => ({ points: [8, 16, 30][i], body: [0, 5, 10][i], mind: [20, 45, 80][i],
+      action: { kind: 'bolt', dmg: [25, 55, 120][i], type: el, mana: [10, 20, 40][i], cd: [2, 3, 4][i], acc: [120, 100, 80][i], range: [6, 7, 8][i] } })));
+  [['acid_splash', 'Acid Splash', 'acid'], ['fireball', 'Fireball', 'fire']].forEach(([id, name, el]) =>
+    spell(id, name, ['M', 'L'], (i) => ({ points: [20, 36][i], body: [5, 10][i], mind: [55, 95][i],
+      action: { kind: 'area', dmg: [35, 75][i], type: el, mana: [30, 60][i], area: [3, 5][i], cd: [4, 6][i], acc: [90, 70][i], range: [6, 7][i] } })));
+  spell('hold', 'Hold', ['M', 'L'], (i) => ({ points: [24, 40][i], body: 0, mind: [60, 100][i],
+    action: { kind: 'hold', mana: [40, 70][i], dur: [3, 5][i], cd: [10, 12][i], acc: [90, 80][i], range: [6, 7][i] } }), { fancy: true });
+  spell('mana_flood', 'Mana Flood', ['M', 'L'], (i) => ({ points: [18, 32][i], body: 0, mind: [50, 90][i],
+    action: { kind: 'flood', mana: [30, 60][i], amount: [60, 150][i], cd: [6, 8][i], acc: [100, 90][i], range: [6, 7][i] } }), { fancy: true });
+  spell('chain_lightning', 'Chain Lightning', ['L'], () => ({ points: 40, body: 10, mind: 95,
+    action: { kind: 'chain', dmg: 80, type: 'lightning', mana: 60, cd: 6, acc: 90, range: 7, jumps: 2, jumpDmg: 40, jumpRange: 3 } }), { fancy: true });
+  spell('energy_ballista', 'Energy Ballista', ['L'], () => ({ points: 34, body: 20, mind: 90,
+    action: { kind: 'bolt', dmg: 60, type: 'piercing', mana: 50, cd: 5, acc: 110, range: 18 } }));
+
+  // ---- held: heat ----
+  item('staff', "Summoner's Staff", 'held', sized(SML, (i) => ({ points: [8, 16, 28][i], body: 0, mind: [15, 35, 65][i],
+    action: { kind: 'heat', mana: [10, 20, 40][i], heat: [15, 35, 80][i], cd: [2, 3, 4][i] } })), 'heat');
+  item('stance', 'Summoning Stance', 'held2', sized(SML, (i) => ({ points: [8, 16, 28][i], body: 0, mind: [15, 35, 60][i],
+    action: { kind: 'stance', hpLoss: [0.5, 1, 2][i], heat: [4, 9, 20][i] } })), 'heat');
+
+  const species = {
+    newt: { name: 'Newt', size: 1, slots: { held: 2, worn: 2, internal: 2 }, mind: 75, body: 75, speed: 1.5, points: 20,
+      passive: 'Dodge from its internal items is 25% stronger.' },
+    toad: { name: 'Toad', size: 2, slots: { held: 2, worn: 3, internal: 3 }, mind: 50, body: 150, speed: 1.0, points: 30,
+      passive: 'Gains mana equal to 10% of HP lost; +20% HP regen from effects that raise it.' },
+    axolotl: { name: 'Axolotl', size: 1, slots: { held: 4, worn: 1, internal: 2 }, mind: 110, body: 40, speed: 1.0, points: 35,
+      passive: 'Regeneration: heals HP equal to 25% of the mana it spends.' },
+    salamander: { name: 'Salamander', size: 2, slots: { held: 4, worn: 4, internal: 4 }, mind: 150, body: 150, speed: 1.2, points: 50,
+      passive: '+30% fire damage; takes 5 less fire damage.' },
+    frog: { name: 'Frog', size: 1, slots: { held: 4, worn: 2, internal: 3 }, mind: 80, body: 160, speed: 1.6, points: 55,
+      passive: 'Leap: moves over other creatures and never provokes attacks of opportunity.' },
+    olm: { name: 'Olm', size: 1, slots: { held: 1, worn: 4, internal: 6 }, mind: 200, body: 60, speed: 0.8, points: 60,
+      passive: 'Can wear held spell items in its worn slots.' },
+    caecilian: { name: 'Giant Caecilian', size: 3, slots: { held: 0, worn: 8, internal: 8 }, mind: 200, body: 200, speed: 0.6, points: 80,
+      passive: 'Can wear weapons in its worn slots; +30% max HP and mana from internal items.' },
+  };
+  const byId = {};
+  for (const it of items) byId[it.id] = it;
+  return {
+    budget: 850, maxDiscount: 0.6, stoneHp: 1500, heatMax: 1000,
+    species, items, byId,
+    damageTypes: ['slashing', 'piercing', 'bludgeoning', 'fire', 'cold', 'lightning', 'acid', 'poison'],
+  };
+})();
+if (typeof module !== 'undefined') module.exports = CF_DATA;
+
+</script>
+<script>
+// Creature Fitter: fitting rules, creature stats, the battle simulation and the first solver.
+// Deterministic for a given seed. 30 simulation ticks per second; the page draws at 15 FPS.
+const CF_ENGINE = (() => {
+  'use strict';
+  const D = typeof CF_DATA !== 'undefined' ? CF_DATA : require('./data.js');
+  const TPS = 30;
+  const STACK = [1, 1, 0.3, 0.1];            // the 1st and 2nd of an item stack fully, then severe diminishing returns
+  const stackFactor = (k) => (k < STACK.length ? STACK[k] : STACK[STACK.length - 1]);
+  const OVERTIME_AT = 150, TIME_LIMIT = 300; // seconds
+  const REACTION_CD = 2;                     // seconds between attacks of opportunity
+
+  // ---- fitting -----------------------------------------------------------------------------
+  // A fit is { species, spot, items: [[itemId, size, slot]] } where slot is the slot type the item sits in.
+  function itemSize(id, size) {
+    const it = D.byId[id];
+    return it && it.sizes[size];
+  }
+  // Which slot types an item may use on a species, and how many of each it takes.
+  function slotOptions(specId, it) {
+    const sp = specId;
+    if (it.slot === 'held+worn') {
+      const opts = [{ held: 1, worn: 1 }];
+      if (sp === 'caecilian') opts.push({ worn: 2 });
+      return opts;
+    }
+    if (it.slot === 'held2') return [{ held: 2 }];
+    const opts = [{ [it.slot]: 1 }];
+    if (it.slot === 'held' && sp === 'olm' && it.spell) opts.push({ worn: 1 });
+    if (it.slot === 'held' && sp === 'caecilian' && it.weapon) opts.push({ worn: 1 });
+    return opts;
+  }
+  function slotUse(specId, entry) {
+    const it = D.byId[entry[0]];
+    const opts = slotOptions(specId, it);
+    const want = entry[2];
+    // entry[2] names the first slot type the item uses; pick the matching option.
+    return opts.find((o) => o[want]) || opts[0];
+  }
+  function fitCost(fit) {
+    let pts = D.species[fit.species].points;
+    for (const [id, size] of fit.items) pts += itemSize(id, size).points;
+    return pts;
+  }
+  function placedCost(fit) {
+    return Math.round(fitCost(fit) * (1 - D.maxDiscount * (fit.spot || 0) / D.heatMax));
+  }
+  function teamCost(team) {
+    return team.creatures.reduce((a, f) => a + placedCost(f), 0);
+  }
+
+  // Stats from a fit: everything comes from items except base speed; species passives apply.
+  function computeStats(fit) {
+    const sp = D.species[fit.species];
+    const s = {
+      mindMax: sp.mind, bodyMax: sp.body, mindUsed: 0, bodyUsed: 0,
+      maxHp: 0, hpRegen: 0, maxMana: 0, manaRegen: 0, dodge: 0, dodgeMult: 1,
+      accPct: 0, weaponPct: 0, spellPct: 0, atkSpeedPct: 0, speed: sp.speed,
+      dr: {}, poisonOnHit: 0, fervorPct: 0, actions: [], auras: [],
+      slots: { held: 0, worn: 0, internal: 0 }, errors: [],
+    };
+    const count = {};
+    const internalHp = { hp: 0, mana: 0 };
+    for (const entry of fit.items) {
+      const [id, size] = entry;
+      const it = D.byId[id], v = itemSize(id, size);
+      if (!it || !v) { s.errors.push('unknown item ' + id + ' ' + size); continue; }
+      const use = slotUse(fit.species, entry);
+      for (const k in use) s.slots[k] += use[k];
+      s.mindUsed += v.mind; s.bodyUsed += v.body;
+      const k = (count[id] = (count[id] || 0) + 1) - 1;
+      const f = stackFactor(k);
+      const st = v.stats || {};
+      const inInternal = (use.internal || 0) > 0;
+      for (const key in st) {
+        if (key === 'dr') {
+          for (const t in st.dr) s.dr[t] = (s.dr[t] || 0) + st.dr[t] * f;
+        } else if (key === 'dodgeMult') {
+          s.dodgeMult *= st.dodgeMult;
+        } else if (key === 'mind') {
+          s.mindMax += st.mind * f;
+        } else if (key === 'body') {
+          s.bodyMax += st.body * f;
+        } else if (key === 'dodge') {
+          s.dodge += st.dodge * f * (fit.species === 'newt' && inInternal ? 1.25 : 1);
+        } else if (key === 'maxHp' || key === 'maxMana') {
+          s[key] += st[key] * f;
+          if (inInternal) internalHp[key === 'maxHp' ? 'hp' : 'mana'] += st[key] * f;
+        } else {
+          s[key] += st[key] * f;
+        }
+      }
+      if (v.action) s.actions.push(Object.assign({ itemId: id, size, name: it.name }, v.action));
+      if (v.aura) s.auras.push(Object.assign({ itemId: id, size }, v.aura));
+    }
+    if (fit.species === 'caecilian') { s.maxHp += internalHp.hp * 0.3; s.maxMana += internalHp.mana * 0.3; }
+    if (fit.species === 'toad') s.hpRegen *= 1.2;
+    if (fit.species === 'salamander') s.dr.fire = (s.dr.fire || 0) + 5;
+    s.dodge *= s.dodgeMult;
+    s.maxHp = Math.round(s.maxHp); s.maxMana = Math.round(s.maxMana);
+    for (const k of ['held', 'worn', 'internal']) {
+      if (s.slots[k] > sp.slots[k]) s.errors.push(`too many ${k} items (${s.slots[k]} of ${sp.slots[k]})`);
+    }
+    if (s.mindUsed > s.mindMax + 1e-9) s.errors.push(`over mind (${s.mindUsed} of ${Math.round(s.mindMax)})`);
+    if (s.bodyUsed > s.bodyMax + 1e-9) s.errors.push(`over body (${s.bodyUsed} of ${Math.round(s.bodyMax)})`);
+    if (s.maxHp < 1) s.errors.push('no health: fit a heart or another item with max HP');
+    s.ok = s.errors.length === 0;
+    return s;
+  }
+  function teamErrors(team) {
+    const errs = [];
+    const cost = teamCost(team);
+    if (cost > D.budget) errs.push(`over budget (${cost} of ${D.budget})`);
+    if (!team.creatures.some((f) => (f.spot || 0) === 0)) errs.push('no starting creature (one needs to sit at the bottom of the thermometer)');
+    team.creatures.forEach((f, i) => {
+      const s = computeStats(f);
+      for (const e of s.errors) errs.push(`${i + 1}. ${D.species[f.species].name}: ${e}`);
+    });
+    return errs;
+  }
+
+  // ---- maps ---------------------------------------------------------------------------------
+  const SHAPES = ['Open field', '2 lanes', '3 lanes', 'S shape', 'Rooms', 'Dense spotted', 'Light spotted',
+    'Single choke point', 'Lake', 'C shape', 'Manhattan blocks', 'Few 4x1 walls', 'Arena'];
+  const MAP_SIZES = { S: [22, 11], M: [26, 13], L: [30, 15] };
+  function rngFrom(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  // Maps are mirrored left to right (the S shape is turned half around instead); the stones sit at the
+  // left and right middles. Every passage is at least three tiles wide so the biggest creatures get through.
+  function makeMap(shape, sizeKey, seed) {
+    // Random shapes retry until the biggest creature can cross.
+    for (let k = 0; k < 40; k++) {
+      const m = buildMap(shape, sizeKey, (seed || 7) + k * 101);
+      if (passable(m, 3) || k === 39) return m;
+    }
+  }
+  function buildMap(shape, sizeKey, seed) {
+    const [w, h] = MAP_SIZES[sizeKey];
+    const g = new Uint8Array(w * h);
+    const rnd = rngFrom(seed || 7);
+    const half = Math.ceil(w / 2);
+    let turned = false;
+    const put = (x, y) => { if (x >= 0 && y >= 0 && x < w && y < h) g[y * w + x] = 1; };
+    const set = (x, y) => { put(x, y); if (turned) put(w - 1 - x, h - 1 - y); else put(w - 1 - x, y); };
+    const rect = (x, y, rw, rh) => { for (let j = y; j < y + rh; j++) for (let i = x; i < x + rw; i++) set(i, j); };
+    const cy = Math.floor(h / 2), mid = Math.floor(w / 2);
+    switch (shape) {
+      case 'Open field': break;
+      case '2 lanes': rect(6, cy, half - 6, 1); break;
+      case '3 lanes': { const a = Math.floor(h / 3), b = h - 1 - Math.floor(h / 3); rect(6, a, half - 6, 1); rect(6, b, half - 6, 1); break; }
+      case 'S shape': turned = true; rect(Math.floor(w / 3), 0, 2, h - 4); break;
+      case 'Rooms': {
+        const a = Math.floor(w * 0.3), t = Math.floor(h / 3), u = h - 1 - Math.floor(h / 3);
+        for (let y = 0; y < h; y++) if (Math.abs(y - cy) > 1) set(a, y);
+        for (let x = a; x < half; x++) if (x < mid - 1 || x > mid + 1) { set(x, t); set(x, u); }
+        break;
+      }
+      case 'Dense spotted': case 'Light spotted': {
+        const n = shape === 'Dense spotted' ? 9 : 4;
+        for (let k = 0; k < n; k++) {
+          const x = 5 + Math.floor(rnd() * (half - 6)), y = Math.floor(rnd() * h);
+          set(x, y); if (shape === 'Dense spotted' || rnd() < 0.5) set(x + 1, y);
+        }
+        break;
+      }
+      case 'Single choke point': for (let y = 0; y < h; y++) if (Math.abs(y - cy) > 1) { set(mid - 1, y); } break;
+      case 'Lake': {
+        const r = cy - 3.5; // at least four open rows above and below
+        for (let y = 0; y < h; y++) for (let x = 0; x < half; x++) if ((x - mid + 0.5) ** 2 / 3 + (y - cy) ** 2 <= r * r) set(x, y);
+        break;
+      }
+      case 'C shape': // the field bends around a wall hanging from the top edge
+        rect(mid - 1, 0, 1, h - 4); rect(mid - 4, h - 5, 3, 1);
+        break;
+      case 'Manhattan blocks':
+        for (let by = 1; by < h - 1; by += 5) for (let bx = 5; bx < half - 1; bx += 5) rect(bx, by, 2, 2);
+        break;
+      case 'Few 4x1 walls': {
+        rect(7, 2, 4, 1); rect(Math.floor(w * 0.36), cy + 2, 1, 4); rect(Math.floor(w * 0.3), h - 3, 4, 1); rect(mid - 2, Math.floor(h / 4), 1, 2);
+        break;
+      }
+      case 'Arena': {
+        for (let y = 0; y < h; y++) for (let x = 0; x < half; x++) {
+          const e = ((x - mid + 0.5) / (mid + 0.5)) ** 2 + ((y - cy) / (cy + 0.6)) ** 2;
+          if (e > 1) set(x, y);
+        }
+        rect(mid - 4, cy - 2, 1, 1); rect(mid - 4, cy + 2, 1, 1);
+        break;
+      }
+    }
+    // Stones and starting zones stay clear.
+    const stones = [{ x: 1, y: cy - 1 }, { x: w - 3, y: cy - 1 }];
+    for (const st of stones) for (let j = st.y - 3; j <= st.y + 4; j++) for (let i = st.x - 1; i <= st.x + 4; i++) {
+      if (i >= 0 && j >= 0 && i < w && j < h) { g[j * w + i] = 0; }
+    }
+    return { shape, sizeKey, w, h, g, stones };
+  }
+  // Can a 3x3 creature get from one stone to the other?
+  function passable(map, size) {
+    const { w, h, g } = map;
+    const ok = (x, y) => { if (x < 0 || y < 0 || x + size > w || y + size > h) return false;
+      for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) if (g[(y + j) * w + x + i]) return false; return true; };
+    const start = [map.stones[0].x + 2, Math.max(0, map.stones[0].y - 1)];
+    let sx = -1, sy = -1;
+    for (let y = 0; y < h && sx < 0; y++) for (let x = 0; x < 6 && sx < 0; x++) if (ok(x, y)) { sx = x; sy = y; }
+    if (sx < 0) return false;
+    const seen = new Uint8Array(w * h); const q = [[sx, sy]]; seen[sy * w + sx] = 1;
+    while (q.length) {
+      const [x, y] = q.shift();
+      if (x + size >= w - 5) return true;
+      for (const [dx, dy] of DIR8) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || seen[ny * w + nx] || !ok(nx, ny)) continue;
+        if (dx && dy && (!ok(x + dx, y) || !ok(x, y + dy))) continue;
+        seen[ny * w + nx] = 1; q.push([nx, ny]);
+      }
+    }
+    return false;
+  }
+  const DIR8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+
+  // ---- battle -------------------------------------------------------------------------------
+  function gap(a, b) {
+    const dx = Math.max(0, b.x - (a.x + a.s - 1), a.x - (b.x + b.s - 1));
+    const dy = Math.max(0, b.y - (a.y + a.s - 1), a.y - (b.y + b.s - 1));
+    return Math.max(dx, dy);
+  }
+  function center(a) { return [a.x + (a.s - 1) / 2, a.y + (a.s - 1) / 2]; }
+
+  function newBattle(map, teams, seed) {
+    const B = {
+      map, t: 0, rng: rngFrom(seed || 1), events: [], outcome: null, log: [],
+      teams: teams.map((tm, ti) => ({ name: tm.name, heat: 0, stone: { team: ti, x: map.stones[ti].x, y: map.stones[ti].y, s: 2, hp: D.stoneHp, maxHp: D.stoneHp, isStone: true } })),
+      creatures: [],
+    };
+    let id = 0;
+    teams.forEach((tm, ti) => {
+      tm.creatures.forEach((fit) => {
+        const st = computeStats(fit);
+        B.creatures.push({
+          id: id++, team: ti, species: fit.species, s: D.species[fit.species].size, fit, st, cost: fitCost(fit), spot: fit.spot || 0,
+          spawned: false, alive: false, dead: false, deadHow: null, x: -9, y: -9, hp: st.maxHp, mana: 0,
+          cds: st.actions.map(() => 0), heldUntil: 0, inStance: false, reactionAt: 0, moveAcc: 0, path: null, pathAt: -1,
+          goalKey: '', dealt: 0, kills: 0, heatMade: 0, label: fit.label || D.species[fit.species].name,
+        });
+      });
+    });
+    spawnReady(B);
+    return B;
+  }
+  const occupied = (B, x, y, except) => B.creatures.some((c) => c.alive && c !== except && x >= c.x && x < c.x + c.s && y >= c.y && y < c.y + c.s);
+  const isWall = (B, x, y) => x < 0 || y < 0 || x >= B.map.w || y >= B.map.h || B.map.g[y * B.map.w + x] === 1;
+  const stoneAt = (B, x, y) => B.teams.some((tm) => x >= tm.stone.x && x < tm.stone.x + 2 && y >= tm.stone.y && y < tm.stone.y + 2);
+  function fits(B, c, x, y, ignoreCreatures) {
+    for (let j = 0; j < c.s; j++) for (let i = 0; i < c.s; i++) {
+      const tx = x + i, ty = y + j;
+      if (isWall(B, tx, ty) || stoneAt(B, tx, ty)) return false;
+      if (!ignoreCreatures && occupied(B, tx, ty, c)) return false;
+    }
+    return true;
+  }
+  function spawnReady(B) {
+    for (const c of B.creatures) {
+      if (c.spawned) continue;
+      const tm = B.teams[c.team];
+      if (tm.heat < c.spot) continue;
+      // nearest free spot to the stone
+      const st = tm.stone;
+      let best = null;
+      for (let r = 1; r < 12 && !best; r++) {
+        for (let y = st.y - r - c.s + 1; y <= st.y + 1 + r && !best; y++) for (let x = st.x - r - c.s + 1; x <= st.x + 1 + r && !best; x++) {
+          const d = gap({ x, y, s: c.s }, st);
+          if (d === r && fits(B, c, x, y, false)) best = [x, y];
+        }
+      }
+      if (!best) continue;
+      c.x = best[0]; c.y = best[1]; c.spawned = true; c.alive = true;
+      c.hp = c.st.maxHp; c.mana = 0;
+      B.events.push({ k: 'spawn', c });
+    }
+  }
+  function enemiesOf(B, c) { return B.creatures.filter((o) => o.alive && o.team !== c.team); }
+  function los(B, a, b) {
+    let [x0, y0] = center(a), [x1, y1] = center(b);
+    x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
+    const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+    let err = dx + dy, x = x0, y = y0;
+    for (;;) {
+      if (B.map.g[y * B.map.w + x] === 1) return false;
+      if (x === x1 && y === y1) return true;
+      const e2 = 2 * err;
+      if (e2 >= dy) { err += dy; x += sx; }
+      if (e2 <= dx) { err += dx; y += sy; }
+    }
+  }
+  const area = (c) => c.s * c.s;
+  const isPhysical = (t) => t === 'slashing' || t === 'piercing' || t === 'bludgeoning';
+  function overtimeMult(B) {
+    const sec = B.t / TPS;
+    return sec > OVERTIME_AT ? 1 + 0.02 * (sec - OVERTIME_AT) : 1;
+  }
+  // Damage after DR (and the salamander's fire bonus on the attacker's side, applied by the caller).
+  function applyDamage(B, src, tgt, dmg, type) {
+    if (tgt.isStone) {
+      const d = Math.max(0, dmg);
+      tgt.hp -= d; if (src) src.dealt += d;
+      return d;
+    }
+    const dr = tgt.st.dr[type] || 0;
+    const d = Math.max(0, dmg - dr);
+    if (d <= 0) return 0;
+    tgt.hp -= d;
+    if (src) src.dealt += d;
+    if (tgt.species === 'toad') tgt.mana = Math.min(tgt.st.maxMana, tgt.mana + d * 0.1);
+    if (tgt.st.fervorPct) addHeat(B, tgt.team, d * tgt.st.fervorPct / 100, tgt);
+    if (tgt.hp <= 0 && tgt.alive) kill(B, tgt, src, 'killed');
+    return d;
+  }
+  function kill(B, c, src, how) {
+    c.alive = false; c.dead = true; c.deadHow = how; c.inStance = false;
+    if (src) src.kills++;
+    B.events.push({ k: 'death', c, how });
+  }
+  function addHeat(B, team, h, src) {
+    const tm = B.teams[team];
+    const before = tm.heat;
+    tm.heat = Math.min(D.heatMax, tm.heat + h);
+    if (src) src.heatMade += tm.heat - before;
+  }
+  function hitChance(c, act, tgt) {
+    const acc = act.acc * (1 + c.st.accPct / 100);
+    const dodge = tgt.isStone ? 0 : tgt.st.dodge / area(tgt);
+    return acc / (acc + dodge);
+  }
+  function dmgMult(c, act, type) {
+    let m = (act.kind === 'attack' ? 1 + c.st.weaponPct / 100 : 1 + c.st.spellPct / 100);
+    if (c.species === 'salamander' && type === 'fire') m *= 1.3;
+    return m * 1;
+  }
+  function meleeHeat(B, attacker) {
+    for (const w of B.creatures) {
+      if (!w.alive) continue;
+      for (const au of w.st.auras) if (au.kind === 'meleeHeat' && gap(w, attacker) <= au.radius) addHeat(B, w.team, au.heat, w);
+    }
+  }
+  function attackOnce(B, c, act, tgt, isAoO) {
+    const melee = !act.range;
+    if (melee) meleeHeat(B, c);
+    const hit = B.rng() < hitChance(c, act, tgt);
+    if (!hit) { B.events.push({ k: 'miss', c, tgt, act }); return 0; }
+    let d = applyDamage(B, c, tgt, act.dmg * dmgMult(c, act, act.type) * overtimeMult(B), act.type);
+    if (c.st.poisonOnHit && isPhysical(act.type) && (tgt.alive || tgt.isStone)) d += applyDamage(B, c, tgt, c.st.poisonOnHit * overtimeMult(B), 'poison');
+    B.events.push({ k: 'hit', c, tgt, act, d, aoo: !!isAoO });
+    return d;
+  }
+  function spellifyAt(c) { return Math.max(2 * c.st.maxMana, 40); }
+
+  function execute(B, c, i, plan) {
+    const act = c.st.actions[i];
+    const sec = TPS;
+    switch (act.kind) {
+      case 'attack':
+        attackOnce(B, c, act, plan.tgt);
+        c.cds[i] = B.t + Math.round(act.every / (1 + c.st.atkSpeedPct / 100) * sec);
+        break;
+      case 'bolt': {
+        spend(c, act.mana);
+        const hit = B.rng() < hitChance(c, act, plan.tgt);
+        if (hit) { const d = applyDamage(B, c, plan.tgt, act.dmg * dmgMult(c, act, act.type) * overtimeMult(B), act.type); B.events.push({ k: 'hit', c, tgt: plan.tgt, act, d, spell: true }); }
+        else B.events.push({ k: 'miss', c, tgt: plan.tgt, act, spell: true });
+        c.cds[i] = B.t + act.cd * sec;
+        break;
+      }
+      case 'area': {
+        spend(c, act.mana);
+        const r = (act.area - 1) / 2, [px, py] = plan.at;
+        const box = { x: px - r, y: py - r, s: act.area };
+        const victims = B.creatures.filter((o) => o.alive && gap(o, box) === 0);
+        const stones = B.teams.map((tm) => tm.stone).filter((st) => gap(st, box) === 0);
+        for (const v of victims.concat(stones)) {
+          const scale = v.isStone ? 1 : act.acc * (1 + c.st.accPct / 100) / (act.acc * (1 + c.st.accPct / 100) + v.st.dodge / area(v));
+          applyDamage(B, c, v, act.dmg * dmgMult(c, act, act.type) * scale * overtimeMult(B), act.type);
+        }
+        B.events.push({ k: 'area', c, box, act });
+        c.cds[i] = B.t + act.cd * sec;
+        break;
+      }
+      case 'chain': {
+        spend(c, act.mana);
+        const first = plan.tgt;
+        const hitT = [first];
+        const fire = (tgt, dmg) => {
+          const hit = B.rng() < hitChance(c, act, tgt);
+          if (hit) { const d = applyDamage(B, c, tgt, dmg * dmgMult(c, act, act.type) * overtimeMult(B), act.type); B.events.push({ k: 'hit', c, tgt, act, d, spell: true }); }
+          else B.events.push({ k: 'miss', c, tgt, act, spell: true });
+        };
+        fire(first, act.dmg);
+        let from = first;
+        for (let j = 0; j < act.jumps; j++) {
+          const next = enemiesOf(B, c).filter((o) => !hitT.includes(o) && gap(o, from) <= act.jumpRange)
+            .sort((a, b) => gap(a, from) - gap(b, from) || a.id - b.id)[0];
+          if (!next) break;
+          hitT.push(next); B.events.push({ k: 'chain', from, to: next });
+          fire(next, act.jumpDmg); from = next;
+        }
+        c.cds[i] = B.t + act.cd * sec;
+        break;
+      }
+      case 'hold': {
+        spend(c, act.mana);
+        if (B.rng() < hitChance(c, act, plan.tgt)) { plan.tgt.heldUntil = B.t + act.dur * sec; plan.tgt.path = null; B.events.push({ k: 'hold', c, tgt: plan.tgt }); }
+        else B.events.push({ k: 'miss', c, tgt: plan.tgt, act, spell: true });
+        c.cds[i] = B.t + act.cd * sec;
+        break;
+      }
+      case 'flood': {
+        spend(c, act.mana);
+        const t = plan.tgt;
+        if (t.team === c.team) {
+          t.mana = Math.min(t.st.maxMana, t.mana + act.amount / 2);
+          B.events.push({ k: 'flood', c, tgt: t, ally: true });
+        } else if (B.rng() < hitChance(c, act, t)) {
+          t.mana += act.amount;
+          B.events.push({ k: 'flood', c, tgt: t });
+          if (t.mana >= spellifyAt(t) && t.alive) kill(B, t, c, 'spellified');
+        } else B.events.push({ k: 'miss', c, tgt: t, act, spell: true });
+        c.cds[i] = B.t + act.cd * sec;
+        break;
+      }
+      case 'heat':
+        spend(c, act.mana);
+        addHeat(B, c.team, act.heat, c);
+        B.events.push({ k: 'heat', c, h: act.heat });
+        c.cds[i] = B.t + act.cd * sec;
+        break;
+      case 'stance':
+        c.inStance = !c.inStance;
+        c.path = null;
+        B.events.push({ k: c.inStance ? 'stanceOn' : 'stanceOff', c });
+        c.cds[i] = B.t + Math.round(0.5 * sec);
+        break;
+    }
+  }
+  function spend(c, mana) {
+    c.mana -= mana;
+    if (c.species === 'axolotl') c.hp = Math.min(c.st.maxHp, c.hp + mana * 0.25);
+  }
+
+  // ---- the solver (first version): score every ready action against every target --------------
+  function threat(B, o) {
+    if (o.isStone) return 0;
+    let dps = 0;
+    for (const a of o.st.actions) {
+      if (a.kind === 'attack') dps += a.dmg / a.every * (1 + o.st.weaponPct / 100) * (1 + o.st.atkSpeedPct / 100);
+      else if (a.kind === 'bolt' || a.kind === 'chain') dps += a.dmg / Math.max(a.cd, a.mana / Math.max(0.5, o.st.manaRegen));
+      else if (a.kind === 'area') dps += a.dmg * 1.5 / Math.max(a.cd, a.mana / Math.max(0.5, o.st.manaRegen));
+      else if (a.kind === 'heat' || a.kind === 'stance') dps += 4;
+      else if (a.kind === 'hold' || a.kind === 'flood') dps += 6;
+    }
+    return dps;
+  }
+  function expectedDamage(B, c, act, tgt, dmg) {
+    const p = hitChance(c, act, tgt);
+    const raw = dmg * dmgMult(c, act, act.type) * overtimeMult(B);
+    const after = tgt.isStone ? raw : Math.max(0, raw - (tgt.st.dr[act.type] || 0));
+    let poison = 0;
+    if (act.kind === 'attack' && c.st.poisonOnHit && !tgt.isStone) poison = Math.max(0, c.st.poisonOnHit - (tgt.st.dr.poison || 0));
+    return p * (after + poison);
+  }
+  function damageValue(B, c, tgt, ed) {
+    if (tgt.isStone) {
+      const defenders = B.creatures.filter((o) => o.alive && o.team === tgt.team).length;
+      return ed * (defenders ? 0.7 : 2.5);
+    }
+    const kill = ed >= tgt.hp ? tgt.cost * 0.6 : 0;
+    return ed * (1 + 3 * threat(B, tgt) / Math.max(20, tgt.hp)) + kill;
+  }
+  function inReach(B, c, act, tgt) {
+    if (act.range) return gap(c, tgt) <= act.range && los(B, c, tgt);
+    return gap(c, tgt) <= (act.reach || 1);
+  }
+  // What a point of heat is worth now: the points of the creatures waiting in the next 200 degrees, per degree.
+  function pendingSpawnValue(B, team) {
+    const tm = B.teams[team];
+    let pts = 0;
+    for (const o of B.creatures) if (o.team === team && !o.spawned && o.spot <= tm.heat + 200) pts += o.cost;
+    return Math.min(4, 2 * pts / 200);
+  }
+  function planAction(B, c) {
+    let best = null;
+    const foes = enemiesOf(B, c).concat([B.teams[1 - c.team].stone]);
+    const friends = B.creatures.filter((o) => o.alive && o.team === c.team);
+    // A creature that can make heat while creatures are waiting saves its mana for that.
+    const heatAct = c.st.actions.find((a) => a.kind === 'heat');
+    const reserve = heatAct && pendingSpawnValue(B, c.team) > 0 ? heatAct.mana : 0;
+    c.st.actions.forEach((act, i) => {
+      if (B.t < c.cds[i]) return;
+      if (act.mana && c.mana < act.mana + (act.kind === 'heat' ? 0 : reserve)) return;
+      if (c.inStance && act.kind !== 'stance') return;
+      const consider = (u, plan) => { if (u > 0 && (!best || u > best.u)) best = Object.assign({ u, i }, plan); };
+      const manaCost = (act.mana || 0) * 0.15;
+      switch (act.kind) {
+        case 'attack':
+          for (const t of foes) if (inReach(B, c, act, t)) consider(damageValue(B, c, t, expectedDamage(B, c, act, t, act.dmg)), { tgt: t });
+          break;
+        case 'bolt':
+          for (const t of foes) if (inReach(B, c, act, t)) consider(damageValue(B, c, t, expectedDamage(B, c, act, t, act.dmg)) - manaCost, { tgt: t });
+          break;
+        case 'chain':
+          for (const t of foes) if (!t.isStone && inReach(B, c, act, t)) {
+            const extra = enemiesOf(B, c).filter((o) => o !== t && gap(o, t) <= act.jumpRange).length;
+            consider(damageValue(B, c, t, expectedDamage(B, c, act, t, act.dmg)) + Math.min(2, extra) * act.jumpDmg * 0.6 - manaCost, { tgt: t });
+          }
+          break;
+        case 'area': {
+          const r = (act.area - 1) / 2;
+          for (const t of foes) {
+            const [tx, ty] = center(t);
+            const at = [Math.round(tx), Math.round(ty)];
+            const probe = { x: at[0], y: at[1], s: 1 };
+            if (gap(c, probe) > act.range || !los(B, c, probe)) continue;
+            const box = { x: at[0] - r, y: at[1] - r, s: act.area };
+            let u = -manaCost;
+            for (const o of B.creatures.filter((q) => q.alive && gap(q, box) === 0)) {
+              const sc = act.acc / (act.acc + o.st.dodge / area(o));
+              const ed = Math.max(0, act.dmg * dmgMult(c, act, act.type) * sc - (o.st.dr[act.type] || 0));
+              u += o.team === c.team ? -1.6 * ed - (ed >= o.hp ? o.cost : 0) : damageValue(B, c, o, ed);
+            }
+            if (t.isStone) u += act.dmg * 0.7;
+            consider(u, { at });
+          }
+          break;
+        }
+        case 'hold':
+          for (const t of enemiesOf(B, c)) if (inReach(B, c, act, t) && t.heldUntil <= B.t && !t.inStance) {
+            consider(hitChance(c, act, t) * threat(B, t) * act.dur * 2.5 - manaCost, { tgt: t });
+          }
+          break;
+        case 'flood':
+          for (const t of enemiesOf(B, c)) if (inReach(B, c, act, t)) {
+            const p = hitChance(c, act, t);
+            const left = spellifyAt(t) - t.mana;
+            const u = act.amount >= left ? p * (t.cost * 1.2 + 20) : p * (act.amount / left) * t.cost * 0.5;
+            consider(u - manaCost, { tgt: t });
+          }
+          for (const t of friends) if (t !== c && gap(c, t) <= act.range && t.st.maxMana > 0 && t.mana < t.st.maxMana * 0.4 &&
+            t.st.actions.some((a) => a.mana)) consider(Math.min(act.amount / 2, t.st.maxMana - t.mana) * 0.2 - manaCost * 0.5, { tgt: t });
+          break;
+        case 'heat': {
+          const v = pendingSpawnValue(B, c.team);
+          consider(act.heat * v - manaCost, {});
+          break;
+        }
+        case 'stance': {
+          const near = enemiesOf(B, c).some((o) => gap(o, c) <= 5);
+          if (c.inStance) { if (near || c.hp < c.st.maxHp * 0.3 || pendingSpawnValue(B, c.team) === 0) consider(50, {}); }
+          else if (!near && c.hp > c.st.maxHp * 0.5 && pendingSpawnValue(B, c.team) > 0) consider(act.heat * 3 * pendingSpawnValue(B, c.team), {});
+          break;
+        }
+      }
+    });
+    return best;
+  }
+  // Where the creature wants to stand, as a test on positions, and what it's going for.
+  function goalFor(B, c) {
+    const acts = c.st.actions;
+    const dmgActs = acts.filter((a) => a.kind === 'attack' || a.kind === 'bolt' || a.kind === 'chain' || a.kind === 'area' || a.kind === 'hold' || a.kind === 'flood');
+    const foes = enemiesOf(B, c);
+    const stone = B.teams[1 - c.team].stone, home = B.teams[c.team].stone;
+    if (!dmgActs.length || (acts.some((a) => a.kind === 'heat') && pendingSpawnValue(B, c.team) > 0)) {
+      // support: stay near home, out of reach of enemies
+      return { key: 'home', test: (x, y) => gap({ x, y, s: c.s }, home) <= 3, tgt: home };
+    }
+    const meleeActs = dmgActs.filter((a) => a.kind === 'attack' && !a.range);
+    const reach = meleeActs.length ? Math.max(...meleeActs.map((a) => a.reach || 1)) : 0;
+    const range = Math.max(0, ...dmgActs.filter((a) => a.range).map((a) => a.range));
+    // choose a target: value against distance
+    let tgt = null, bestScore = -1;
+    for (const t of foes.concat([stone])) {
+      const dist = gap(c, t);
+      const base = t.isStone ? (foes.length ? 25 : 1e6) : (10 + 40 * threat(B, t) / Math.max(20, t.hp) + t.cost * 0.1);
+      const score = base / (3 + dist);
+      if (score > bestScore) { bestScore = score; tgt = t; }
+    }
+    if (!tgt) tgt = stone;
+    if (reach && (!range || reach >= range || c.hp > c.st.maxHp * 0.5)) {
+      return { key: 'm' + (tgt.isStone ? 's' : tgt.id), test: (x, y) => gap({ x, y, s: c.s }, tgt) <= reach, tgt };
+    }
+    // ranged: within range and line of sight, at least 2 tiles from any enemy melee
+    const keep = Math.min(2, Math.max(0, range - 1));
+    return {
+      key: 'r' + (tgt.isStone ? 's' : tgt.id),
+      test: (x, y) => {
+        const p = { x, y, s: c.s };
+        if (gap(p, tgt) > range || !los(B, p, tgt)) return false;
+        return !foes.some((o) => o.st.actions.some((a) => a.kind === 'attack' && !a.range) && gap(p, o) < keep);
+      },
+      tgt,
+    };
+  }
+  function findPath(B, c, test, ignoreCreatures) {
+    const { w, h } = B.map;
+    const prev = new Int32Array(w * h).fill(-1);
+    const seen = new Uint8Array(w * h);
+    const start = c.y * w + c.x;
+    const q = [start]; seen[start] = 1;
+    const leap = c.species === 'frog';
+    let head = 0, found = -1, steps = 0;
+    while (head < q.length && steps < 2000) {
+      const cur = q[head++]; steps++;
+      const x = cur % w, y = (cur / w) | 0;
+      if (test(x, y) && (cur === start || fits(B, c, x, y, false))) { found = cur; break; }
+      for (const [dx, dy] of DIR8) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const ni = ny * w + nx;
+        if (seen[ni]) continue;
+        if (!fits(B, c, nx, ny, ignoreCreatures || leap)) continue;
+        if (dx && dy && (!fits(B, c, x + dx, y, true) || !fits(B, c, x, y + dy, true))) continue;
+        seen[ni] = 1; prev[ni] = cur; q.push(ni);
+      }
+    }
+    if (found < 0) return null;
+    const path = [];
+    for (let p = found; p !== start; p = prev[p]) path.push(p);
+    return path.reverse().map((p) => [p % w, (p / w) | 0]);
+  }
+  function stepTo(B, c, nx, ny) {
+    // attacks of opportunity: leaving an enemy's melee reach
+    if (c.species !== 'frog') {
+      for (const e of enemiesOf(B, c)) {
+        if (e.heldUntil > B.t || e.inStance || B.t < e.reactionAt) continue;
+        const melee = e.st.actions.filter((a) => a.kind === 'attack' && !a.range);
+        if (!melee.length) continue;
+        const r = Math.max(...melee.map((a) => a.reach || 1));
+        if (gap(e, c) <= r && gap(e, { x: nx, y: ny, s: c.s }) > r) {
+          const a = melee.reduce((p, q) => (q.dmg > p.dmg ? q : p));
+          attackOnce(B, e, a, c, true);
+          e.reactionAt = B.t + REACTION_CD * TPS;
+          if (!c.alive) return;
+        }
+      }
+    }
+    c.x = nx; c.y = ny;
+  }
+  function think(B, c) {
+    if (c.heldUntil > B.t) return;
+    const plan = planAction(B, c);
+    if (plan) { execute(B, c, plan.i, plan); return; }
+    if (c.inStance) return;
+    // hold position while trading blows in melee (stepping away would provoke and look like dancing)
+    const goal = goalFor(B, c);
+    if (goal.test(c.x, c.y)) { c.path = null; return; }
+    const meleeEngaged = c.st.actions.some((a) => a.kind === 'attack' && !a.range) &&
+      enemiesOf(B, c).some((o) => gap(o, c) <= 1);
+    if (meleeEngaged && c.hp > c.st.maxHp * 0.25) return;
+    c.moveAcc += c.st.speed / TPS;
+    if (c.moveAcc < 1) return;
+    if (!c.path || !c.path.length || c.goalKey !== goal.key || B.t - c.pathAt > TPS / 2) {
+      c.path = findPath(B, c, goal.test, false) || findPath(B, c, goal.test, true);
+      c.pathAt = B.t; c.goalKey = goal.key;
+    }
+    if (!c.path || !c.path.length) { c.moveAcc = Math.min(c.moveAcc, 1); return; }
+    const [nx, ny] = c.path[0];
+    if (!fits(B, c, nx, ny, c.species === 'frog')) { c.path = null; c.moveAcc = Math.min(c.moveAcc, 1); return; }
+    c.path.shift();
+    c.moveAcc -= 1;
+    stepTo(B, c, nx, ny);
+  }
+
+  function step(B) {
+    if (B.outcome) return;
+    B.t++;
+    const sec = B.t / TPS;
+    // regeneration, auras, stances
+    const alive = B.creatures.filter((c) => c.alive);
+    for (const c of alive) {
+      let hpR = c.st.hpRegen, mpR = c.st.manaRegen;
+      const pcts = [];
+      for (const w of alive) if (w.team === c.team) for (const au of w.st.auras) if (au.kind === 'regen' && gap(w, c) <= au.radius) pcts.push(au.pct);
+      pcts.sort((a, b) => b - a).forEach((p, k) => {
+        const f = stackFactor(k);
+        hpR += c.st.maxHp * p / 100 * f * (c.species === 'toad' ? 1.2 : 1);
+        mpR += c.st.maxMana * p / 100 * f;
+      });
+      c.hp = Math.min(c.st.maxHp, c.hp + hpR / TPS);
+      if (c.mana < c.st.maxMana) c.mana = Math.min(c.st.maxMana, c.mana + mpR / TPS);
+      if (c.inStance) {
+        const act = c.st.actions.find((a) => a.kind === 'stance');
+        c.hp -= act.hpLoss / TPS;
+        addHeat(B, c.team, act.heat / TPS, c);
+        if (c.hp <= 0) kill(B, c, null, 'killed');
+      }
+    }
+    if (sec > OVERTIME_AT) for (const tm of B.teams) tm.heat = Math.min(D.heatMax, tm.heat + 5 / TPS);
+    spawnReady(B);
+    // creatures act, alternating which team goes first
+    const order = B.creatures.filter((c) => c.alive).sort((a, b) => ((a.team + B.t) % 2) - ((b.team + B.t) % 2) || a.id - b.id);
+    for (const c of order) if (c.alive) think(B, c);
+    // the end
+    const dead = B.teams.map((tm) => tm.stone.hp <= 0);
+    if (dead[0] || dead[1]) {
+      B.outcome = dead[0] && dead[1] ? tiebreak(B, 'both stones fell') : { winner: dead[0] ? 1 : 0, how: 'stone destroyed' };
+    } else if (sec >= TIME_LIMIT) {
+      B.outcome = tiebreak(B, 'time limit');
+    }
+    if (B.outcome) B.outcome.t = sec;
+  }
+  function strength(B, team) {
+    let s = B.teams[team].stone.hp / D.stoneHp * 300;
+    for (const c of B.creatures) if (c.team === team && c.alive) s += c.cost * c.hp / c.st.maxHp;
+    return s;
+  }
+  function tiebreak(B, why) {
+    const a = strength(B, 0), b = strength(B, 1);
+    return { winner: a === b ? -1 : a > b ? 0 : 1, how: why + ', remaining strength ' + Math.round(a) + ' to ' + Math.round(b) };
+  }
+  function runToEnd(B, maxSec) {
+    while (!B.outcome && B.t < (maxSec || TIME_LIMIT + 1) * TPS) { step(B); B.events.length = 0; }
+    return B.outcome;
+  }
+
+  return {
+    TPS, SHAPES, MAP_SIZES, computeStats, fitCost, placedCost, teamCost, teamErrors, slotOptions,
+    makeMap, passable, newBattle, step, runToEnd, gap, hitChance, spellifyAt, threat, rngFrom, OVERTIME_AT, TIME_LIMIT,
+  };
+})();
+if (typeof module !== 'undefined') module.exports = CF_ENGINE;
+
+</script>
+<script>
+// Prebuilt fits and teams for the playtest: the example creatures from design/points-draft.md,
+// arranged into cached opponent teams. Items are [itemId, size, slot type it sits in].
+const CF_TEAMS = (() => {
+  'use strict';
+  const fits = {
+    skirmisher: { label: 'Newt skirmisher', species: 'newt', items: [
+      ['short_sword', '-', 'held'], ['slingshot', 'S', 'held'], ['cloak', 'S', 'worn'], ['feet', 'S', 'worn'],
+      ['reflexes', 'S', 'internal'], ['heart', 'S', 'internal']] },
+    summoner: { label: 'Toad summoner', species: 'toad', items: [
+      ['stance', 'M', 'held'], ['armor', 'M', 'worn'], ['water_amulet', 'S', 'worn'], ['feet', 'S', 'worn'],
+      ['heart', 'L', 'internal'], ['fervor', 'S', 'internal'], ['learning', '-', 'internal']] },
+    caster: { label: 'Axolotl caster', species: 'axolotl', items: [
+      ['shock_bolt', 'M', 'held'], ['frost_bolt', 'S', 'held'], ['cloak', 'S', 'worn'],
+      ['spirit', 'S', 'internal'], ['heart', 'S', 'internal']] },
+    stoker: { label: 'Axolotl stoker', species: 'axolotl', items: [
+      ['staff', 'M', 'held'], ['frost_bolt', 'S', 'held'], ['cloak', 'S', 'worn'],
+      ['spirit', 'S', 'internal'], ['heart', 'S', 'internal']] },
+    firemage: { label: 'Salamander fire mage', species: 'salamander', items: [
+      ['fireball', 'M', 'held'], ['fire_bolt', 'S', 'held'], ['shield', 'S', 'held'],
+      ['frost_ward', 'S', 'worn'], ['cloak', 'S', 'worn'], ['armor', 'S', 'worn'], ['feet', 'S', 'worn'],
+      ['spirit', 'S', 'internal'], ['heart', 'M', 'internal'], ['focus', 'S', 'internal'], ['eyes', 'S', 'internal']] },
+    duelist: { label: 'Frog duelist', species: 'frog', items: [
+      ['rapier', '-', 'held'], ['short_sword', '-', 'held'], ['shield', 'S', 'held'],
+      ['grips', 'M', 'worn'], ['feet', 'S', 'worn'],
+      ['berserker_muscle', 'M', 'internal'], ['reflexes', 'M', 'internal'], ['heart', 'S', 'internal']] },
+    flooder: { label: 'Olm mana flooder', species: 'olm', items: [
+      ['mana_flood', 'L', 'held'], ['hold', 'M', 'worn'], ['cloak', 'S', 'worn'], ['feet', 'S', 'worn'],
+      ['spirit', 'S', 'internal'], ['deep_spirit', 'S', 'internal'], ['eyes', 'S', 'internal'],
+      ['bravery', 'S', 'internal'], ['learning', '-', 'internal']] },
+    wall: { label: 'Caecilian wall', species: 'caecilian', items: [
+      ['greatsword', '-', 'worn'], ['armor', 'M', 'worn'], ['thick_skin', 'M', 'worn'], ['frost_ward', 'M', 'worn'],
+      ['cloak', 'S', 'worn'], ['water_amulet', 'M', 'worn'],
+      ['heart', 'L', 'internal'], ['bravery', 'M', 'internal'], ['spirit', 'S', 'internal'], ['eyes', 'S', 'internal'],
+      ['training', '-', 'internal']] },
+    spearfrog: { label: 'Frog spear', species: 'frog', items: [
+      ['spear', 'L', 'held'], ['shield', 'S', 'held'],
+      ['cloak', 'S', 'worn'], ['feet', 'S', 'worn'],
+      ['muscle', 'S', 'internal'], ['heart', 'S', 'internal'], ['reflexes', 'S', 'internal']] },
+    archer: { label: 'Toad archer', species: 'toad', items: [
+      ['bow', 'M', 'held'], ['shield', 'S', 'held'], ['armor', 'S', 'worn'], ['feet', 'S', 'worn'],
+      ['heart', 'M', 'internal'], ['eyes', 'S', 'internal'], ['training', '-', 'internal']] },
+  };
+  const at = (key, spot) => Object.assign(JSON.parse(JSON.stringify(fits[key])), { spot });
+  const rep = (n, key, spot) => Array.from({ length: n }, () => at(key, spot));
+  const teams = [
+    { name: 'Wide', blurb: 'A toad summoner and a swarm of cheap newts, most of them arriving later.', creatures: [
+      at('summoner', 0), ...rep(4, 'skirmisher', 0), at('caster', 250), ...rep(3, 'skirmisher', 200),
+      ...rep(3, 'skirmisher', 300), at('duelist', 600), ...rep(2, 'skirmisher', 600)] },
+    { name: 'Tall', blurb: 'A caecilian wall and a summoner, then a fire mage, a flooder and a duelist.', creatures: [
+      at('wall', 0), at('summoner', 0), at('firemage', 150), at('flooder', 250), at('duelist', 400)] },
+    { name: 'Hot start', blurb: 'Staff-carrying stokers race the thermometer to bring the heavy hitters in fast.', creatures: [
+      at('stoker', 0), at('stoker', 0), at('summoner', 0), at('skirmisher', 0),
+      at('firemage', 120), at('wall', 220), at('duelist', 300)] },
+    { name: 'Frog pond', blurb: 'Leaping frogs that never provoke, backed by toad archers.', creatures: [
+      at('duelist', 0), at('spearfrog', 0), at('summoner', 0), at('archer', 0),
+      at('duelist', 250), at('archer', 300), at('spearfrog', 400)] },
+    { name: 'Spellbook', blurb: 'Casters and flooders arriving behind a summoner and a newt screen.', creatures: [
+      at('summoner', 0), ...rep(2, 'skirmisher', 0), at('caster', 0),
+      at('flooder', 150), at('firemage', 250), at('caster', 350), at('flooder', 450)] },
+  ];
+  return { fits, teams };
+})();
+if (typeof module !== 'undefined') module.exports = CF_TEAMS;
+
+</script>
+<script>
+// Creature Fitter playtest: the screens around the engine. An indexed framebuffer drawn in the
+// DOS rules (palette & 0xFC, 5x7 font, exact integer scale, scanlines), at 15 FPS.
+const CreatureFitter = (() => {
+  'use strict';
+  const D = CF_DATA, E = CF_ENGINE, TM = CF_TEAMS;
+  const T = 12;            // pixels per map tile
+  const STEPS = 2;         // simulation ticks per frame at 1x (30 per second, drawn at 15)
+
+  // ---- palette -------------------------------------------------------------------------------
+  const INK = 1, BG = 2, WHITE = 3, TEXT = 4, DIM = 5, YELLOW = 6, RED = 7, GREEN = 8, UI0 = 9, UI1 = 10, UI2 = 11;
+  const BLUE = 12, BLUE_D = 13, REDT = 14, REDT_D = 15;
+  const FLOOR = [16, 17, 18, 19], WALL = [20, 21, 22, 23];
+  const EL = { fire: 24, cold: 25, lightning: 26, acid: 27, poison: 28, piercing: 29, bludgeoning: 30, slashing: 31 };
+  const MANA = 32, HEAT = 33, HEAT_D = 34, HP = 35, HOLD = 36, CORPSE = 37, CORPSE_D = 38, SPELLED = 39;
+  const STONE = [62, 63, 64], PANEL = 65, PANEL_HI = 66;
+  const HEX = {
+    0: '000000', 1: '101014', 2: '14181f', 3: 'fcfcfc', 4: 'd8d8c8', 5: '7c8490', 6: 'f8d038', 7: 'e04030', 8: '58c048',
+    9: '242c3c', 10: '3c4c68', 11: '5c74a0', 12: '4c8cf4', 13: '24509c', 14: 'f05848', 15: '9c2820',
+    16: '2c3824', 17: '34422a', 18: '3c4a30', 19: '242e1e', 20: '4c4c58', 21: '646474', 22: '8c8c9c', 23: '2c2c36',
+    24: 'f88820', 25: 'a0e0f8', 26: 'f8f070', 27: '90e030', 28: 'a850c8', 29: 'e8e8e8', 30: 'b08860', 31: 'd0d0e0',
+    32: '3c7cf8', 33: 'f86018', 34: '7c2808', 35: '48c040', 36: 'c070f0', 37: '545454', 38: '383838', 39: '6080c0',
+    40: 'e07028', 41: '9c4418', 42: 'f8a464', 43: '8c7040', 44: '5c4828', 45: 'b8a068', 46: 'f0a0b8', 47: 'b86078',
+    48: 'f8d0dc', 49: '30303c', 50: '18181c', 51: 'f8c820', 52: '50b040', 53: '2c7024', 54: 'a4e070', 55: 'e4d8cc',
+    56: 'b0a090', 57: 'f8f0ec', 58: '706078', 59: '483c50', 60: '9c8ca4', 62: '8890a0', 63: 'b0b8c8', 64: '545a68',
+    65: '1c2230', 66: '2c3446',
+  };
+  const PAL = new Uint32Array(256);
+  for (const k in HEX) PAL[+k] = (parseInt(HEX[k], 16) & 0xfcfcfc) >>> 0;
+  const teamCol = (t) => (t === 0 ? BLUE : REDT), teamDark = (t) => (t === 0 ? BLUE_D : REDT_D);
+
+  // ---- the 5x7 font (Worldspan's) and a 3x5 one for damage numbers ----------------------------
+  const GLYPHS = {
+    A: [14, 17, 17, 31, 17, 17, 17], B: [30, 17, 17, 30, 17, 17, 30], C: [14, 17, 16, 16, 16, 17, 14], D: [28, 18, 17, 17, 17, 18, 28],
+    E: [31, 16, 16, 30, 16, 16, 31], F: [31, 16, 16, 30, 16, 16, 16], G: [14, 17, 16, 23, 17, 17, 14], H: [17, 17, 17, 31, 17, 17, 17],
+    I: [14, 4, 4, 4, 4, 4, 14], J: [7, 2, 2, 2, 18, 18, 12], K: [17, 18, 20, 24, 20, 18, 17], L: [16, 16, 16, 16, 16, 16, 31],
+    M: [17, 27, 21, 21, 17, 17, 17], N: [17, 25, 21, 19, 17, 17, 17], O: [14, 17, 17, 17, 17, 17, 14], P: [30, 17, 17, 30, 16, 16, 16],
+    Q: [14, 17, 17, 17, 21, 18, 13], R: [30, 17, 17, 30, 20, 18, 17], S: [15, 16, 16, 14, 1, 1, 30], T: [31, 4, 4, 4, 4, 4, 4],
+    U: [17, 17, 17, 17, 17, 17, 14], V: [17, 17, 17, 17, 10, 10, 4], W: [17, 17, 17, 21, 21, 27, 17], X: [17, 17, 10, 4, 10, 17, 17],
+    Y: [17, 17, 10, 4, 4, 4, 4], Z: [31, 1, 2, 4, 8, 16, 31],
+    0: [14, 17, 19, 21, 25, 17, 14], 1: [4, 12, 4, 4, 4, 4, 14], 2: [14, 17, 1, 6, 8, 16, 31], 3: [14, 17, 1, 6, 1, 17, 14],
+    4: [2, 6, 10, 18, 31, 2, 2], 5: [31, 16, 30, 1, 1, 17, 14], 6: [7, 8, 16, 30, 17, 17, 14], 7: [31, 1, 2, 4, 8, 8, 8],
+    8: [14, 17, 17, 14, 17, 17, 14], 9: [14, 17, 17, 15, 1, 2, 28],
+    ':': [0, 12, 12, 0, 12, 12, 0], '.': [0, 0, 0, 0, 0, 12, 12], ',': [0, 0, 0, 0, 12, 4, 8], '!': [4, 4, 4, 4, 4, 0, 4],
+    '-': [0, 0, 0, 31, 0, 0, 0], '+': [0, 4, 4, 31, 4, 4, 0], '/': [1, 2, 2, 4, 8, 8, 16], "'": [4, 4, 8, 0, 0, 0, 0],
+    '?': [14, 17, 1, 6, 4, 0, 4], '(': [2, 4, 8, 8, 8, 4, 2], ')': [8, 4, 2, 2, 2, 4, 8], '>': [8, 4, 2, 1, 2, 4, 8],
+    '<': [2, 4, 8, 16, 8, 4, 2], '=': [0, 0, 31, 0, 31, 0, 0], '%': [24, 25, 2, 4, 8, 19, 3], '"': [10, 10, 0, 0, 0, 0, 0],
+    ';': [0, 12, 12, 0, 12, 4, 8], '|': [4, 4, 4, 4, 4, 4, 4], '_': [0, 0, 0, 0, 0, 0, 31], '#': [10, 10, 31, 10, 31, 10, 10],
+    '*': [0, 4, 21, 14, 21, 4, 0], '[': [14, 8, 8, 8, 8, 8, 14], ']': [14, 2, 2, 2, 2, 2, 14], '&': [12, 18, 20, 8, 21, 18, 13],
+  };
+  const DIG5 = [
+    [7, 5, 5, 5, 7], [2, 6, 2, 2, 7], [7, 1, 7, 4, 7], [7, 1, 3, 1, 7], [5, 5, 7, 1, 1],
+    [7, 4, 7, 1, 7], [7, 4, 7, 5, 7], [7, 1, 2, 2, 2], [7, 5, 7, 5, 7], [7, 5, 7, 1, 7],
+  ];
+  const textW = (s, sc = 1) => Math.max(0, [...String(s)].length * 6 - 1) * sc;
+
+  class Fb {
+    constructor(w, h) { this.w = w; this.h = h; this.px = new Uint8Array(w * h); }
+    pset(x, y, c) { if (x >= 0 && y >= 0 && x < this.w && y < this.h) this.px[y * this.w + x] = c; }
+    rect(x, y, w, h, c) {
+      const x0 = Math.max(x, 0), x1 = Math.min(x + w, this.w);
+      if (x1 <= x0) return;
+      for (let py = Math.max(y, 0); py < Math.min(y + h, this.h); py++) this.px.fill(c, py * this.w + x0, py * this.w + x1);
+    }
+    frame(x, y, w, h, c) { this.rect(x, y, w, 1, c); this.rect(x, y + h - 1, w, 1, c); this.rect(x, y, 1, h, c); this.rect(x + w - 1, y, 1, h, c); }
+    dither(x, y, w, h, c, phase = 0) {
+      for (let j = Math.max(0, y); j < Math.min(this.h, y + h); j++) for (let i = Math.max(0, x); i < Math.min(this.w, x + w); i++) if (((i + j + phase) & 1) === 0) this.px[j * this.w + i] = c;
+    }
+    bevel(x, y, w, h, fill, hi, lo) {
+      this.rect(x, y, w, h, INK); this.rect(x + 1, y + 1, w - 2, h - 2, fill);
+      this.rect(x + 1, y + 1, w - 2, 1, hi); this.rect(x + 1, y + 1, 1, h - 2, hi);
+      this.rect(x + 1, y + h - 2, w - 2, 1, lo); this.rect(x + w - 2, y + 1, 1, h - 2, lo);
+    }
+    line(x0, y0, x1, y1, c, gap = 1, phase = 0) {
+      const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+      let x = x0, y = y0, err = dx + dy, k = phase;
+      for (;;) {
+        if (k++ % gap === 0) this.pset(x, y, c);
+        if (x === x1 && y === y1) break;
+        const e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x += sx; }
+        if (e2 <= dx) { err += dx; y += sy; }
+      }
+    }
+    text(s, x, y, c, sc = 1) {
+      let cx = x;
+      for (const ch of String(s).toUpperCase()) {
+        const g = GLYPHS[ch];
+        if (g) for (let r = 0; r < 7; r++) for (let b = 0; b < 5; b++) if (g[r] & (16 >> b)) this.rect(cx + b * sc, y + r * sc, sc, sc, c);
+        cx += 6 * sc;
+      }
+    }
+    textS(s, x, y, c, sc = 1) { this.text(s, x + sc, y + sc, INK, sc); this.text(s, x, y, c, sc); }
+    textC(s, cx, y, c, sc = 1) { this.textS(s, cx - (textW(s, sc) >> 1), y, c, sc); }
+    num(v, x, y, c) {
+      for (const ch of String(v)) {
+        const g = DIG5[+ch];
+        if (g) for (let r = 0; r < 5; r++) for (let b = 0; b < 3; b++) if (g[r] & (4 >> b)) { this.pset(x + b + 1, y + r + 1, INK); this.pset(x + b, y + r, c); }
+        x += 4;
+      }
+    }
+    blit(s, x, y, flip, map) {
+      for (let j = 0; j < s.h; j++) for (let i = 0; i < s.w; i++) {
+        const c = s.px[j * s.w + (flip ? s.w - 1 - i : i)];
+        if (c) this.pset(x + i, y + j, map ? map[c] : c);
+      }
+    }
+    present(out32, n, lines) {
+      const W = this.w * n;
+      const lut = new Uint32Array(256), dim = new Uint32Array(256);
+      const d = (v) => ((v * 200) >> 8) & 0xfc;
+      for (let i = 0; i < 256; i++) {
+        const c = PAL[i], r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        lut[i] = ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+        dim[i] = ((255 << 24) | (d(b) << 16) | (d(g) << 8) | d(r)) >>> 0;
+      }
+      const sl = lines && n >= 2;
+      for (let y = 0; y < this.h; y++) {
+        const row0 = y * n * W, src = y * this.w;
+        for (let x = 0; x < this.w; x++) { const c = lut[this.px[src + x]], o = row0 + x * n; for (let k = 0; k < n; k++) out32[o + k] = c; }
+        const full = sl ? n - 1 : n;
+        for (let s = 1; s < full; s++) out32.copyWithin(row0 + s * W, row0, row0 + W);
+        if (sl) { const last = row0 + (n - 1) * W; for (let x = 0; x < this.w; x++) { const c = dim[this.px[src + x]], o = last + x * n; for (let k = 0; k < n; k++) out32[o + k] = c; } }
+      }
+    }
+  }
+
+  // ---- sprites: drawn from shapes, shaded from above, outlined in ink --------------------------
+  // Each species is drawn top-down facing right in a 12-unit box scaled to its footprint.
+  const SPEC_COL = {
+    newt: [40, 42, 41], toad: [43, 45, 44], axolotl: [46, 48, 47], salamander: [49, 49, 50],
+    frog: [52, 54, 53], olm: [55, 57, 56], caecilian: [58, 60, 59],
+  };
+  function shaper(n) {
+    const g = new Uint8Array(n * n), k = n / 12;
+    const P = {
+      g, n, k,
+      set(x, y, c) { if (x >= 0 && y >= 0 && x < n && y < n) g[y * n + x] = c; },
+      ell(cx, cy, rx, ry, c) {
+        const X = cx * k, Y = cy * k, RX = Math.max(0.6, rx * k), RY = Math.max(0.6, ry * k);
+        for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (((x + 0.5 - X) / RX) ** 2 + ((y + 0.5 - Y) / RY) ** 2 <= 1) g[y * n + x] = c;
+      },
+      seg(x0, y0, x1, y1, r0, r1, c) {
+        const steps = Math.ceil(Math.hypot(x1 - x0, y1 - y0) * k * 2) + 1;
+        for (let s = 0; s <= steps; s++) { const t = s / steps; P.ell(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, r0 + (r1 - r0) * t, r0 + (r1 - r0) * t, c); }
+      },
+      dot(x, y, c) { P.set(Math.floor(x * k), Math.floor(y * k), c); },
+    };
+    return P;
+  }
+  function finish(P, base, light, dark) {
+    const { g, n } = P;
+    const at = (x, y) => (x < 0 || y < 0 || x >= n || y >= n ? 0 : g[y * n + x]);
+    const out = g.slice();
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      if (g[y * n + x] !== base) continue;
+      if (!at(x, y - 1) || !at(x - 1, y)) out[y * n + x] = light;
+      else if (!at(x, y + 1) || !at(x + 1, y)) out[y * n + x] = dark;
+    }
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      if (out[y * n + x]) continue;
+      if (at(x - 1, y) || at(x + 1, y) || at(x, y - 1) || at(x, y + 1)) out[y * n + x] = INK;
+    }
+    return { w: n, h: n, px: out };
+  }
+  const DRAW = {
+    newt(P, [b, l, d]) {
+      P.seg(1.2, 6.6, 4.5, 6, 0.55, 0.9, b); P.ell(6.2, 6, 2.6, 1.7, b); P.ell(9.3, 6, 1.7, 1.45, b);
+      for (const [x, y] of [[5, 3.8], [5, 8.2], [7.7, 4], [7.7, 8]]) P.ell(x, y, 0.7, 0.8, b);
+      P.dot(6, 6, d); P.dot(7.2, 5.3, d); P.dot(10, 5.1, INK); P.dot(10, 6.6, INK);
+    },
+    toad(P, [b, l, d]) {
+      P.ell(3, 2.8, 1.7, 1.2, b); P.ell(3, 9.2, 1.7, 1.2, b); P.ell(8.6, 2.7, 1, 0.8, b); P.ell(8.6, 9.3, 1, 0.8, b);
+      P.ell(5.8, 6, 4.2, 3.9, b); P.ell(8.7, 6, 2.4, 2.9, b);
+      for (const [x, y] of [[4, 4.5], [5.5, 7.5], [3.5, 7], [6.5, 4], [5, 5.8], [7, 8.3]]) P.ell(x, y, 0.45, 0.45, d);
+      P.ell(9.6, 4.4, 0.8, 0.8, 6); P.ell(9.6, 7.6, 0.8, 0.8, 6); P.dot(9.9, 4.4, INK); P.dot(9.9, 7.6, INK);
+    },
+    axolotl(P, [b, l, d]) {
+      P.seg(1, 6, 4.2, 6, 0.9, 1.1, l); P.ell(6.1, 6, 2.4, 1.5, b); P.ell(9, 6, 2, 1.8, b);
+      P.dot(8.4, 3.4, d); P.dot(9.2, 3, d); P.dot(10, 3.4, d); P.dot(8.4, 8.6, d); P.dot(9.2, 9, d); P.dot(10, 8.6, d);
+      P.dot(10.1, 5.2, INK); P.dot(10.1, 6.8, INK);
+    },
+    salamander(P, [b, l, d]) {
+      P.seg(0.8, 7.5, 4, 6.2, 0.5, 1.1, b); P.ell(6.3, 6, 3.1, 1.8, b); P.ell(9.8, 6, 1.8, 1.55, b);
+      for (const [x, y, x2, y2] of [[5, 4.5, 4, 2.6], [5, 7.5, 4, 9.4], [8, 4.6, 9, 2.8], [8, 7.4, 9, 9.2]]) P.seg(x, y, x2, y2, 0.45, 0.45, b);
+      for (const [x, y] of [[2.3, 7], [4.7, 5.4], [6.2, 6.6], [7.6, 5.2], [9.9, 6.1], [5.6, 4.9]]) P.ell(x, y, 0.42, 0.42, 51);
+      P.dot(10.6, 5.1, 3); P.dot(10.6, 6.8, 3);
+    },
+    frog(P, [b, l, d]) {
+      P.ell(3.6, 3.6, 1.7, 0.95, b); P.ell(3.6, 8.4, 1.7, 0.95, b); P.ell(8.6, 3.8, 0.65, 0.65, b); P.ell(8.6, 8.2, 0.65, 0.65, b);
+      P.ell(6, 6, 2.6, 2.3, b); P.ell(8.6, 6, 1.6, 2, b); P.ell(8.6, 4.4, 0.85, 0.85, l); P.ell(8.6, 7.6, 0.85, 0.85, l);
+      P.dot(8.9, 4.4, INK); P.dot(8.9, 7.6, INK); P.dot(5.3, 6, d);
+    },
+    olm(P, [b, l, d]) {
+      P.seg(0.8, 6, 3.6, 6, 0.4, 0.8, b); P.ell(6.2, 6, 3.3, 1.15, b); P.ell(9.7, 6, 1.7, 1.05, b);
+      for (const [x, y] of [[4.8, 4.6], [4.8, 7.4], [7.6, 4.6], [7.6, 7.4]]) P.dot(x, y, b);
+      P.dot(8.6, 4.7, 46); P.dot(8.6, 7.3, 46);
+    },
+    caecilian(P, [b, l, d]) {
+      let px = null;
+      for (let s = 0; s <= 80; s++) {
+        const a = s / 80 * Math.PI * 2.4, r = 4.4 - s / 80 * 2.4;
+        const x = 6 + Math.cos(a) * r, y = 6 + Math.sin(a) * r;
+        P.ell(x, y, 0.95, 0.95, b);
+        if (s % 9 === 0 && px) P.dot(x, y, d);
+        px = [x, y];
+      }
+      P.ell(10.4, 6, 1.2, 1.05, b); P.dot(11, 5.5, INK); P.dot(11, 6.5, INK);
+    },
+  };
+  const SPR = {};
+  function sprite(species) {
+    if (SPR[species]) return SPR[species];
+    const s = D.species[species].size;
+    const P = shaper(T * s);
+    const [b, l, d] = SPEC_COL[species];
+    DRAW[species](P, SPEC_COL[species]);
+    return (SPR[species] = finish(P, b, l, d));
+  }
+  function stoneSprite(team) {
+    const key = 'stone' + team;
+    if (SPR[key]) return SPR[key];
+    const P = shaper(2 * T);
+    P.ell(6, 6.3, 4.6, 4.4, STONE[0]);
+    const s = finish(P, STONE[0], STONE[1], STONE[2]);
+    const c = teamCol(team), n = 2 * T, m = n >> 1;
+    for (let i = -4; i <= 4; i++) { s.px[(m + i) * n + m] = c; s.px[m * n + m + i] = c; }
+    for (let i = -2; i <= 2; i++) { s.px[(m - 4) * n + m + i] = c; s.px[(m + 4) * n + m + i] = c; }
+    return (SPR[key] = s);
+  }
+  const REMAP = (from, to) => { const m = new Uint8Array(256); for (let i = 0; i < 256; i++) m[i] = from(i) ? to(i) : i; return m; };
+  const CORPSE_MAP = REMAP((i) => i !== INK, () => CORPSE);
+  const SPELLED_MAP = REMAP((i) => i !== INK, () => SPELLED);
+  const FLASH_MAP = REMAP((i) => i !== INK, () => WHITE);
+  const HELD_MAP = REMAP((i) => i !== INK, (i) => (i % 2 ? HOLD : i));
+
+  // ---- the game -----------------------------------------------------------------------------
+  const SPEEDS = [0, 1, 2, 4, 8];
+  function seedRand(seed) { const r = E.rngFrom(seed); return (n) => Math.floor(r() * n); }
+
+  class Game {
+    constructor(seed, w, h) {
+      this.fb = new Fb(w, h);
+      this.rand = seedRand(seed);
+      this.touch = false;
+      this.lines = true;
+      this.mx = -1; this.my = -1; this.downAt = null;
+      this.buttons = [];
+      this.screen = 'title';
+      this.myTeam = 0; this.oppTeam = 1; this.shape = 'Open field'; this.size = 'M';
+      this.battle = null; this.view = null; this.speed = 1; this.sel = null;
+      this.note = null; this.outbox = []; this.noteMsg = null; this.sfx = 0; this.frameNo = 0;
+      this.mapCache = {};
+    }
+    resize(w, h) { if (w !== this.fb.w || h !== this.fb.h) this.fb = new Fb(w, h); }
+
+    // ---- input ----
+    btn(id, x, y, w, h, label, opts = {}) {
+      const b = { id, x, y, w, h, label, ...opts };
+      this.buttons.push(b);
+      const hot = !this.touch && this.hit(b, this.mx, this.my);
+      const on = opts.on;
+      const f = this.fb;
+      const fill = opts.primary ? (hot ? 8 : 35) : on ? UI2 : hot ? UI2 : UI1;
+      f.bevel(x, y, w, h, opts.disabled ? UI0 : fill, opts.disabled ? UI1 : on ? 63 : UI2, UI0);
+      if (opts.primary) { f.rect(x + 1, y + 1, w - 2, 1, 54); f.rect(x + 1, y + h - 2, w - 2, 1, 53); }
+      if (label) f.textC(label, x + (w >> 1), y + ((h - 7) >> 1), opts.disabled ? DIM : WHITE);
+      return b;
+    }
+    hit(b, x, y) { const s = this.touch ? 4 : 0; return x >= b.x - s && y >= b.y - s && x < b.x + b.w + s && y < b.y + b.h + s; }
+    buttonAt(x, y) {
+      for (let i = this.buttons.length - 1; i >= 0; i--) if (!this.buttons[i].disabled && this.buttons[i].id && this.hit(this.buttons[i], x, y)) return this.buttons[i];
+      return null;
+    }
+    move(x, y) { this.mx = x; this.my = y; }
+    press(down, x, y) {
+      if (down) { this.downAt = [x, y]; return; }
+      const d = this.downAt; this.downAt = null;
+      if (!d) return;
+      const b = this.buttonAt(x, y), b0 = this.buttonAt(d[0], d[1]);
+      if (b && b0 && b.id === b0.id) { this.sfx |= 1; this.act(b); }
+      else if (!b && !b0) this.tapField(x, y);
+      if (this.touch) { this.mx = -1; this.my = -1; }
+    }
+    key(code) {
+      if (this.note) {
+        if (code === 2) this.saveNote();
+        else if (code === 3) this.note = null;
+        else if (code === 4) this.note.text = this.note.text.slice(0, -1);
+        return;
+      }
+      if (code === 9) this.lines = !this.lines;
+      else if (code === 3) this.back();
+    }
+    char(cp) {
+      const ch = String.fromCodePoint(cp);
+      if (this.note) { if (this.note.text.length < 300) this.note.text += ch; return; }
+      if (ch === 'n' || ch === 'N') this.openNote();
+      else if (this.screen === 'battle') {
+        if (ch === ' ') this.speed = this.speed ? 0 : 1;
+        const k = '01234'.indexOf(ch);
+        if (k >= 0) this.speed = SPEEDS[k];
+      }
+    }
+    back() {
+      if (this.sel) { this.sel = null; return; }
+      const prev = { pick: 'title', scout: 'pick', battle: 'scout', results: 'scout' }[this.screen];
+      if (prev) { this.screen = prev; if (prev !== 'battle') this.battle = null; }
+    }
+    openNote() { this.note = { text: '' }; this.noteMsg = null; }
+    saveNote() {
+      const text = this.note.text.trim();
+      this.note = null;
+      if (!text) return;
+      const ctx = { screen: this.screen, mine: TM.teams[this.myTeam].name, opponent: TM.teams[this.oppTeam].name, map: this.shape + ' ' + this.size };
+      if (this.battle) { ctx.time = Math.round(this.battle.t / E.TPS); ctx.seed = this.battle.seed; if (this.battle.outcome) ctx.outcome = this.battle.outcome.how; }
+      if (this.sel) ctx.selected = this.sel.label;
+      this.outbox.push(JSON.stringify({ kind: 'note', text, ...ctx }));
+      this.noteMsg = { text: 'NOTE SAVED', ttl: 30 };
+    }
+
+    act(b) {
+      const id = b.id;
+      if (id === 'note') return this.openNote();
+      if (id === 'noteSave') return this.saveNote();
+      if (id === 'noteX') { this.note = null; return; }
+      if (id === 'lines') { this.lines = !this.lines; return; }
+      if (id === 'back') return this.back();
+      switch (this.screen) {
+        case 'title': if (id === 'play') this.screen = 'pick'; break;
+        case 'pick':
+          if (id.startsWith('team')) {
+            this.myTeam = +id.slice(4);
+            if (this.oppTeam === this.myTeam) this.oppTeam = (this.myTeam + 1 + this.rand(TM.teams.length - 1)) % TM.teams.length;
+            this.screen = 'scout';
+          }
+          break;
+        case 'scout':
+          if (id === 'opp') { do { this.oppTeam = (this.oppTeam + 1) % TM.teams.length; } while (this.oppTeam === this.myTeam); }
+          else if (id.startsWith('shape')) this.shape = E.SHAPES[+id.slice(5)];
+          else if (id.startsWith('size')) this.size = id.slice(4);
+          else if (id === 'fight') this.startBattle();
+          break;
+        case 'battle':
+          if (id.startsWith('spd')) this.speed = SPEEDS[+id.slice(3)];
+          else if (id.startsWith('sel')) { const c = this.battle.creatures[+id.slice(3)]; this.sel = this.sel === c ? null : c; }
+          else if (id === 'end') this.finishNow();
+          break;
+        case 'results':
+          if (id === 'again') this.startBattle();
+          else if (id === 'scout') { this.screen = 'scout'; this.battle = null; }
+          else if (id === 'pick') { this.screen = 'pick'; this.battle = null; }
+          break;
+      }
+    }
+    tapField(x, y) {
+      if (this.screen !== 'battle' && this.screen !== 'results') return;
+      if (!this.view) return;
+      const v = this.view;
+      const tx = Math.floor((x - v.x0) / T), ty = Math.floor((y - v.y0) / T);
+      const B = this.battle;
+      const c = B.creatures.find((o) => o.spawned && (o.alive || o.dead) && tx >= o.x && tx < o.x + o.s && ty >= o.y && ty < o.y + o.s && o.alive)
+        || B.creatures.find((o) => o.dead && tx >= o.x && tx < o.x + o.s && ty >= o.y && ty < o.y + o.s);
+      this.sel = c && c !== this.sel ? c : null;
+    }
+
+    // ---- battles ----
+    map() {
+      const key = this.shape + this.size;
+      return this.mapCache[key] || (this.mapCache[key] = E.makeMap(this.shape, this.size, 7));
+    }
+    startBattle(seed) {
+      const map = this.map();
+      const s = seed != null ? seed : (this.rand(0x7fffffff) + 1);
+      this.battle = E.newBattle(map, [TM.teams[this.myTeam], TM.teams[this.oppTeam]], s);
+      this.battle.seed = s;
+      this.view = { pos: new Map(), fx: [], flash: new Map(), floor: this.floorFor(map), ended: 0 };
+      this.sel = null;
+      this.speed = 1;
+      this.screen = 'battle';
+    }
+    finishNow() {
+      const B = this.battle;
+      while (!B.outcome) { E.step(B); B.events.length = 0; }
+      this.view.fx = [];
+      this.screen = 'results';
+    }
+    floorFor(map) {
+      const w = map.w * T, h = map.h * T, px = new Uint8Array(w * h);
+      const r = E.rngFrom(31);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const v = r();
+        px[y * w + x] = v < 0.06 ? FLOOR[2] : v < 0.12 ? FLOOR[3] : FLOOR[((x / T | 0) + (y / T | 0)) & 1 ? 0 : 1];
+      }
+      for (let ty = 0; ty < map.h; ty++) for (let tx = 0; tx < map.w; tx++) {
+        if (!map.g[ty * map.w + tx]) continue;
+        const wall = (i, j) => i >= 0 && j >= 0 && i < map.w && j < map.h && map.g[j * map.w + i];
+        for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) {
+          let c = WALL[1];
+          if (j === 0 && !wall(tx, ty - 1)) c = WALL[2];
+          else if (i === 0 && !wall(tx - 1, ty)) c = WALL[2];
+          else if (j === T - 1 && !wall(tx, ty + 1)) c = WALL[3];
+          else if (i === T - 1 && !wall(tx + 1, ty)) c = WALL[3];
+          else if ((j === 5 && true) || (i === ((j < 5) ? 3 : 8) && j > 0 && j < T - 1)) c = WALL[0];
+          px[(ty * T + j) * w + tx * T + i] = c;
+        }
+      }
+      return { w, h, px };
+    }
+    tick() {
+      const B = this.battle;
+      if (!B || B.outcome) return;
+      const n = this.speed * STEPS;
+      for (let i = 0; i < n && !B.outcome; i++) {
+        E.step(B);
+        this.takeEvents(B.events, this.speed <= 2);
+        B.events.length = 0;
+      }
+    }
+    takeEvents(evs, showNums) {
+      const v = this.view;
+      const cpos = (c) => {
+        if (c.isStone) return [v.x0 + c.x * T + T, v.y0 + c.y * T + T];
+        const p = v.pos.get(c.id) || [c.x * T, c.y * T];
+        return [v.x0 + p[0] + ((c.s * T) >> 1), v.y0 + p[1] + ((c.s * T) >> 1)];
+      };
+      for (const ev of evs) {
+        const tgt = ev.tgt;
+        if (ev.k === 'hit' || ev.k === 'miss') {
+          const col = EL[ev.act.type] || WHITE;
+          if (ev.act.range || ev.spell) { const [x0, y0] = cpos(ev.c), [x1, y1] = cpos(tgt); v.fx.push({ k: 'line', x0, y0, x1, y1, col, ttl: 2, dash: ev.k === 'miss' ? 2 : 1 }); }
+          if (ev.k === 'hit') {
+            if (!tgt.isStone) v.flash.set(tgt.id, 1);
+            if (showNums && ev.d >= 1) { const [x, y] = cpos(tgt); v.fx.push({ k: 'num', x: x - 4, y: y - 10, v: Math.round(ev.d), col, ttl: 8 }); }
+            this.sfx |= tgt.isStone ? 16 : 2;
+          } else if (!ev.act.range && !ev.spell) { const [x, y] = cpos(tgt); v.fx.push({ k: 'puff', x, y, ttl: 3 }); }
+        } else if (ev.k === 'area') {
+          v.fx.push({ k: 'box', x: v.x0 + ev.box.x * T, y: v.y0 + ev.box.y * T, w: ev.box.s * T, h: ev.box.s * T, col: EL[ev.act.type], ttl: 4 });
+          const [x0, y0] = cpos(ev.c);
+          v.fx.push({ k: 'line', x0, y0, x1: v.x0 + ev.box.x * T + ((ev.box.s * T) >> 1), y1: v.y0 + ev.box.y * T + ((ev.box.s * T) >> 1), col: EL[ev.act.type], ttl: 2, dash: 2 });
+          this.sfx |= 2;
+        } else if (ev.k === 'chain') {
+          const [x0, y0] = cpos(ev.from), [x1, y1] = cpos(ev.to);
+          v.fx.push({ k: 'zig', x0, y0, x1, y1, col: EL.lightning, ttl: 3 });
+        } else if (ev.k === 'flood' || ev.k === 'hold') {
+          const [x0, y0] = cpos(ev.c), [x1, y1] = cpos(tgt);
+          v.fx.push({ k: 'line', x0, y0, x1, y1, col: ev.k === 'flood' ? MANA : HOLD, ttl: 3, dash: 1 });
+        } else if (ev.k === 'heat') {
+          const [x, y] = cpos(ev.c);
+          v.fx.push({ k: 'rise', x, y: y - 8, col: HEAT, ttl: 8 });
+        } else if (ev.k === 'spawn') {
+          v.pos.set(ev.c.id, [ev.c.x * T, ev.c.y * T]);
+          const [x, y] = cpos(ev.c);
+          v.fx.push({ k: 'ring', x, y, r: 2, col: teamCol(ev.c.team), ttl: 5 });
+          this.sfx |= 4;
+        } else if (ev.k === 'death') {
+          this.sfx |= 8;
+          if (this.sel === ev.c && false) this.sel = null;
+        }
+      }
+    }
+
+    // ---- drawing ----
+    frame() {
+      this.frameNo++;
+      if (this.screen === 'battle' && !this.note) this.tick();
+      if (this.screen === 'battle' && this.battle.outcome) { this.view.ended = (this.view.ended || 0) + 1; if (this.view.ended > 22) { this.screen = 'results'; this.sfx |= 32; } }
+      this.draw();
+    }
+    draw() {
+      const f = this.fb;
+      f.px.fill(BG);
+      this.buttons = [];
+      if (this.screen === 'title') this.drawTitle();
+      else if (this.screen === 'pick') this.drawPick();
+      else if (this.screen === 'scout') this.drawScout();
+      else if (this.screen === 'battle') this.drawBattle();
+      else if (this.screen === 'results') this.drawResults();
+      this.drawNote();
+    }
+    header(title, backTo) {
+      const f = this.fb;
+      f.rect(0, 0, f.w, 12, PANEL_HI); f.rect(0, 12, f.w, 1, INK);
+      let x = 3;
+      if (backTo) { this.btn('back', 1, 1, 30, 11, '<', {}); x = 35; }
+      f.textS(title, x, 3, YELLOW);
+      this.btn('note', f.w - 37, 1, 36, 11, 'NOTE');
+    }
+    drawTitle() {
+      const f = this.fb, cx = f.w >> 1;
+      f.textC('CREATURE FITTER', cx, Math.max(8, (f.h >> 1) - 72), YELLOW, 2);
+      f.textC('PLAYTEST 1: THE POINTS DRAFT', cx, Math.max(28, (f.h >> 1) - 50), TEXT);
+      const sp = ['newt', 'axolotl', 'frog', 'olm', 'toad', 'salamander', 'caecilian'];
+      let tw = 0; for (const s of sp) tw += sprite(s).w + 4;
+      let x = cx - (tw >> 1);
+      const base = (f.h >> 1) + 4;
+      for (const s of sp) { const S = sprite(s); f.blit(S, x, base - S.h, false); x += S.w + 4; }
+      this.btn('play', cx - 60, base + 10, 120, 36, 'WATCH A BATTLE', { primary: true });
+      this.btn('note', cx - 60, base + 52, 58, 24, 'NOTE');
+      this.btn('lines', cx + 2, base + 52, 58, 24, this.lines ? 'LINES ON' : 'LINES OFF');
+      f.textC('TAP NOTE ANY TIME TO TELL CLAUDE SOMETHING', cx, f.h - 11, DIM);
+    }
+    teamIcons(team, x, y, maxW, sorted) {
+      const f = this.fb;
+      let cs = team.creatures.slice();
+      if (sorted) cs.sort((a, b) => a.spot - b.spot);
+      let cx = x;
+      for (const c of cs) {
+        const S = sprite(c.species), sc = S.w > T ? 0 : 0;
+        void sc;
+        const w = Math.min(S.w, T + 2);
+        if (cx + w > x + maxW) { f.text('+', cx, y + 3, TEXT); break; }
+        if (S.w > T) this.miniSprite(S, cx, y, T); else f.blit(S, cx, y, false);
+        cx += w + 1;
+      }
+    }
+    miniSprite(S, x, y, size) {
+      // big creatures shown at a whole-number reduction (every 2nd or 3rd pixel)
+      const k = Math.ceil(S.w / size);
+      for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+        const sx = i * k, sy = j * k;
+        if (sx < S.w && sy < S.h) { const c = S.px[sy * S.w + sx]; if (c) this.fb.pset(x + i, y + j, c); }
+      }
+    }
+    drawPick() {
+      const f = this.fb;
+      this.header('PICK YOUR TEAM', true);
+      const rowH = 26, top = 18, x = 4, w = f.w - 8;
+      TM.teams.forEach((t, i) => {
+        const y = top + i * (rowH + 2);
+        const b = this.btn('team' + i, x, y, w, rowH, '', { on: i === this.myTeam });
+        void b;
+        f.textS(t.name.toUpperCase(), x + 5, y + 4, YELLOW);
+        f.text(`${t.creatures.length} CREATURES  ${E.teamCost(t)}/${D.budget}`, x + 5, y + 15, TEXT);
+        this.teamIcons(t, x + 150, y + 7, w - 154, true);
+      });
+      const y = top + TM.teams.length * (rowH + 2) + 4;
+      if (y + 9 < f.h) f.text('YOUR OWN FITS AND TEAMS ARE NEXT IN THE PLAYTEST.', x, y, DIM);
+    }
+    drawScout() {
+      const f = this.fb, opp = TM.teams[this.oppTeam], mine = TM.teams[this.myTeam];
+      this.header('SCOUT AND PICK THE MAP', true);
+      // left: the opponent's species and thermometer (what scouting shows)
+      const lw = Math.min(200, Math.max(150, f.w - 250));
+      f.textS('RED: ' + opp.name.toUpperCase(), 4, 17, REDT);
+      this.btn('opp', lw - 46, 15, 44, 12, 'OTHER');
+      const groups = new Map();
+      for (const c of opp.creatures) { if (!groups.has(c.spot)) groups.set(c.spot, []); groups.get(c.spot).push(c.species); }
+      let y = 31;
+      f.text('HEAT  SPECIES', 4, y, DIM); y += 10;
+      for (const [spot, sps] of [...groups.entries()].sort((a, b) => a[0] - b[0])) {
+        f.text(String(spot).padStart(4, ' '), 4, y + 3, HEAT);
+        let x = 34;
+        for (const s of sps) {
+          if (x + T > lw) { x = 34; y += T + 2; }
+          const S = sprite(s);
+          if (S.w > T) this.miniSprite(S, x, y, T); else f.blit(S, x, y, true);
+          x += T + 2;
+        }
+        y += T + 3;
+      }
+      f.text('VS BLUE: ' + mine.name.toUpperCase(), 4, Math.min(f.h - 20, y + 4), BLUE);
+      f.text(`${E.teamCost(mine)} PTS, ${mine.creatures.length} CREATURES`, 4, Math.min(f.h - 10, y + 14), DIM);
+      // right: thirteen map shapes, the size, and fight
+      const gx = lw + 6, gw = f.w - gx - 3, cols = 4;
+      const cw = Math.floor((gw - (cols - 1) * 3) / cols), chh = Math.max(24, Math.min(32, Math.floor((f.h - 72) / 4) - 3));
+      E.SHAPES.forEach((shape, i) => {
+        const bx = gx + (i % cols) * (cw + 3), by = 16 + Math.floor(i / cols) * (chh + 3);
+        this.btn('shape' + i, bx, by, cw, chh, '', { on: shape === this.shape });
+        const m = this.mapCache[shape + 'M'] || (this.mapCache[shape + 'M'] = E.makeMap(shape, 'M', 7));
+        const k = Math.max(1, Math.min(Math.floor((cw - 4) / m.w), Math.floor((chh - 4) / m.h)));
+        const ox = bx + ((cw - m.w * k) >> 1), oy = by + ((chh - m.h * k) >> 1);
+        f.rect(ox, oy, m.w * k, m.h * k, FLOOR[1]);
+        for (let ty = 0; ty < m.h; ty++) for (let tx = 0; tx < m.w; tx++) if (m.g[ty * m.w + tx]) f.rect(ox + tx * k, oy + ty * k, k, k, WALL[2]);
+        for (const [si, st] of m.stones.entries()) f.rect(ox + st.x * k, oy + st.y * k, 2 * k, 2 * k, teamCol(si));
+      });
+      const gy = 16 + 4 * (chh + 3);
+      f.textS(this.shape.toUpperCase(), gx, gy + 1, YELLOW);
+      const [mw, mh] = E.MAP_SIZES[this.size];
+      f.text(`${mw}X${mh} TILES`, gx, gy + 11, DIM);
+      const sx = gx + Math.max(90, textW(this.shape) + 8);
+      ['S', 'M', 'L'].forEach((s, i) => this.btn('size' + s, sx + i * 27, gy - 1, 25, 24, s, { on: s === this.size }));
+      const fx = sx + 84, fwid = Math.max(60, f.w - 3 - fx);
+      this.btn('fight', fx, Math.min(gy - 1, f.h - 37), fwid, 36, 'FIGHT', { primary: true });
+    }
+    layoutBattle() {
+      const f = this.fb, B = this.battle, m = B.map;
+      const mw = m.w * T, mh = m.h * T;
+      const thW = 10;
+      const x0 = Math.floor((f.w - mw) / 2), top = 12, bottom = 26;
+      const y0 = top + Math.max(0, Math.floor((f.h - top - bottom - mh) / 2));
+      this.view.x0 = x0; this.view.y0 = y0; this.view.thW = thW;
+      return { mw, mh, x0, y0, thW, top, bottom };
+    }
+    drawBattle() {
+      const f = this.fb, B = this.battle, v = this.view;
+      const L = this.layoutBattle();
+      const { x0, y0, mw, mh } = L;
+      // the field
+      const fl = v.floor;
+      for (let j = 0; j < fl.h; j++) { const yy = y0 + j; if (yy < 0 || yy >= f.h) continue; for (let i = 0; i < fl.w; i++) { const xx = x0 + i; if (xx >= 0 && xx < f.w) f.px[yy * f.w + xx] = fl.px[j * fl.w + i]; } }
+      // stones
+      for (const tm of B.teams) {
+        const st = tm.stone;
+        f.blit(stoneSprite(st.team), x0 + st.x * T, y0 + st.y * T, false, st.hp <= 0 ? CORPSE_MAP : null);
+      }
+      // corpses, then the living by row
+      const cs = B.creatures.filter((c) => c.spawned);
+      for (const c of cs) {
+        let p = v.pos.get(c.id);
+        if (!p) { p = [c.x * T, c.y * T]; v.pos.set(c.id, p); }
+        if (c.alive) {
+          const tx = c.x * T, ty = c.y * T;
+          const step = (a, b) => { const d = b - a; if (!d) return a; const s = Math.max(1, Math.floor(Math.abs(d) / 3)) * Math.min(4, this.speed || 1); return Math.abs(d) <= s ? b : a + Math.sign(d) * s; };
+          if (Math.abs(tx - p[0]) > 3 * T || Math.abs(ty - p[1]) > 3 * T) { p[0] = tx; p[1] = ty; }
+          else if (this.speed) { p[0] = step(p[0], tx); p[1] = step(p[1], ty); }
+        }
+      }
+      for (const c of cs) if (c.dead) { const p = v.pos.get(c.id); f.blit(sprite(c.species), x0 + p[0], y0 + p[1], c.team === 1, c.deadHow === 'spellified' ? SPELLED_MAP : CORPSE_MAP); }
+      const live = cs.filter((c) => c.alive).sort((a, b) => v.pos.get(a.id)[1] + a.s * T - v.pos.get(b.id)[1] - b.s * T);
+      for (const c of live) {
+        const p = v.pos.get(c.id), x = x0 + p[0], y = y0 + p[1], n = c.s * T;
+        if (c.inStance) for (let i = -2; i < n + 2; i++) for (const yy of [y - 2, y + n + 1]) if (((i + this.frameNo) & 1) === 0) { f.pset(x + i, yy, HEAT); f.pset(x - 2, y + i, HEAT); f.pset(x + n + 1, y + i, HEAT); }
+        const flash = v.flash.get(c.id);
+        f.blit(sprite(c.species), x, y, c.team === 1, flash ? FLASH_MAP : c.heldUntil > B.t ? HELD_MAP : null);
+        if (c.heldUntil > B.t) f.frame(x - 1, y - 1, n + 2, n + 2, HOLD);
+        if (this.sel === c) f.frame(x - 2, y - 2, n + 4, n + 4, ((this.frameNo >> 2) & 1) ? YELLOW : WHITE);
+      }
+      v.flash.clear();
+      // bars over everyone
+      for (const c of live) {
+        const p = v.pos.get(c.id), x = x0 + p[0], y = y0 + p[1], n = c.s * T;
+        this.bar(x, y - 3, n, c.hp / c.st.maxHp, teamCol(c.team));
+        if (c.st.maxMana > 0) this.bar(x, y - 5, n, Math.min(1, c.mana / c.st.maxMana), EL.cold, c.mana > c.st.maxMana ? HOLD : null);
+      }
+      for (const tm of B.teams) {
+        const st = tm.stone;
+        this.bar(x0 + st.x * T, y0 + st.y * T - 3, 2 * T, Math.max(0, st.hp) / st.maxHp, teamCol(st.team));
+      }
+      // effects
+      v.fx = v.fx.filter((e) => {
+        if (e.k === 'line') f.line(e.x0, e.y0, e.x1, e.y1, e.col, e.dash || 1);
+        else if (e.k === 'zig') { const mx = (e.x0 + e.x1 >> 1) + (e.ttl & 1 ? 3 : -3), my = (e.y0 + e.y1 >> 1) + (e.ttl & 1 ? -3 : 3); f.line(e.x0, e.y0, mx, my, e.col); f.line(mx, my, e.x1, e.y1, e.col); }
+        else if (e.k === 'box') { f.dither(e.x, e.y, e.w, e.h, e.col, e.ttl); f.frame(e.x, e.y, e.w, e.h, e.col); }
+        else if (e.k === 'num') { f.num(e.v, e.x, e.y, e.col); e.y--; }
+        else if (e.k === 'puff') { f.pset(e.x - 1, e.y - 1, DIM); f.pset(e.x + 1, e.y + 1, DIM); f.pset(e.x + 1, e.y - 1, DIM); f.pset(e.x - 1, e.y + 1, DIM); }
+        else if (e.k === 'rise') { f.rect(e.x, e.y, 1, 3, e.col); f.pset(e.x - 1, e.y + 1, e.col); f.pset(e.x + 1, e.y + 1, e.col); e.y--; }
+        else if (e.k === 'ring') { f.frame(e.x - e.r, e.y - e.r, 2 * e.r, 2 * e.r, e.col); e.r += 2; }
+        return --e.ttl > 0;
+      });
+      // thermometers at the field's sides
+      this.thermo(0, x0 - L.thW - 3, y0, mh);
+      this.thermo(1, x0 + mw + 3, y0, mh);
+      // top bar: teams and the clock
+      f.rect(0, 0, f.w, 11, PANEL_HI); f.rect(0, 11, f.w, 1, INK);
+      const sec = Math.floor(B.t / E.TPS);
+      const clock = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+      f.textS(TM.teams[this.myTeam].name.toUpperCase(), 3, 2, BLUE);
+      const rn = TM.teams[this.oppTeam].name.toUpperCase();
+      f.textS(rn, f.w - 3 - textW(rn), 2, REDT);
+      const ot = sec >= E.OVERTIME_AT;
+      f.textC(clock + (ot ? ' OVERTIME' : '') + ' ' + this.shape.toUpperCase(), f.w >> 1, 2, ot ? HEAT : TEXT);
+      // bottom bar
+      const by = f.h - 25;
+      f.rect(0, by - 1, f.w, 26, PANEL); f.rect(0, by - 1, f.w, 1, INK);
+      const labels = ['||', '1X', '2X', '4X', '8X'];
+      labels.forEach((l, i) => this.btn('spd' + i, 2 + i * 31, by, 29, 24, l, { on: this.speed === SPEEDS[i] }));
+      this.btn('end', 2 + 5 * 31, by, 40, 24, 'END');
+      this.btn('note', f.w - 84, by, 40, 24, 'NOTE');
+      this.btn('back', f.w - 42, by, 40, 24, 'QUIT');
+      const midX = 2 + 5 * 31 + 44, midW = f.w - 86 - midX;
+      if (midW > 40) {
+        const msg = B.outcome ? (B.outcome.winner === 0 ? 'BLUE WINS' : B.outcome.winner === 1 ? 'RED WINS' : 'DRAW') : this.sel ? 'TAP IT AGAIN TO CLOSE' : 'TAP A CREATURE TO INSPECT';
+        f.textC(msg.length * 6 > midW ? msg.slice(0, Math.floor(midW / 6)) : msg, midX + (midW >> 1), by + 9, B.outcome ? YELLOW : DIM);
+      }
+      const side = x0 - L.thW - 8;
+      if (side >= 110) { this.roster(0, 3, 15, side - 4, f.h - 46); this.roster(1, f.w - side - 1, 15, side - 4, f.h - 46); }
+      if (this.sel) this.inspect(this.sel);
+    }
+    // Each team's creatures in thermometer order: health, or the heat they're waiting for.
+    roster(team, x, y, w, h) {
+      const f = this.fb, B = this.battle;
+      const cs = B.creatures.filter((c) => c.team === team).sort((a, b) => a.spot - b.spot || a.id - b.id);
+      const rowH = Math.max(9, Math.min(14, Math.floor(h / Math.max(1, cs.length))));
+      for (const c of cs) {
+        if (y + rowH > f.h - 28) break;
+        const S = sprite(c.species);
+        if (rowH >= 13) { if (S.w > T) this.miniSprite(S, x, y, T); else f.blit(S, x, y, team === 1, c.dead ? CORPSE_MAP : null); }
+        const tx = x + (rowH >= 13 ? 14 : 0), room = Math.floor((w - (tx - x)) / 6);
+        const name = c.label.toUpperCase();
+        f.text(name.length > room ? name.slice(0, room) : name, tx, y, this.sel === c ? YELLOW : c.alive ? TEXT : DIM);
+        if (c.alive) this.bar(tx, y + 9, Math.min(60, w - (tx - x)), c.hp / c.st.maxHp, teamCol(team));
+        else if (!c.spawned) f.num(c.spot, tx, y + 8, HEAT);
+        if (c.spawned) this.buttons.push({ id: 'sel' + c.id, x, y, w, h: rowH, invisible: true });
+        y += rowH;
+      }
+    }
+    bar(x, y, w, frac, col, over) {
+      const f = this.fb;
+      f.rect(x, y, w, 2, INK);
+      const k = Math.max(0, Math.min(w - 2, Math.round((w - 2) * frac)));
+      f.rect(x + 1, y, k, 1, over || col);
+    }
+    thermo(team, x, y, h) {
+      const f = this.fb, B = this.battle, tm = B.teams[team], w = this.view.thW;
+      f.rect(x, y, w, h, INK);
+      f.rect(x + 1, y + 1, w - 2, h - 2, UI0);
+      const k = Math.round((h - 2) * tm.heat / D.heatMax);
+      f.rect(x + 1, y + h - 1 - k, w - 2, k, HEAT);
+      f.rect(x + 1, y + h - 1 - k, 1, k, 26);
+      for (const c of B.creatures) {
+        if (c.team !== team || c.spot === 0) continue;
+        const yy = y + h - 1 - Math.round((h - 2) * c.spot / D.heatMax);
+        const col = c.spawned ? DIM : SPEC_COL[c.species][0];
+        f.rect(team === 0 ? x - 3 : x + w, yy, 3, 1, col);
+        f.rect(x + 1, yy, w - 2, 1, c.spawned ? HEAT_D : WHITE);
+      }
+      f.text(String(Math.floor(tm.heat)), team === 0 ? x : x + w - textW(String(Math.floor(tm.heat))), y + h + 2, HEAT);
+    }
+    inspect(c) {
+      const f = this.fb, B = this.battle, st = c.st, sp = D.species[c.species];
+      const lines = [];
+      lines.push([`${c.label}`.toUpperCase(), teamCol(c.team)]);
+      lines.push([`${sp.name} ${c.cost} PTS, HEAT ${c.spot}`.toUpperCase(), DIM]);
+      if (c.dead) lines.push([(c.deadHow === 'spellified' ? 'SPELLIFIED' : 'DEAD').toUpperCase(), RED]);
+      else lines.push([`HP ${Math.ceil(c.hp)}/${st.maxHp}  MANA ${Math.floor(c.mana)}/${st.maxMana}`, TEXT]);
+      const drs = Object.entries(st.dr).filter(([, v]) => v > 0).map(([t, v]) => t.slice(0, 4) + ' ' + Math.round(v)).join(' ');
+      lines.push([`DODGE ${Math.round(st.dodge)}  SPEED ${st.speed.toFixed(1)}`, TEXT]);
+      if (drs) lines.push([('DR ' + drs).toUpperCase(), TEXT]);
+      for (const it of c.fit.items) { const d = D.byId[it[0]]; lines.push([(d.name + (it[1] !== '-' ? ' ' + it[1] : '')).toUpperCase(), it[2] === 'held' ? 30 : it[2] === 'worn' ? 25 : 46]); }
+      lines.push([`DEALT ${Math.round(c.dealt)} KILLS ${c.kills} HEAT ${Math.round(c.heatMade)}`, YELLOW]);
+      const w = Math.max(...lines.map(([s]) => textW(s))) + 10, lh = 9;
+      const h = lines.length * lh + 6;
+      const cols = Math.ceil(h / Math.max(40, f.h - 46));
+      const per = Math.ceil(lines.length / cols);
+      const pw = w * cols, ph = per * lh + 6;
+      const sx = c.team === 0 ? f.w - pw - 2 : 2, sy = 14;
+      f.rect(sx, sy, pw, ph, INK); f.rect(sx + 1, sy + 1, pw - 2, ph - 2, PANEL);
+      f.frame(sx + 1, sy + 1, pw - 2, ph - 2, PANEL_HI);
+      lines.forEach(([s, col], i) => f.text(s, sx + 5 + Math.floor(i / per) * w, sy + 4 + (i % per) * lh, col));
+      void B;
+    }
+    drawResults() {
+      const f = this.fb, B = this.battle, o = B.outcome;
+      const win = o.winner === 0 ? 'BLUE WINS' : o.winner === 1 ? 'RED WINS' : 'DRAW';
+      f.rect(0, 0, f.w, 12, PANEL_HI); f.rect(0, 12, f.w, 1, INK);
+      f.textS(win, 3, 3, o.winner === 0 ? BLUE : o.winner === 1 ? REDT : YELLOW);
+      const why = `${o.how.toUpperCase()}, ${Math.floor(o.t / 60)}:${String(Math.floor(o.t % 60)).padStart(2, '0')}`;
+      f.text(why.length * 6 > f.w - 120 ? why.slice(0, Math.floor((f.w - 120) / 6)) : why, 70, 3, TEXT);
+      this.btn('note', f.w - 37, 1, 36, 11, 'NOTE');
+      const colW = (f.w >> 1) - 7;
+      for (const team of [0, 1]) {
+        const x = 3 + team * (f.w >> 1);
+        const tm = TM.teams[team === 0 ? this.myTeam : this.oppTeam];
+        let y = 16;
+        f.textS(tm.name.toUpperCase(), x, y, teamCol(team));
+        const heatTxt = `HEAT ${Math.floor(B.teams[team].heat)}`;
+        f.text(heatTxt, x + colW - textW(heatTxt) - 2, y, HEAT);
+        y += 10;
+        f.text('    DEALT KILLS', x + colW - 100, y, DIM); y += 8;
+        const rows = B.creatures.filter((c) => c.team === team);
+        const rowH = Math.max(8, Math.min(13, Math.floor((f.h - 70) / Math.max(1, rows.length))));
+        for (const c of rows) {
+          if (y + rowH > f.h - 30) { f.text('...', x, y, DIM); break; }
+          const S = sprite(c.species);
+          if (rowH >= 12) { if (S.w > T) this.miniSprite(S, x, y, T); else f.blit(S, x, y, team === 1); }
+          const tx = rowH >= 12 ? x + 14 : x;
+          const name = c.label.toUpperCase();
+          const room = Math.floor((colW - 104 - (tx - x)) / 6);
+          const col = !c.spawned ? DIM : c.alive ? TEXT : c.deadHow === 'spellified' ? SPELLED : CORPSE + 20;
+          f.text(name.length > room ? name.slice(0, room) : name, tx, y + ((rowH - 7) >> 1), c.spawned ? (c.alive ? TEXT : 56) : DIM);
+          void col;
+          const st = !c.spawned ? `NEVER CAME (${c.spot})` : `${String(Math.round(c.dealt)).padStart(5)} ${String(c.kills).padStart(5)}`;
+          f.text(st, x + colW - 2 - textW(st), y + ((rowH - 7) >> 1), !c.spawned ? DIM : c.alive ? WHITE : DIM);
+          y += rowH;
+        }
+      }
+      const by = f.h - 27;
+      this.btn('again', 3, by, 90, 24, 'REMATCH', { primary: true });
+      this.btn('scout', 96, by, 80, 24, 'NEW MAP');
+      this.btn('pick', 179, by, 80, 24, 'NEW TEAM');
+      f.text(`SEED ${B.seed}`, Math.max(262, f.w - 3 - textW(`SEED ${B.seed}`)), by + 9, DIM);
+    }
+    drawNote() {
+      const f = this.fb;
+      if (this.noteMsg) { f.textC(this.noteMsg.text, f.w >> 1, 15, GREEN); if (--this.noteMsg.ttl <= 0) this.noteMsg = null; }
+      if (!this.note) return;
+      const h = 40;
+      f.rect(0, 0, f.w, h, INK); f.rect(1, 1, f.w - 2, h - 2, PANEL); f.frame(1, 1, f.w - 2, h - 2, YELLOW);
+      f.textS('NOTE FOR CLAUDE (SAVED WITH WHAT IS ON SCREEN)', 5, 4, YELLOW);
+      const room = Math.floor((f.w - 70) / 6);
+      const t = this.note.text;
+      const shown = (t.length > room - 1 ? t.slice(t.length - room + 1) : t) + ((this.frameNo >> 2) & 1 ? '_' : ' ');
+      f.text(shown, 5, 17, WHITE);
+      this.btn('noteSave', f.w - 64, 13, 34, 24, 'SAVE', { primary: true });
+      this.btn('noteX', f.w - 28, 13, 24, 24, 'X');
+    }
+  }
+
+  function create(seed, size) {
+    const g = new Game(seed >>> 0, size.w, size.h);
+    let out = null;
+    return {
+      game: g,
+      size: () => [g.fb.w, g.fb.h],
+      resize: (w, h) => { g.resize(w, h); g.draw(); },
+      setTouch: (t) => { g.touch = t; },
+      move: (x, y) => g.move(x, y),
+      button: (b, down, x, y) => { if (b === 0) { g.move(x, y); g.press(!!down, x, y); } },
+      wheel: () => {},
+      key: (code) => g.key(code),
+      char: (cp) => g.char(cp),
+      typing: () => !!g.note,
+      setNote: (t) => { if (g.note) g.note.text = t.slice(0, 300); },
+      takeOutbox: () => g.outbox.splice(0),
+      noteFailed: () => { g.noteMsg = { text: 'NOTE NOT SAVED (KEPT ON THIS DEVICE)', ttl: 45 }; },
+      takeSfx: () => { const s = g.sfx; g.sfx = 0; return s; },
+      frame: () => g.frame(),
+      pause: () => { if (g.screen === 'battle') g.speed = 0; },
+      present: (n) => {
+        const len = g.fb.w * n * g.fb.h * n * 4;
+        if (!out || out.length !== len) out = new Uint8ClampedArray(len);
+        g.fb.present(new Uint32Array(out.buffer), n, g.lines);
+        return out;
+      },
+      cursor: (n) => {
+        const S = [
+          'o.........', 'oo........', 'owo.......', 'owwo......', 'owwwo.....', 'owwwwo....', 'owwwwwo...', 'owwwwwwo..',
+          'owwwwoooo.', 'owwowo....', 'owo.owo...', 'oo..owo...', 'o....owo..', '.....oo...',
+        ];
+        const w = 10 * n, h = S.length * n, px = new Uint8ClampedArray(w * h * 4);
+        S.forEach((row, y) => [...row].forEach((ch, x) => {
+          if (ch === '.') return;
+          const c = PAL[ch === 'o' ? INK : WHITE];
+          for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+            const o = ((y * n + j) * w + x * n + i) * 4;
+            px[o] = (c >> 16) & 255; px[o + 1] = (c >> 8) & 255; px[o + 2] = c & 255; px[o + 3] = 255;
+          }
+        }));
+        return { px, w, h };
+      },
+    };
+  }
+  return { create, sprite, T };
+})();
+if (typeof module !== 'undefined') module.exports = CreatureFitter;
+
+</script>
+<script>
+{
+  // The page around the game (Worldspan's phone shell, adapted):
+  //  - sizes the frame to the screen's own shape at an exact integer scale N in true physical
+  //    pixels, so it fills the screen to within N-1 pixels (the field follows the frame);
+  //    on a phone held upright it draws the frame turned a quarter so it fills the long side
+  //    (turn the phone left to play),
+  //  - latches mouse, touch and key input in order, mapping it back through the turn,
+  //  - runs the game at a steady 15 FPS and pauses it when the page is hidden,
+  //  - plays a few quiet sound effects,
+  //  - saves feedback notes to this artifact's own store.
+  // On a desktop the frame is the DOS rules' 640x360 at the largest whole scale, on a black bezel.
+  const TICK_MS = 1000 / 15;
+
+  const canvas = document.getElementById('screen');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const noteBox = document.getElementById('note');
+  const noteForm = document.getElementById('noteform');
+  const coarse = matchMedia('(pointer: coarse)').matches;
+
+  // ---- physical pixels, the frame, the integer scale and the turn -------------------------
+  // A game pixel is about 1/235 of the screen's short side (5 phone pixels on an upright
+  // iPhone), the frame takes the screen's shape at that scale, and it never gets narrower than
+  // 360 (the narrowest screen) or bigger than 640x360.
+  function fit(W, H) {
+    if (!coarse) {
+      const n = Math.floor(Math.min(W / 640, H / 360));
+      if (n >= 1) return { n, fw: 640, fh: 360, t: false };
+    }
+    const t = coarse && H > W;
+    const along = t ? H : W, across = t ? W : H;
+    let n = Math.max(1, Math.round(Math.min(along, across) / 235));
+    while (n > 1 && Math.floor(along / n) < 360) n--;
+    const fw = Math.min(640, Math.floor(along / n));
+    const fh = Math.max(1, Math.min(360, Math.floor(across / n), fw));
+    return { n, fw, fh, t };
+  }
+  function screenPx() {
+    const d = window.devicePixelRatio || 1;
+    return [Math.max(1, Math.round(window.innerWidth * d)), Math.max(1, Math.round(window.innerHeight * d)), d];
+  }
+  const first = fit(...screenPx());
+  const w = CreatureFitter.create((Math.random() * 0xffffffff) >>> 0, { w: first.fw, h: first.fh });
+  let [FB_W, FB_H] = w.size();
+  if (coarse) w.setTouch(true);
+
+  let N = 1, offX = 0, offY = 0, dpr = 1, turned = false, image = null, typingOnPhone = false;
+
+  function layout() {
+    // The phone's keyboard resizes the page while a note is typed: hold the picture still.
+    if (typingOnPhone) return;
+    const [W, H, d] = screenPx();
+    dpr = d;
+    canvas.width = W;
+    canvas.height = H;
+    canvas.style.width = W / dpr + 'px';
+    canvas.style.height = H / dpr + 'px';
+    const f = fit(W, H);
+    w.resize(f.fw, f.fh);
+    [FB_W, FB_H] = w.size();
+    N = f.n;
+    turned = f.t;
+    const iw = turned ? FB_H * N : FB_W * N, ih = turned ? FB_W * N : FB_H * N;
+    offX = Math.floor((W - iw) / 2);
+    offY = Math.floor((H - ih) / 2);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    image = ctx.createImageData(iw, ih);
+    makeCursor();
+    draw();
+  }
+
+  function draw() {
+    const src = w.present(N);
+    if (!turned) {
+      image.data.set(src);
+    } else {
+      // A quarter turn clockwise, pixel for pixel: the frame's top runs down the right edge.
+      const s = new Uint32Array(src.buffer), d = new Uint32Array(image.data.buffer);
+      const SW = FB_W * N, SH = FB_H * N;
+      for (let sy = 0; sy < SH; sy++) {
+        const dx = SH - 1 - sy;
+        let si = sy * SW;
+        for (let sx = 0; sx < SW; sx++) d[sx * SH + dx] = s[si++];
+      }
+    }
+    ctx.putImageData(image, offX, offY);
+  }
+
+  // The pointer is the OS cursor, built from the game's sprite at scale N (never drawn into
+  // the frame). Phones have none; a turned frame keeps the plain arrow.
+  function makeCursor() {
+    canvas.style.cursor = '';
+    if (turned) return;
+    const { px, w: cw, h: ch } = w.cursor(N);
+    const c = document.createElement('canvas');
+    c.width = cw;
+    c.height = ch;
+    c.getContext('2d').putImageData(new ImageData(px, cw, ch), 0, 0);
+    const url = c.toDataURL('image/png');
+    canvas.style.cursor = `image-set(url("${url}") ${dpr}x) 0 0, auto`;
+    if (!canvas.style.cursor) canvas.style.cursor = `-webkit-image-set(url("${url}") ${dpr}x) 0 0, auto`;
+    if (!canvas.style.cursor) canvas.style.cursor = `url("${url}") 0 0, auto`;
+  }
+
+  window.addEventListener('resize', layout);
+  window.addEventListener('orientationchange', () => setTimeout(layout, 50));
+
+  // ---- input --------------------------------------------------------------------------------
+  function logical(e) {
+    const px = e.clientX * dpr - offX, py = e.clientY * dpr - offY;
+    if (!turned) return [Math.floor(px / N), Math.floor(py / N)];
+    return [Math.floor(py / N), Math.floor((FB_H * N - 1 - px) / N)];
+  }
+
+  canvas.addEventListener('pointermove', (e) => {
+    const samples = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    for (const s of samples.length ? samples : [e]) {
+      const [x, y] = logical(s);
+      w.move(x, y);
+    }
+  });
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') w.setTouch(true);
+    else if (e.pointerType === 'mouse' && !coarse) w.setTouch(false);
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    if (!w.game.touch) canvas.focus();
+    const [x, y] = logical(e);
+    if (w.game.touch) w.move(x, y); // a finger doesn't hover: it arrives where it lands
+    w.button(e.button, 1, x, y);
+    noteKeyboard(true);
+    gesture();
+    e.preventDefault();
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    const [x, y] = logical(e);
+    w.button(e.button, 0, x, y);
+    noteKeyboard(true);
+    gesture();
+  });
+  canvas.addEventListener('click', () => noteKeyboard(true));
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  let wheelAcc = 0;
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    wheelAcc += e.deltaY;
+    if (Math.abs(wheelAcc) >= 40) {
+      w.wheel(Math.sign(wheelAcc));
+      wheelAcc = 0;
+    }
+  }, { passive: false });
+
+  const SPECIAL = {
+    Tab: 1, Enter: 2, NumpadEnter: 2, Escape: 3, Backspace: 4,
+    ArrowUp: 5, ArrowDown: 6, ArrowLeft: 7, ArrowRight: 8, F2: 9,
+    F3: 10, F4: 11, F5: 12, F6: 13, F7: 14, F8: 15, F9: 16, Home: 17,
+  };
+  window.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target === noteBox) {
+      // The phone's text box types the note itself; only Esc comes through from here.
+      if (e.key === 'Escape') {
+        w.key(3, 0);
+        noteKeyboard(false);
+      }
+      return;
+    }
+    const code = SPECIAL[e.code] ?? SPECIAL[e.key];
+    if (code) {
+      e.preventDefault();
+      if (!e.repeat || code >= 4) w.key(code, e.shiftKey ? 1 : 0);
+    } else if (e.key.length === 1 || Array.from(e.key).length === 1) {
+      e.preventDefault();
+      if (!e.repeat || w.typing()) w.char(e.key.codePointAt(0));
+    } else {
+      return;
+    }
+    gesture();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) w.pause();
+  });
+
+  // ---- a note on a phone: the page's hidden text box brings up the keyboard ----------------
+  // Focus only works from inside a tap, so taps call this with `tapped`; the frame loop calls
+  // it without, to put the keyboard away once the note is saved or dropped.
+  function noteKeyboard(tapped) {
+    if (!w.game.touch) return;
+    if (w.typing()) {
+      if (!typingOnPhone) {
+        typingOnPhone = true;
+        noteBox.value = '';
+      }
+      if (tapped && document.activeElement !== noteBox) {
+        try { noteBox.focus({ preventScroll: true }); } catch (_) { noteBox.focus(); }
+      }
+    } else if (typingOnPhone) {
+      typingOnPhone = false;
+      noteBox.blur();
+      noteBox.value = '';
+      layout();
+    }
+  }
+  noteBox.addEventListener('input', () => w.setNote(noteBox.value));
+  noteForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    w.setNote(noteBox.value);
+    w.key(2, 0);
+    noteKeyboard(false);
+  });
+
+  // ---- feedback: kept in this artifact's store, where Claude can read it -------------------
+  const store = window.claude && typeof window.claude.use === 'function'
+    ? window.claude.use('db').catch(() => null)
+    : Promise.resolve(null);
+
+  function sendFeedback() {
+    for (const text of w.takeOutbox()) {
+      let entry;
+      try { entry = JSON.parse(text); } catch (_) { entry = { kind: 'note', text }; }
+      entry.at = new Date().toISOString();
+      entry.input = w.game.touch ? 'touch' : 'mouse';
+      entry.screen = `${window.innerWidth}x${window.innerHeight} @${dpr} N=${N}${turned ? ' turned' : ''}`;
+      entry.build = 'creature-fitter playtest 1';
+      save(entry);
+    }
+  }
+  async function save(entry) {
+    const id = entry.at.replace(/[^0-9]/g, '') + '-' + Math.random().toString(36).slice(2, 8);
+    try {
+      const db = await store;
+      if (!db) throw new Error('no store in this view');
+      await db.doc('feedback/' + id).set(entry);
+      console.log('feedback saved', entry);
+    } catch (err) {
+      console.warn('feedback not saved', err, entry);
+      w.noteFailed();
+      try {
+        const k = 'creature-fitter-feedback';
+        const kept = JSON.parse(localStorage.getItem(k) || '[]');
+        kept.push(entry);
+        localStorage.setItem(k, JSON.stringify(kept));
+      } catch (_) {}
+    }
+  }
+
+  // ---- quiet sound effects (the original's, unchanged) -------------------------------------
+  let ac = null;
+  const VOL = 0.6;
+  function gesture() {
+    try {
+      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+    } catch (_) {}
+  }
+  function tone(freq, start, dur, vol, type = 'triangle', to = freq) {
+    const t = ac.currentTime + start;
+    const o = ac.createOscillator();
+    const g = ac.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    o.frequency.linearRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(vol * VOL, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(ac.destination);
+    o.start(t);
+    o.stop(t + dur + 0.02);
+  }
+  function noise(start, dur, vol, cutoff = 700) {
+    const t = ac.currentTime + start;
+    const len = Math.floor(ac.sampleRate * dur);
+    const buf = ac.createBuffer(1, len, ac.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const s = ac.createBufferSource();
+    const f = ac.createBiquadFilter();
+    const g = ac.createGain();
+    f.type = 'lowpass';
+    f.frequency.value = cutoff;
+    g.gain.value = vol * VOL;
+    s.buffer = buf;
+    s.connect(f).connect(g).connect(ac.destination);
+    s.start(t);
+  }
+  let lastHit = 0;
+  function sfx(bits) {
+    if (!ac || ac.state !== 'running' || !bits) return;
+    const now = performance.now();
+    if (bits & 1) tone(1200, 0, 0.03, 0.015, 'square');                                     // click
+    if ((bits & 2) && now - lastHit > 120) { lastHit = now; noise(0, 0.03, 0.012, 1600); }  // a hit
+    if (bits & 4) { tone(520, 0, 0.06, 0.02); tone(780, 0.06, 0.08, 0.02); }                // a creature arrives
+    if (bits & 8) tone(180, 0, 0.18, 0.03, 'triangle', 90);                                 // one falls
+    if (bits & 16) noise(0, 0.08, 0.03, 420);                                               // the stone is hit
+    if (bits & 32) { tone(440, 0, 0.1, 0.025); tone(554, 0.1, 0.1, 0.025); tone(660, 0.2, 0.2, 0.025); } // the end
+  }
+
+  // For testing: #debug exposes the game as window.cf, and window.cfStep(n) runs n frames.
+  if (location.hash === '#debug') {
+    window.cf = w;
+    window.cfStep = (n = 1) => {
+      for (let i = 0; i < n; i++) {
+        w.frame();
+        sfx(w.takeSfx());
+        sendFeedback();
+      }
+      draw();
+    };
+    window.cfLayout = () => ({ N, turned, offX, offY, dpr, FB_W, FB_H });
+  }
+
+  // ---- the 15 FPS loop ----------------------------------------------------------------------
+  layout();
+  let last = performance.now(), acc = 0;
+  function loop(now) {
+    acc = Math.min(acc + (now - last), 250);
+    last = now;
+    let ran = false;
+    while (acc >= TICK_MS) {
+      acc -= TICK_MS;
+      w.frame();
+      sfx(w.takeSfx());
+      sendFeedback();
+      noteKeyboard(false);
+      ran = true;
+    }
+    if (ran) draw();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+
+</script>
+</body>
+</html>
