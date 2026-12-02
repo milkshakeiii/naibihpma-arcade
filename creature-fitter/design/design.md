@@ -91,4 +91,4 @@ The data itself goes in [`data.md`](data.md), starting with the newt.
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- Before a beta: the points pass (species and item point costs, the team budget, the thermometer discount) and the summoning stone's health. Claude's draft is in [`points-draft.md`](points-draft.md). Henry: "Let's try out a play test and then decide." The playtest page is in [`../web/`](../web/README.md). Its first part (watching battles) is built. Henry wants all three parts before deciding: watching battles, building your own fits and teams, then art and polish.
+- Before a beta: the points pass (species and item point costs, the team budget, the thermometer discount) and the summoning stone's health. Claude's draft is in [`points-draft.md`](points-draft.md). Henry: "Let's try out a play test and then decide." The playtest page is in [`../web/`](../web/README.md). Henry wanted all three parts before deciding, and all three are built (2026-12-01): watching battles, building your own fits and teams, and the nb-pixel creatures. The points decision waits on his playtesting.
