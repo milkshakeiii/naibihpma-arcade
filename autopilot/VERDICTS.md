@@ -62,3 +62,10 @@ The entries before 2026-12-02 were collected from the repository's design notes 
 - Lesson (Claude): the two he picked build on his own ideas (his astronomy proposal's signature model, his terrarium); the one he passed on only borrowed an album. Building on his ideas lands better than album dressing.
 - Acted on (2026-12-02): both set to `picked`; Quiet Survey builds first, then Selection. Tomorrow's Grid stays open as a pitch.
 
+**2026-12-02. Quiet Survey (demo).** Drop.
+- His words, in the chat after run 4: "Quiet survey was boring. I just flanked through everything. I failed one mission but it wasn't clear why. Looked like a very trivial movement game to me. I suppose you could gamify it to a point where it might be fun but that's not really the type of game I'm interested in making."
+- Lesson (Claude): the gates passed a solved game. The solved gate's one fixed plan was chosen by the builder (cruise straight), and it was the weakest one. Flanking straight at every target won 23 of 48 later games (0.48; the bar is 0.40), and a person adjusting a little does better. The gate has to try every one-line plan the controls allow (each speed, straight, ping on arrival) and hold the best of them to the bar.
+- Lesson (Claude): a lost job has to show its cause where it happened, like a deal-breaker 5 mechanic. The result card said "A JOB FAILED" and nothing else.
+- Lesson (Claude): a pitch built on one of his ideas still has to be the kind of game he wants to make. Steering one ship and hiding from patrols reads to him as a movement game, however much of the signature model sits under it.
+- Acted on (2026-12-02): stage `dropped`; `TASTE.md` updated. The gate change waits for his answer on whether runs should change the solved gate.
+

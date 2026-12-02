@@ -86,6 +86,9 @@ Number 5 sits with "show, don't tell", not against it. A mechanic should explain
   - the Naibihpma world shared by Hold, Marshworks and Monster Workshop
   Of run 3's pitches he picked the two built on his own ideas and passed on the one dressed only in an album. `[his pick, 2026-12-02]`
   Don't take over a project he's running himself (Creature Fitter above all); a new game can share its world or build on a dormant idea. `[inferred]`
+- Quiet Survey, built on his astronomy proposal: "Looked like a very trivial movement game to me. I suppose you could gamify it to a point where it might be fun but that's not really the type of game I'm interested in making." `[his words, 2026-12-02]` Steering one ship around patrols isn't the kind of game he wants, even on top of one of his own models. `[inferred]`
+- "I just flanked through everything." `[his words, 2026-12-02]` He finds the dominant plan in minutes. A gate's fixed plan has to be the best simple plan, not one the builder picked (H1 below). `[inferred]`
+- "I failed one mission but it wasn't clear why." `[his words, 2026-12-02]` A failure is a mechanic too, and it shows its cause where it happens. `[inferred]`
 - His own ideas lean odd and specific: hide-and-seek across a galaxy, a train war fought over household objects as terrain, a terrarium where creatures evolve, a space game for AI agents to play. `[inferred from his repositories]`
 
 ## How to show him things

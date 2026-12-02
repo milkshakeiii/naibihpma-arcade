@@ -9,7 +9,7 @@ Stages, in order: `seeded`, `pitched`, `picked`, `building`, `fresh-tested`, `re
 
 | id | title | stage | line | link | updated |
 |---|---|---|---|---|---|
-| quiet-survey | Quiet Survey | ready | Click to plot a course; 1 2 3 set the speed, S pings, X cuts the drive, Space pauses, F leaves a note. Four shifts, about five minutes; desktop or phone. | https://claude.ai/artifact/MLWdfiG14XpiXs8EYcCeq4 | 2026-12-02 |
+| quiet-survey | Quiet Survey | dropped | Fly a survey ship through rescue and delivery jobs while hunters listen for your burns and pings. Dropped after play: flanking straight through everything won, and it read as a trivial movement game. | https://claude.ai/artifact/MLWdfiG14XpiXs8EYcCeq4 | 2026-12-02 |
 | selection | Selection | picked | You run a terrarium where creatures really evolve: you can't touch them, only shape their world (light, water, food), and you're trying to breed a line that keeps up with a predator evolving beside it. (Builds on your terrarium project) | - | 2026-12-02 |
 | tomorrows-grid | Tomorrow's Grid | pitched | You run the power grid of a growing retro-future city: you build lines by day, and each evening you flip breakers by hand to stop one overloaded line from tripping its neighbours and blacking out the city. (The Marvelous Electrical World of Tomorrow) | - | 2026-12-02 |
 | belt-company | Belt Company | dropped | A one-player mining company in a system that runs while he's away. Dropped before pitching: one best route for any prices, and buying barges is grind. | - | 2026-12-02 |
