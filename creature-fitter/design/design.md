@@ -88,4 +88,4 @@ The data itself goes in [`data.md`](data.md), starting with the newt.
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- Numbers for the spears and the bow and arrow (Claude to suggest).
+- Still missing: an item that gives speed (creatures get speed only from slots) and one that gives the heat action. Which first?

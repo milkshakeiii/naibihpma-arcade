@@ -46,8 +46,8 @@ Some items come in small, medium and large sizes (S/M/L), listed as S/M/L values
 | Poison Glands (S/M/L) | Worn | 10 / 20 / 35 | | Every physical hit also deals +3 / 6 / 10 poison damage (poison is its own damage type) |
 | Slingshot (S/M only) | Held | 10 / 25 | 5 / 10 | Attack: 6 / 12 bludgeoning every 1.2 / 1.8 s; accuracy 90 / 75; range 5 / 7 |
 | Grips (S/M/L) (maybe) | Worn | 10 / 20 / 35 | | Weapon attacks 10 / 18 / 30% faster (attack interval divided by 1 + bonus); the only attack-speed item |
-| Spear (S/M/L) | Held | ? | ? | The large spear has reach. |
-| Bow and arrow | Held and worn (takes one of each) | ? | ? | ? |
+| Spear (S/M/L) | Held | 12 / 35 / 70 | 5 / 10 / 15 | Attack: 9 / 16 / 30 piercing every 1 / 1.4 / 2.2 s; accuracy 105 / 85 / 60; reach 1 / 1 / 2 (the large spear has reach) |
+| Bow and arrow (S/M/L) | Held and worn (takes one of each) | 25 / 55 / 100 | 15 / 25 / 35 | Attack: 9 / 16 / 30 piercing every 1.2 / 1.6 / 2.2 s; accuracy 100 / 85 / 70; range 7 / 9 / 11. The giant caecilian (no held slots, can wear weapons) can fit it across two worn slots. |
 
 So far a lot of these are basic items rather than amphibian items, and that's fine.
 
