@@ -212,12 +212,22 @@ const CF_ENGINE = (() => {
     if (it.slot === 'held' && sp === 'caecilian' && it.weapon) opts.push({ worn: 1 });
     return opts;
   }
+  // The slots an item takes on a species: entry[2] names a slot type it uses; among the ways that
+  // include it, the first the species has room for in principle.
   function slotUse(specId, entry) {
     const it = D.byId[entry[0]];
-    const opts = slotOptions(specId, it);
-    const want = entry[2];
-    // entry[2] names the first slot type the item uses; pick the matching option.
-    return opts.find((o) => o[want]) || opts[0];
+    const have = D.species[specId].slots;
+    const opts = slotOptions(specId, it).filter((o) => o[entry[2]]);
+    const all = opts.length ? opts : slotOptions(specId, it);
+    return all.find((o) => Object.keys(o).every((k) => o[k] <= have[k])) || all[0];
+  }
+  // Where a new item would go on a fit: the first way that fits the free slots, or null.
+  function freeSlotFor(fit, id) {
+    const it = D.byId[id], have = D.species[fit.species].slots;
+    const used = { held: 0, worn: 0, internal: 0 };
+    for (const e of fit.items) { const u = slotUse(fit.species, e); for (const k in u) used[k] += u[k]; }
+    for (const o of slotOptions(fit.species, it)) if (Object.keys(o).every((k) => used[k] + o[k] <= have[k])) return Object.keys(o)[0];
+    return null;
   }
   function fitCost(fit) {
     let pts = D.species[fit.species].points;
@@ -915,7 +925,7 @@ const CF_ENGINE = (() => {
   }
 
   return {
-    TPS, SHAPES, MAP_SIZES, computeStats, fitCost, placedCost, teamCost, teamErrors, slotOptions,
+    TPS, SHAPES, MAP_SIZES, computeStats, slotUse, freeSlotFor, fitCost, placedCost, teamCost, teamErrors, slotOptions,
     makeMap, passable, newBattle, step, runToEnd, gap, hitChance, spellifyAt, threat, rngFrom, OVERTIME_AT, TIME_LIMIT,
   };
 })();
@@ -1051,7 +1061,7 @@ const CreatureFitter = (() => {
     [7, 5, 5, 5, 7], [2, 6, 2, 2, 7], [7, 1, 7, 4, 7], [7, 1, 3, 1, 7], [5, 5, 7, 1, 1],
     [7, 4, 7, 1, 7], [7, 4, 7, 5, 7], [7, 1, 2, 2, 2], [7, 5, 7, 5, 7], [7, 5, 7, 1, 7],
   ];
-  const TINY = { M: [5, 7, 7, 5, 5], I: [7, 2, 2, 2, 7], S: [7, 4, 7, 1, 7] };
+  const TINY = { M: [5, 7, 7, 5, 5], I: [7, 2, 2, 2, 7], S: [7, 4, 7, 1, 7], L: [4, 4, 4, 4, 7] };
   const textW = (s, sc = 1) => Math.max(0, [...String(s)].length * 6 - 1) * sc;
 
   class Fb {
@@ -1234,6 +1244,69 @@ const CreatureFitter = (() => {
   const FLASH_MAP = REMAP((i) => i !== INK, () => WHITE);
   const HELD_MAP = REMAP((i) => i !== INK, (i) => (i % 2 ? HOLD : i));
 
+  // ---- fits as text, and as stored documents -------------------------------------------------
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const fitDoc = (fit) => ({ label: fit.label, species: fit.species, spot: fit.spot || 0, items: fit.items.map(([i, s, t]) => ({ i, s, t })) });
+  const fitFrom = (d) => ({ id: d.id, label: String(d.label || '').slice(0, 24) || 'FIT', species: d.species, spot: Math.max(0, Math.min(1000, +d.spot || 0)),
+    items: (d.items || []).filter((e) => e && D.byId[e.i] && D.byId[e.i].sizes[e.s]).map((e) => [e.i, e.s, e.t]) });
+  const slotKinds = (it) => (it.slot === 'held+worn' ? ['held', 'worn'] : it.slot === 'held2' ? ['held'] : [it.slot]);
+  const KIND = { stat: 'STATS', aura: 'AURA', weapon: 'WEAPON', spell: 'SPELL', heat: 'HEAT' };
+  const SLOTN = { held: 'HELD', worn: 'WORN', internal: 'INTERNAL', 'held+worn': 'HELD AND WORN', held2: 'TWO HELD' };
+  const ABBR = {
+    heart: 'HRT', spirit: 'SPI', learning: 'LRN', training: 'TRN', eyes: 'EYE', muscle: 'MUS', focus: 'FOC', reflexes: 'REF',
+    bravery: 'BRV', fervor: 'FRV', hunters_eyes: 'HEY', berserker_muscle: 'BMU', arcane_focus: 'AFO', quicksilver: 'QSR',
+    great_heart: 'GHT', deep_spirit: 'DSP', discipline: 'DSC', armor: 'ARM', frost_ward: 'CWD', fire_ward: 'FWD', shock_ward: 'SWD',
+    acid_ward: 'AWD', poison_ward: 'PWD', thick_skin: 'SKN', cloak: 'CLK', shadow_cloak: 'SCK', grips: 'GRP', feet: 'FET',
+    poison_glands: 'PGL', water_amulet: 'WAM', fire_amulet: 'FAM', short_sword: 'SSW', longsword: 'LSW', greatsword: 'GSW',
+    spear: 'SPR', slingshot: 'SLG', bow: 'BOW', rapier: 'RAP', glaive: 'GLV', shield: 'SHD', frost_bolt: 'FRB', fire_bolt: 'FIB',
+    shock_bolt: 'SHB', acid_splash: 'ACS', fireball: 'FBL', hold: 'HLD', mana_flood: 'MFL', chain_lightning: 'CHL',
+    energy_ballista: 'EBL', staff: 'STF', stance: 'STN',
+  };
+  const DRN = { slashing: 'SLASH', piercing: 'PIERCE', bludgeoning: 'BLUDG', fire: 'FIRE', cold: 'COLD', lightning: 'LIGHTNING', acid: 'ACID', poison: 'POISON' };
+  const fmt = (v) => String(Math.round(v * 100) / 100);
+  function wrap(t, room) {
+    const out = [];
+    let line = '';
+    for (const word of String(t).split(' ')) {
+      if (!line) line = word;
+      else if (line.length + 1 + word.length <= room) line += ' ' + word;
+      else { out.push(line); line = word; }
+      while (line.length > room) { out.push(line.slice(0, room)); line = line.slice(room); }
+    }
+    if (line) out.push(line);
+    return out;
+  }
+  function actionText(a, st) {
+    const where = a.range ? `RANGE ${a.range}` : `REACH ${a.reach || 1}`;
+    const acc = a.acc ? `, ACC ${Math.round(a.acc * (1 + ((st && st.accPct) || 0) / 100))}` : '';
+    switch (a.kind) {
+      case 'attack': return `${a.dmg} ${DRN[a.type]} EVERY ${fmt(a.every / (1 + ((st && st.atkSpeedPct) || 0) / 100))}S${acc}, ${where}`;
+      case 'bolt': return `${a.dmg} ${DRN[a.type]} FOR ${a.mana} MANA, EVERY ${a.cd}S${acc}, ${where}`;
+      case 'area': return `${a.dmg} ${DRN[a.type]} IN ${a.area}X${a.area}, HITS ALLIES TOO, ${a.mana} MANA, EVERY ${a.cd}S${acc}, ${where}`;
+      case 'chain': return `${a.dmg} ${DRN[a.type]}, JUMPS TO ${a.jumps} MORE IN ${a.jumpRange} FOR ${a.jumpDmg}, ${a.mana} MANA, EVERY ${a.cd}S${acc}, ${where}`;
+      case 'hold': return `HOLDS A TARGET ${a.dur}S, ${a.mana} MANA, EVERY ${a.cd}S${acc}, ${where}`;
+      case 'flood': return `POURS ${a.amount} MANA IN (HALF TO ALLIES), ${a.mana} MANA, EVERY ${a.cd}S${acc}, ${where}`;
+      case 'heat': return `+${a.heat} HEAT FOR ${a.mana} MANA, EVERY ${a.cd}S`;
+      case 'stance': return `IN THE STANCE: -${a.hpLoss} HP AND +${a.heat} HEAT A SECOND, NOTHING ELSE`;
+    }
+    return '';
+  }
+  const auraText = (au) => (au.kind === 'regen' ? `ALLIES WITHIN ${au.radius} REGEN ${au.pct}% OF MAX HP AND MANA A SECOND` : `MELEE WITHIN ${au.radius}: +${au.heat} HEAT A SWING`);
+  function itemText(it, v) {
+    const out = [];
+    const s = v.stats || {};
+    const names = { maxHp: 'MAX HP', hpRegen: 'HP/S', maxMana: 'MAX MANA', manaRegen: 'MANA/S', mind: 'MIND', body: 'BODY', accPct: '% ACCURACY',
+      weaponPct: '% WEAPON DAMAGE', spellPct: '% SPELL DAMAGE', atkSpeedPct: '% ATTACK SPEED', dodge: 'DODGE', speed: 'SPEED', poisonOnHit: 'POISON ON PHYSICAL HITS', fervorPct: '% OF DAMAGE TAKEN AS HEAT' };
+    for (const k in s) {
+      if (k === 'dr') out.push('DR ' + Object.entries(s.dr).map(([t, n]) => `${n} ${DRN[t]}`).join(', '));
+      else if (k === 'dodgeMult') out.push(`DODGE X${s.dodgeMult}`);
+      else if (s[k]) out.push(`+${fmt(s[k])}${names[k].startsWith('%') ? '' : ' '}${names[k]}`);
+    }
+    if (v.action) out.push(actionText(v.action));
+    if (v.aura) out.push(auraText(v.aura));
+    return out;
+  }
+
   // ---- the game -----------------------------------------------------------------------------
   const SPEEDS = [0, 1, 2, 4, 8];
   function seedRand(seed) { const r = E.rngFrom(seed); return (n) => Math.floor(r() * n); }
@@ -1247,7 +1320,9 @@ const CreatureFitter = (() => {
       this.mx = -1; this.my = -1; this.downAt = null;
       this.buttons = [];
       this.screen = 'title';
-      this.myTeam = 0; this.oppTeam = 1; this.shape = 'Open field'; this.size = 'M';
+      this.mine = TM.teams[0]; this.opp = TM.teams[1]; this.shape = 'Open field'; this.size = 'M';
+      this.lib = { fits: [], teams: [] }; this.saves = []; this.scroll = {}; this.scrollPage = {}; this.tapAt = [0, 0];
+      this.edit = null; this.fitCtx = null; this.tab = 'held'; this.pickItem = null; this.pickSize = null; this.slotSel = null; this.libFor = null;
       this.battle = null; this.view = null; this.speed = 1; this.sel = null;
       this.note = null; this.outbox = []; this.noteMsg = null; this.sfx = 0; this.frameNo = 0;
       this.mapCache = {};
@@ -1277,6 +1352,7 @@ const CreatureFitter = (() => {
       if (down) { this.downAt = [x, y]; return; }
       const d = this.downAt; this.downAt = null;
       if (!d) return;
+      this.tapAt = [x, y];
       const b = this.buttonAt(x, y), b0 = this.buttonAt(d[0], d[1]);
       if (b && b0 && b.id === b0.id) { this.sfx |= 1; this.act(b); }
       else if (!b && !b0) this.tapField(x, y);
@@ -1304,15 +1380,23 @@ const CreatureFitter = (() => {
     }
     back() {
       if (this.sel) { this.sel = null; return; }
+      if (this.screen === 'fit') { if (this.pickItem || this.slotSel != null) { this.pickItem = null; this.slotSel = null; } else this.closeFit(); return; }
+      if (this.screen === 'team') { this.flush(); this.edit = null; this.screen = 'teams'; return; }
+      if (this.screen === 'library') { this.screen = this.libFor === 'team' ? 'team' : 'teams'; return; }
+      if (this.screen === 'species') { this.screen = 'library'; return; }
+      if (this.screen === 'teams') { this.screen = 'title'; return; }
       const prev = { pick: 'title', scout: 'pick', battle: 'scout', results: 'scout' }[this.screen];
       if (prev) { this.screen = prev; if (prev !== 'battle') this.battle = null; }
     }
-    openNote() { this.note = { text: '' }; this.noteMsg = null; }
+    openNote() { this.note = { text: '', title: 'NOTE FOR CLAUDE (SAVED WITH WHAT IS ON SCREEN)' }; this.noteMsg = null; }
     saveNote() {
-      const text = this.note.text.trim();
+      const n = this.note, text = n.text.trim();
       this.note = null;
+      if (n.onSave) { if (text) n.onSave(text); return; }
       if (!text) return;
-      const ctx = { screen: this.screen, mine: TM.teams[this.myTeam].name, opponent: TM.teams[this.oppTeam].name, map: this.shape + ' ' + this.size };
+      const ctx = { screen: this.screen, mine: this.mine.name, opponent: this.opp.name, map: this.shape + ' ' + this.size };
+      if (this.edit) ctx.team = this.edit.name;
+      if (this.fitCtx) ctx.fit = JSON.stringify(this.fitCtx.fit);
       if (this.battle) { ctx.time = Math.round(this.battle.t / E.TPS); ctx.seed = this.battle.seed; if (this.battle.outcome) ctx.outcome = this.battle.outcome.how; }
       if (this.sel) ctx.selected = this.sel.label;
       this.outbox.push(JSON.stringify({ kind: 'note', text, ...ctx }));
@@ -1326,17 +1410,20 @@ const CreatureFitter = (() => {
       if (id === 'noteX') { this.note = null; return; }
       if (id === 'lines') { this.lines = !this.lines; return; }
       if (id === 'back') return this.back();
+      if (id.startsWith('up:') || id.startsWith('dn:')) return this.actBuild(id);
       switch (this.screen) {
-        case 'title': if (id === 'play') this.screen = 'pick'; break;
+        case 'title': if (id === 'play') this.screen = 'pick'; else if (id === 'build') this.screen = 'teams'; break;
+        case 'teams': case 'team': case 'library': case 'species': case 'fit': this.actBuild(id); break;
         case 'pick':
           if (id.startsWith('team')) {
-            this.myTeam = +id.slice(4);
-            if (this.oppTeam === this.myTeam) this.oppTeam = (this.myTeam + 1 + this.rand(TM.teams.length - 1)) % TM.teams.length;
+            const all = this.allTeams();
+            this.mine = all[+id.slice(4)];
+            if (this.opp === this.mine || !all.includes(this.opp)) this.opp = all.filter((t) => t !== this.mine)[this.rand(all.length - 1)];
             this.screen = 'scout';
-          }
+          } else if (id === 'build') this.screen = 'teams';
           break;
         case 'scout':
-          if (id === 'opp') { do { this.oppTeam = (this.oppTeam + 1) % TM.teams.length; } while (this.oppTeam === this.myTeam); }
+          if (id === 'opp') { const all = this.allTeams(); let k = all.indexOf(this.opp); do { k = (k + 1) % all.length; } while (all[k] === this.mine); this.opp = all[k]; }
           else if (id.startsWith('shape')) this.shape = E.SHAPES[+id.slice(5)];
           else if (id.startsWith('size')) this.size = id.slice(4);
           else if (id === 'fight') this.startBattle();
@@ -1372,7 +1459,8 @@ const CreatureFitter = (() => {
     startBattle(seed) {
       const map = this.map();
       const s = seed != null ? seed : (this.rand(0x7fffffff) + 1);
-      this.battle = E.newBattle(map, [TM.teams[this.myTeam], TM.teams[this.oppTeam]], s);
+      this.battleTeams = [this.mine, this.opp];
+      this.battle = E.newBattle(map, this.battleTeams, s);
       this.battle.seed = s;
       this.view = { pos: new Map(), fx: [], flash: new Map(), floor: this.floorFor(map), ended: 0 };
       this.sel = null;
@@ -1480,6 +1568,11 @@ const CreatureFitter = (() => {
       else if (this.screen === 'scout') this.drawScout();
       else if (this.screen === 'battle') this.drawBattle();
       else if (this.screen === 'results') this.drawResults();
+      else if (this.screen === 'teams') this.drawTeams();
+      else if (this.screen === 'team') this.drawTeam();
+      else if (this.screen === 'library') this.drawLibrary();
+      else if (this.screen === 'species') this.drawSpecies();
+      else if (this.screen === 'fit') this.drawFit();
       this.drawNote();
     }
     header(title, backTo) {
@@ -1493,13 +1586,14 @@ const CreatureFitter = (() => {
     drawTitle() {
       const f = this.fb, cx = f.w >> 1;
       f.textC('CREATURE FITTER', cx, Math.max(8, (f.h >> 1) - 72), YELLOW, 2);
-      f.textC('PLAYTEST 1: THE POINTS DRAFT', cx, Math.max(28, (f.h >> 1) - 50), TEXT);
+      f.textC('PLAYTEST: THE POINTS DRAFT', cx, Math.max(28, (f.h >> 1) - 50), TEXT);
       const sp = ['newt', 'axolotl', 'frog', 'olm', 'toad', 'salamander', 'caecilian'];
       let tw = 0; for (const s of sp) tw += sprite(s).w + 4;
       let x = cx - (tw >> 1);
       const base = (f.h >> 1) + 4;
       for (const s of sp) { const S = sprite(s); f.blit(S, x, base - S.h, false); x += S.w + 4; }
-      this.btn('play', cx - 60, base + 10, 120, 36, 'WATCH A BATTLE', { primary: true });
+      this.btn('play', cx - 124, base + 10, 120, 36, 'WATCH A BATTLE', { primary: true });
+      this.btn('build', cx + 4, base + 10, 120, 36, 'BUILD TEAMS', { primary: true });
       this.btn('note', cx - 60, base + 52, 58, 24, 'NOTE');
       this.btn('lines', cx + 2, base + 52, 58, 24, this.lines ? 'LINES ON' : 'LINES OFF');
       f.textC('TAP NOTE ANY TIME TO TELL CLAUDE SOMETHING', cx, f.h - 11, DIM);
@@ -1527,22 +1621,19 @@ const CreatureFitter = (() => {
       }
     }
     drawPick() {
-      const f = this.fb;
+      const f = this.fb, all = this.allTeams();
       this.header('PICK YOUR TEAM', true);
-      const rowH = 26, top = 18, x = 4, w = f.w - 8;
-      TM.teams.forEach((t, i) => {
-        const y = top + i * (rowH + 2);
-        const b = this.btn('team' + i, x, y, w, rowH, '', { on: i === this.myTeam });
-        void b;
-        f.textS(t.name.toUpperCase(), x + 5, y + 4, YELLOW);
-        f.text(`${t.creatures.length} CREATURES  ${E.teamCost(t)}/${D.budget}`, x + 5, y + 15, TEXT);
-        this.teamIcons(t, x + 150, y + 7, w - 154, true);
+      this.btn('build', f.w - 112, 1, 72, 11, 'MY TEAMS');
+      this.list('pick', all.length, 3, 16, f.w - 6, f.h - 18, 26, (i, x, y, w, h) => {
+        const t = all[i], errs = E.teamErrors(t);
+        this.btn('team' + i, x, y, w, h, '', { on: t === this.mine, disabled: errs.length > 0 });
+        f.textS(t.name.toUpperCase(), x + 5, y + 4, t.mine ? GREEN : YELLOW);
+        f.text(errs.length ? errs[0].toUpperCase().slice(0, 40) : `${t.creatures.length} CREATURES  ${E.teamCost(t)}/${D.budget}${t.mine ? '  YOURS' : ''}`, x + 5, y + 14, errs.length ? RED : TEXT);
+        this.teamIcons(t, x + 160, y + 6, w - 164, true);
       });
-      const y = top + TM.teams.length * (rowH + 2) + 4;
-      if (y + 9 < f.h) f.text('YOUR OWN FITS AND TEAMS ARE NEXT IN THE PLAYTEST.', x, y, DIM);
     }
     drawScout() {
-      const f = this.fb, opp = TM.teams[this.oppTeam], mine = TM.teams[this.myTeam];
+      const f = this.fb, opp = this.opp, mine = this.mine;
       this.header('SCOUT AND PICK THE MAP', true);
       // left: the opponent's species and thermometer (what scouting shows)
       const lw = Math.min(200, Math.max(150, f.w - 250));
@@ -1659,8 +1750,8 @@ const CreatureFitter = (() => {
       f.rect(0, 0, f.w, 11, PANEL_HI); f.rect(0, 11, f.w, 1, INK);
       const sec = Math.floor(B.t / E.TPS);
       const clock = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
-      f.textS(TM.teams[this.myTeam].name.toUpperCase(), 3, 2, BLUE);
-      const rn = TM.teams[this.oppTeam].name.toUpperCase();
+      f.textS(this.battleTeams[0].name.toUpperCase(), 3, 2, BLUE);
+      const rn = this.battleTeams[1].name.toUpperCase();
       f.textS(rn, f.w - 3 - textW(rn), 2, REDT);
       const ot = sec >= E.OVERTIME_AT;
       f.textC(clock + (ot ? ' OVERTIME' : '') + ' ' + this.shape.toUpperCase(), f.w >> 1, 2, ot ? HEAT : TEXT);
@@ -1755,7 +1846,7 @@ const CreatureFitter = (() => {
       const colW = (f.w >> 1) - 7;
       for (const team of [0, 1]) {
         const x = 3 + team * (f.w >> 1);
-        const tm = TM.teams[team === 0 ? this.myTeam : this.oppTeam];
+        const tm = this.battleTeams[team];
         let y = 16;
         f.textS(tm.name.toUpperCase(), x, y, teamCol(team));
         const heatTxt = `HEAT ${Math.floor(B.teams[team].heat)}`;
@@ -1785,13 +1876,414 @@ const CreatureFitter = (() => {
       this.btn('pick', 179, by, 80, 24, 'NEW TEAM');
       f.text(`SEED ${B.seed}`, Math.max(262, f.w - 3 - textW(`SEED ${B.seed}`)), by + 9, DIM);
     }
+    // ==== your own fits and teams ===============================================================
+    allTeams() { return this.lib.teams.concat(TM.teams); }
+    newId() { return Date.now().toString(36) + this.rand(1e9).toString(36); }
+    queueSave(kind, obj) {
+      if (kind === 'teams') this.saves.push({ path: 'teams/' + obj.id, data: { name: obj.name, creatures: obj.creatures.map(fitDoc), at: Date.now() } });
+      else this.saves.push({ path: 'fits/' + obj.id, data: fitDoc(obj) });
+    }
+    queueDelete(kind, obj) { this.saves.push({ path: kind + '/' + obj.id, del: true }); }
+    load(lib) {
+      const ok = (fit) => fit && D.species[fit.species] && Array.isArray(fit.items);
+      this.lib.fits = (lib.fits || []).map(fitFrom).filter(ok).map((x) => Object.assign(x, { mine: true }));
+      this.lib.teams = (lib.teams || []).map((t) => ({ id: t.id, name: String(t.name || 'TEAM'), mine: true, at: t.at || 0,
+        creatures: (t.creatures || []).map(fitFrom).filter(ok) })).sort((a, b) => b.at - a.at);
+    }
+    // A scrolling list of rows; page buttons appear when it doesn't fit.
+    list(key, n, x, y, w, h, rowH, drawRow) {
+      let rows = Math.max(1, Math.floor(h / rowH));
+      const paged = n > rows;
+      if (paged) rows = Math.max(1, Math.floor((h - 26) / rowH));
+      const off = Math.max(0, Math.min(this.scroll[key] || 0, Math.max(0, n - rows)));
+      this.scroll[key] = off; this.scrollPage[key] = rows;
+      for (let i = 0; i < rows && off + i < n; i++) drawRow(off + i, x, y + i * rowH, w, rowH - 2);
+      if (paged) {
+        const by = y + h - 24, bw = Math.min(70, (w >> 1) - 30);
+        this.btn('up:' + key, x, by, bw, 24, 'UP', { disabled: off === 0 });
+        this.btn('dn:' + key, x + bw + 2, by, bw, 24, 'DOWN', { disabled: off + rows >= n });
+        this.fb.text(`${off + 1}-${Math.min(n, off + rows)} OF ${n}`, x + 2 * bw + 8, by + 9, DIM);
+      }
+    }
+    scrollBy(key, dir) { this.scroll[key] = (this.scroll[key] || 0) + dir * (this.scrollPage[key] || 1); }
+    askText(title, text, onSave) { this.note = { title, text, onSave }; this.noteMsg = null; }
+    toast(text) { this.noteMsg = { text, ttl: 30 }; }
+
+    actBuild(id) {
+      const f = this.fb;
+      if (id.startsWith('up:')) return this.scrollBy(id.slice(3), -1);
+      if (id.startsWith('dn:')) return this.scrollBy(id.slice(3), 1);
+      if (this.screen === 'teams') {
+        if (id === 'newTeam') return this.openTeam(this.addTeam({ name: 'NEW TEAM', creatures: [] }));
+        if (id.startsWith('my')) return this.openTeam(this.lib.teams[+id.slice(2)]);
+        if (id.startsWith('ex')) { const t = TM.teams[+id.slice(2)]; return this.openTeam(this.addTeam({ name: t.name + ' COPY', creatures: clone(t.creatures) })); }
+      } else if (this.screen === 'team') {
+        const t = this.edit, c = t.creatures[this.editSel];
+        if (id.startsWith('row')) { this.editSel = +id.slice(3); return; }
+        if (id === 'thermo' && c) {
+          const L = this.thermoBox;
+          c.spot = Math.max(0, Math.min(1000, Math.round((L.y + L.h - 1 - this.tapAt[1]) / (L.h - 1) * 100) * 10));
+          return this.touched();
+        }
+        if (id.startsWith('heat') && c) { c.spot = Math.max(0, Math.min(1000, c.spot + +id.slice(4))); return this.touched(); }
+        if (id === 'zero' && c) { c.spot = 0; return this.touched(); }
+        if (id === 'editFit' && c) return this.openFit(clone(c), 'team', (fit) => { t.creatures[this.editSel] = Object.assign(fit, { spot: c.spot }); this.touched(); });
+        if (id === 'copyC' && c) { t.creatures.splice(this.editSel + 1, 0, clone(c)); this.editSel++; return this.touched(); }
+        if (id === 'removeC' && c) { t.creatures.splice(this.editSel, 1); this.editSel = Math.min(this.editSel, t.creatures.length - 1); return this.touched(); }
+        if (id === 'saveC' && c) { this.saveToLibrary(clone(c)); return; }
+        if (id === 'add') { this.libFor = 'team'; this.screen = 'library'; return; }
+        if (id === 'rename') return this.askText('TEAM NAME', t.name, (v) => { t.name = v.trim().toUpperCase().slice(0, 24) || t.name; this.touched(); });
+        if (id === 'delTeam') {
+          if (this.confirmDel !== t) { this.confirmDel = t; this.toast('TAP DELETE AGAIN TO DELETE THE TEAM'); return; }
+          this.lib.teams.splice(this.lib.teams.indexOf(t), 1); this.queueDelete('teams', t); this.edit = null; this.screen = 'teams';
+          if (this.mine === t) this.mine = TM.teams[0];
+          if (this.opp === t) this.opp = TM.teams[1];
+          return;
+        }
+        if (id === 'fightWith') { this.flush(); this.mine = t; if (this.opp === t) this.opp = TM.teams[0]; this.screen = 'scout'; return; }
+      } else if (this.screen === 'library') {
+        const all = this.libraryFits();
+        if (id === 'newFit') { this.screen = 'species'; return; }
+        if (id.startsWith('lf')) return this.addToTeam(clone(all[+id.slice(2)]));
+        if (id.startsWith('le')) { const fit = all[+id.slice(2)]; return this.openFit(clone(fit), 'library', (nf) => { Object.assign(fit, nf, { id: fit.id, mine: true }); this.queueSave('fits', fit); }); }
+        if (id.startsWith('ld')) {
+          const fit = all[+id.slice(2)];
+          if (this.confirmDel !== fit) { this.confirmDel = fit; this.toast('TAP DEL AGAIN TO DELETE THE FIT'); return; }
+          this.lib.fits.splice(this.lib.fits.indexOf(fit), 1); this.queueDelete('fits', fit); return;
+        }
+      } else if (this.screen === 'species') {
+        if (id.startsWith('sp')) {
+          const sp = Object.keys(D.species)[+id.slice(2)];
+          return this.openFit({ label: D.species[sp].name.toUpperCase(), species: sp, items: [] }, this.libFor === 'team' ? 'team' : 'library', (fit) => {
+            if (this.libFor === 'team') this.addToTeam(fit, true); else this.saveToLibrary(fit);
+          }, true);
+        }
+      } else if (this.screen === 'fit') return this.actFit(id);
+    }
+    addTeam(t) { const team = Object.assign(t, { id: this.newId(), mine: true, at: Date.now() }); this.lib.teams.unshift(team); this.queueSave('teams', team); return team; }
+    openTeam(t) { this.edit = t; this.editSel = t.creatures.length ? 0 : -1; this.confirmDel = null; this.screen = 'team'; }
+    touched() { this.edit.dirty = true; this.confirmDel = null; }
+    flush() { const t = this.edit; if (t && t.dirty) { t.dirty = false; t.at = Date.now(); this.queueSave('teams', t); } }
+    libraryFits() { return this.lib.fits.concat(Object.values(TM.fits)); }
+    addToTeam(fit, fromNew) {
+      const t = this.edit;
+      delete fit.id; delete fit.mine;
+      fit.spot = 0;
+      t.creatures.push(fit); this.editSel = t.creatures.length - 1; this.touched();
+      this.screen = 'team';
+      if (fromNew) this.saveToLibrary(clone(fit), true);
+    }
+    saveToLibrary(fit, quiet) {
+      delete fit.spot;
+      const same = this.lib.fits.find((x) => x.label === fit.label && x.species === fit.species);
+      if (same) { same.items = fit.items; this.queueSave('fits', same); }
+      else { const nf = Object.assign(fit, { id: this.newId(), mine: true }); this.lib.fits.unshift(nf); this.queueSave('fits', nf); }
+      if (!quiet) this.toast('SAVED TO YOUR FITS');
+    }
+    openFit(fit, back, onDone, isNew) {
+      this.fitCtx = { fit, back, onDone, isNew, start: JSON.stringify(fit) };
+      this.screen = 'fit'; this.pickItem = null; this.slotSel = null;
+      const sp = D.species[fit.species].slots;
+      this.tab = sp.held ? 'held' : 'worn';
+      this.scroll.items = 0;
+    }
+    closeFit() {
+      const ctx = this.fitCtx;
+      this.fitCtx = null; this.pickItem = null; this.slotSel = null;
+      this.screen = ctx.back === 'team' ? 'team' : 'library';
+      if (ctx.isNew || JSON.stringify(ctx.fit) !== ctx.start) ctx.onDone(ctx.fit);
+    }
+    actFit(id) {
+      const ctx = this.fitCtx, fit = ctx.fit;
+      if (id === 'fitDone') return this.closeFit();
+      if (id === 'fitRename') return this.askText('FIT NAME', fit.label, (v) => { fit.label = v.trim().toUpperCase().slice(0, 24) || fit.label; });
+      if (id === 'fitSave') return this.saveToLibrary(clone(fit));
+      if (id.startsWith('tab')) { this.tab = id.slice(3); this.scroll.items = 0; this.pickItem = null; return; }
+      if (id.startsWith('item')) { const it = D.byId[id.slice(4)]; this.pickItem = it.id; this.slotSel = null; this.pickSize = it.sizes.M ? 'M' : Object.keys(it.sizes)[0]; return; }
+      if (id.startsWith('psz')) { this.pickSize = id.slice(3); return; }
+      if (id === 'pickX') { this.pickItem = null; return; }
+      if (id === 'pickFit') {
+        const why = this.whyNot(fit, this.pickItem, this.pickSize);
+        if (why) { this.toast(why); return; }
+        fit.items.push([this.pickItem, this.pickSize, E.freeSlotFor(fit, this.pickItem)]);
+        this.pickItem = null; this.sfx |= 4;
+        return;
+      }
+      if (id === 'slotX') { this.slotSel = null; return; }
+      if (id === 'slotRemove') { fit.items.splice(this.slotSel, 1); this.slotSel = null; return; }
+      if (id.startsWith('slot')) {
+        const [k, idx] = id.slice(4).split(':');
+        if (idx === 'e') { this.tab = k; this.scroll.items = 0; this.pickItem = null; this.slotSel = null; return; }
+        this.slotSel = +idx; this.pickItem = null; return;
+      }
+    }
+    // Why an item can't go on this fit, or null if it can.
+    whyNot(fit, id, size) {
+      const it = D.byId[id];
+      if (!E.freeSlotFor(fit, id)) {
+        const opts = E.slotOptions(fit.species, it), have = D.species[fit.species].slots;
+        return opts.some((o) => Object.keys(o).every((k) => o[k] <= have[k])) ? 'NO FREE SLOT FOR IT' : 'THIS SPECIES HAS NO SLOT FOR IT';
+      }
+      const st = E.computeStats({ species: fit.species, items: fit.items.concat([[id, size, E.freeSlotFor(fit, id)]]) });
+      if (st.mindUsed > st.mindMax + 1e-9) return `NOT ENOUGH MIND (${st.mindUsed}/${Math.round(st.mindMax)})`;
+      if (st.bodyUsed > st.bodyMax + 1e-9) return `NOT ENOUGH BODY (${st.bodyUsed}/${Math.round(st.bodyMax)})`;
+      return null;
+    }
+
+    drawTeams() {
+      const f = this.fb;
+      this.header('MY TEAMS', true);
+      const rows = this.lib.teams.map((t, i) => ['my' + i, t, true]).concat(TM.teams.map((t, i) => ['ex' + i, t, false]));
+      this.list('teams', rows.length, 3, 16, f.w - 6, f.h - 44, 26, (i, x, y, w, h) => {
+        const [id, t, mine] = rows[i], errs = E.teamErrors(t);
+        this.btn(id, x, y, w, h, '');
+        f.textS(t.name.toUpperCase(), x + 5, y + 4, mine ? GREEN : YELLOW);
+        f.text(mine ? (errs.length ? errs[0].toUpperCase().slice(0, 38) : `${t.creatures.length} CREATURES  ${E.teamCost(t)}/${D.budget}`) : 'EXAMPLE: TAP TO COPY IT', x + 5, y + 14, mine && errs.length ? RED : mine ? TEXT : DIM);
+        this.teamIcons(t, x + 160, y + 6, w - 164, true);
+      });
+      this.btn('newTeam', 3, f.h - 26, 110, 24, 'NEW TEAM', { primary: true });
+      f.text('YOUR TEAMS ARE KEPT IN THIS PAGE AND CAN BE FOUGHT AGAINST.', 118, f.h - 17, DIM);
+    }
+    drawTeam() {
+      const f = this.fb, t = this.edit, cost = E.teamCost(t), errs = E.teamErrors(t);
+      this.header('TEAM: ' + t.name.toUpperCase(), true);
+      // the thermometer: tap it to place the selected creature
+      const th = { x: 6, y: 18, w: 10, h: f.h - 18 - 32 };
+      this.thermoBox = th;
+      this.buttons.push({ id: 'thermo', x: 0, y: th.y - 2, w: 30, h: th.h + 4, invisible: true });
+      f.rect(th.x, th.y, th.w, th.h, INK); f.rect(th.x + 1, th.y + 1, th.w - 2, th.h - 2, UI0);
+      for (let k = 0; k <= 10; k++) { const yy = th.y + th.h - 1 - Math.round((th.h - 2) * k / 10); f.rect(th.x + th.w, yy, k % 5 ? 2 : 4, 1, DIM); }
+      t.creatures.forEach((c, i) => {
+        const yy = th.y + th.h - 1 - Math.round((th.h - 2) * c.spot / D.heatMax);
+        const sel = i === this.editSel;
+        f.rect(th.x + 1, yy, th.w - 2, 1, sel ? YELLOW : SPEC_COL[c.species][0]);
+        if (sel) { f.rect(th.x - 3, yy - 1, 3, 3, YELLOW); f.rect(th.x + th.w, yy - 1, 3, 3, YELLOW); }
+      });
+      // the roster
+      const rx = 32, panelW = Math.min(170, Math.max(140, f.w - 330)), rw = f.w - rx - panelW - 6;
+      this.list('team', t.creatures.length, rx, 16, rw, f.h - 16 - 30, 26, (i, x, y, w, h) => {
+        const c = t.creatures[i], st = E.computeStats(c);
+        this.btn('row' + i, x, y, w, h, '', { on: i === this.editSel });
+        const S = sprite(c.species);
+        if (S.w > T) this.miniSprite(S, x + 4, y + 6, T); else f.blit(S, x + 4, y + 6, false);
+        const room = Math.floor((w - 22) / 6);
+        f.text(c.label.toUpperCase().slice(0, room), x + 20, y + 4, st.ok ? WHITE : RED);
+        const base = E.fitCost(c), placed = E.placedCost(c);
+        const line = `HEAT ${c.spot}  ${base}${placed !== base ? '>' + placed : ''} PTS`;
+        f.text(line.slice(0, room), x + 20, y + 14, HEAT);
+      });
+      if (!t.creatures.length) f.text('NO CREATURES YET: TAP ADD', rx + 4, 24, DIM);
+      // the selected creature's controls
+      const px = f.w - panelW - 3, c = t.creatures[this.editSel];
+      if (c) {
+        const st = E.computeStats(c);
+        f.textS(c.label.toUpperCase().slice(0, Math.floor(panelW / 6)), px, 17, YELLOW);
+        f.text(`${D.species[c.species].name.toUpperCase()}, HEAT ${c.spot}`.slice(0, Math.floor(panelW / 6)), px, 27, TEXT);
+        f.text(`${E.fitCost(c)} PTS, HERE ${E.placedCost(c)}`.slice(0, Math.floor(panelW / 6)), px, 36, HEAT);
+        if (!st.ok) f.text(st.errors[0].toUpperCase().slice(0, Math.floor(panelW / 6)), px, 45, RED);
+        const bw = Math.floor((panelW - 6) / 4);
+        ['-50', '-10', '+10', '+50'].forEach((d, i) => this.btn('heat' + d, px + i * (bw + 2), 55, bw, 24, d));
+        const hw = Math.floor((panelW - 2) / 2);
+        this.btn('zero', px, 81, hw, 24, 'HEAT 0');
+        this.btn('editFit', px + hw + 2, 81, hw, 24, 'EDIT FIT', { primary: true });
+        this.btn('copyC', px, 107, hw, 24, 'COPY');
+        this.btn('removeC', px + hw + 2, 107, hw, 24, 'REMOVE');
+        this.btn('saveC', px, 133, panelW, 24, 'SAVE TO MY FITS');
+        f.text('OR TAP THE THERMOMETER', px, 161, DIM);
+        f.text('TO PLACE IT.', px, 170, DIM);
+      } else f.text('TAP A CREATURE', px, 20, DIM);
+      // the team bar
+      const by = f.h - 27;
+      this.btn('add', rx, by, 60, 24, 'ADD', { primary: true });
+      this.btn('rename', rx + 62, by, 60, 24, 'RENAME');
+      this.btn('delTeam', rx + 124, by, 60, 24, this.confirmDel === t ? 'SURE?' : 'DELETE');
+      this.btn('fightWith', f.w - 74, by, 71, 24, 'FIGHT', { primary: true, disabled: errs.length > 0 });
+      const msg = errs.length ? errs[0].toUpperCase() : `${cost}/${D.budget} PTS, ${t.creatures.length} CREATURES`;
+      const room = Math.floor((f.w - 78 - (rx + 188)) / 6);
+      f.text(msg.slice(0, room), rx + 188, by + 4, errs.length ? RED : cost > D.budget ? RED : TEXT);
+      if (errs.length > 1 && room > 4) f.text(`(+${errs.length - 1} MORE)`.slice(0, room), rx + 188, by + 14, RED);
+      else f.text(`${D.budget - cost} LEFT`.slice(0, room), rx + 188, by + 14, DIM);
+    }
+    drawLibrary() {
+      const f = this.fb, all = this.libraryFits();
+      this.header('ADD A CREATURE', true);
+      this.btn('newFit', f.w - 120, 1, 80, 11, 'NEW FIT');
+      this.list('lib', all.length, 3, 16, f.w - 6, f.h - 18, 26, (i, x, y, w, h) => {
+        const fit = all[i], st = E.computeStats(fit);
+        this.btn('lf' + i, x, y, w, h, '');
+        const S = sprite(fit.species);
+        if (S.w > T) this.miniSprite(S, x + 4, y + 6, T); else f.blit(S, x + 4, y + 6, false);
+        f.text(fit.label.toUpperCase().slice(0, 28), x + 20, y + 4, fit.mine ? GREEN : WHITE);
+        f.text(`${D.species[fit.species].name.toUpperCase()}, ${E.fitCost(fit)} PTS${st.ok ? '' : ', ' + st.errors[0].toUpperCase()}`.slice(0, Math.floor((w - 90) / 6)), x + 20, y + 14, st.ok ? DIM : RED);
+        if (fit.mine) { this.btn('le' + i, x + w - 82, y + 1, 40, h - 2, 'EDIT'); this.btn('ld' + i, x + w - 41, y + 1, 40, h - 2, this.confirmDel === fit ? 'SURE' : 'DEL'); }
+        else f.text('EXAMPLE', x + w - 46, y + 9, DIM);
+      });
+    }
+    drawSpecies() {
+      const f = this.fb, keys = Object.keys(D.species);
+      this.header('NEW FIT: PICK A SPECIES', true);
+      this.list('species', keys.length, 3, 16, f.w - 6, f.h - 18, 26, (i, x, y, w, h) => {
+        const sp = D.species[keys[i]];
+        this.btn('sp' + i, x, y, w, h, '');
+        const S = sprite(keys[i]);
+        if (S.w > T) this.miniSprite(S, x + 4, y + 6, T); else f.blit(S, x + 4, y + 6, false);
+        f.text(`${sp.name.toUpperCase()}  ${sp.size}X${sp.size}  ${sp.points} PTS`, x + 20, y + 4, YELLOW);
+        f.text(`HELD ${sp.slots.held} WORN ${sp.slots.worn} INT ${sp.slots.internal}  MIND ${sp.mind} BODY ${sp.body}  SPEED ${sp.speed}`.slice(0, Math.floor((w - 24) / 6)), x + 20, y + 14, TEXT);
+      });
+    }
+
+    // ---- the fitting window, after EVE's: items on the left, slots in a ring, stats on the right ----
+    drawFit() {
+      const f = this.fb, ctx = this.fitCtx, fit = ctx.fit, st = E.computeStats(fit), sp = D.species[fit.species];
+      f.rect(0, 0, f.w, 12, PANEL_HI); f.rect(0, 12, f.w, 1, INK);
+      this.btn('fitDone', 1, 1, 40, 11, 'DONE');
+      f.textS(fit.label.toUpperCase().slice(0, Math.floor((f.w - 230) / 6)), 45, 3, YELLOW);
+      this.btn('fitRename', f.w - 186, 1, 56, 11, 'RENAME');
+      this.btn('fitSave', f.w - 128, 1, 88, 11, 'SAVE TO FITS');
+      this.btn('note', f.w - 37, 1, 36, 11, 'NOTE');
+      // items, by slot type
+      const bw = Math.min(170, Math.max(132, Math.floor(f.w * 0.29)));
+      const tw = Math.floor((bw - 4) / 3);
+      [['held', 'HELD'], ['worn', 'WORN'], ['internal', 'INT']].forEach(([k, l], i) => this.btn('tab' + k, 2 + i * (tw + 2), 15, tw, 22, `${l} ${this.slotsLeft(fit, st, k)}`, { on: this.tab === k }));
+      const items = D.items.filter((it) => slotKinds(it).includes(this.tab)).sort((a, b) => (a.fancy ? 1 : 0) - (b.fancy ? 1 : 0));
+      this.list('items', items.length, 2, 39, bw, f.h - 41, 24, (i, x, y, w, h) => {
+        const it = items[i];
+        const can = E.slotOptions(fit.species, it).some((o) => Object.keys(o).every((k) => o[k] <= sp.slots[k]));
+        this.btn('item' + it.id, x, y, w, h, '', { on: this.pickItem === it.id });
+        f.text(it.name.toUpperCase().slice(0, Math.floor((w - 8) / 6)), x + 4, y + 3, !can ? DIM : it.fancy ? YELLOW : WHITE);
+        f.text((Object.keys(it.sizes).join(' ').replace('-', '') + '  ' + KIND[it.kind] + (it.slot === 'held+worn' ? ' +WORN' : it.slot === 'held2' ? ' X2' : '')).slice(0, Math.floor((w - 8) / 6)), x + 4, y + 12, DIM);
+      });
+      // the ring of slots around the creature
+      const statW = Math.min(170, Math.max(140, Math.floor(f.w * 0.3)));
+      const rx0 = bw + 6, rx1 = f.w - statW - 6;
+      const cx = (rx0 + rx1) >> 1, cy = 15 + ((f.h - 15 - 26) >> 1);
+      const R = Math.max(40, Math.min(84, Math.floor(Math.min(rx1 - rx0, f.h - 15 - 26) / 2) - 12));
+      const kinds = ['held', 'worn', 'internal'];
+      const n = kinds.reduce((a, k) => a + sp.slots[k], 0);
+      const step = Math.min(30, 360 / (n + 3));
+      const fill = { held: [], worn: [], internal: [] };
+      fit.items.forEach((e, idx) => { const u = E.slotUse(fit.species, e); for (const k in u) for (let j = 0; j < u[k]; j++) fill[k].push({ idx, e, first: j === 0 && k === Object.keys(u)[0] }); });
+      let a = -90 - (sp.slots.held - 1) * step / 2;
+      f.dither(cx - R + 4, cy - R + 4, 2 * R - 8, 2 * R - 8, PANEL, 0);
+      for (const k of kinds) {
+        for (let j = 0; j < sp.slots[k]; j++) {
+          const bx = Math.round(cx + R * Math.cos(a * Math.PI / 180)) - 10, by = Math.round(cy + R * Math.sin(a * Math.PI / 180)) - 10;
+          const slot = fill[k][j];
+          const col = k === 'held' ? 30 : k === 'worn' ? 25 : 46;
+          if (slot) {
+            const sel = this.slotSel === slot.idx;
+            this.btn('slot' + k + ':' + slot.idx, bx, by, 20, 20, '', { on: sel });
+            f.rect(bx + 1, by + 18, 18, 1, col);
+            const ab = ABBR[slot.e[0]] || '???';
+            if (slot.first) { f.text(ab, bx + 1, by + 3, WHITE); if (slot.e[1] !== '-') f.num(slot.e[1], bx + 15, by + 12, YELLOW); }
+            else f.text('++', bx + 4, by + 7, DIM);
+          } else {
+            this.btn('slot' + k + ':e', bx, by, 20, 20, '', {});
+            f.rect(bx + 2, by + 2, 16, 16, UI0); f.frame(bx + 4, by + 4, 12, 12, col);
+          }
+          a += step;
+        }
+        a += step;
+      }
+      const S = sprite(fit.species);
+      f.blit(S, cx - (S.w >> 1), cy - (S.h >> 1) - 8, false);
+      f.textC(sp.name.toUpperCase(), cx, cy + (S.h >> 1) - 4, TEXT);
+      f.textC(`${E.fitCost(fit)} PTS`, cx, cy + (S.h >> 1) + 6, HEAT);
+      // mind and body, the CPU and powergrid
+      const mbW = Math.min(2 * R + 20, rx1 - rx0), mbx = cx - (mbW >> 1), mby = f.h - 24;
+      this.meter(mbx, mby, mbW, 'MIND', st.mindUsed, st.mindMax, 36);
+      this.meter(mbx, mby + 11, mbW, 'BODY', st.bodyUsed, st.bodyMax, 30);
+      // the numbers
+      const sx = f.w - statW - 2;
+      const L = this.fitLines(fit, st), room = Math.floor(statW / 6);
+      let y = 16;
+      for (const [txt, col] of L) {
+        for (const line of wrap(txt, room)) { if (y > f.h - 9) break; f.text(line, sx, y, col); y += 9; }
+      }
+      if (this.pickItem) this.itemPopup(fit);
+      else if (this.slotSel != null && fit.items[this.slotSel]) this.slotPopup(fit);
+    }
+    slotsLeft(fit, st, k) { return D.species[fit.species].slots[k] - st.slots[k]; }
+    meter(x, y, w, label, used, max, col) {
+      const f = this.fb, over = used > max + 1e-9;
+      f.text(label, x, y + 1, over ? RED : TEXT);
+      const bx = x + 30, bw = w - 30 - 54;
+      f.rect(bx, y, bw, 9, INK); f.rect(bx + 1, y + 1, bw - 2, 7, UI0);
+      const k = Math.min(bw - 2, Math.round((bw - 2) * used / Math.max(1, max)));
+      f.rect(bx + 1, y + 1, k, 7, over ? RED : col);
+      const s = `${used}/${Math.round(max)}`;
+      f.text(s, x + w - textW(s), y + 1, over ? RED : TEXT);
+    }
+    fitLines(fit, st) {
+      const L = [];
+      L.push([`HP ${st.maxHp}${st.hpRegen ? ' +' + fmt(st.hpRegen) + '/S' : ''}`, HP]);
+      L.push([`MANA ${st.maxMana}${st.manaRegen ? ' +' + fmt(st.manaRegen) + '/S' : ''}`, EL.cold]);
+      L.push([`DODGE ${Math.round(st.dodge)}  SPEED ${fmt(st.speed)}`, TEXT]);
+      const drs = Object.entries(st.dr).filter(([, v]) => v > 0).map(([t, v]) => DRN[t] + ' ' + fmt(v));
+      if (drs.length) L.push(['DR ' + drs.join(' '), TEXT]);
+      const mods = [];
+      if (st.accPct) mods.push(`ACC +${fmt(st.accPct)}%`);
+      if (st.weaponPct) mods.push(`WEAPON +${fmt(st.weaponPct)}%`);
+      if (st.spellPct) mods.push(`SPELL +${fmt(st.spellPct)}%`);
+      if (st.atkSpeedPct) mods.push(`ATK SPEED +${fmt(st.atkSpeedPct)}%`);
+      if (st.poisonOnHit) mods.push(`POISON ${fmt(st.poisonOnHit)}/HIT`);
+      if (st.fervorPct) mods.push(`HEAT ${fmt(st.fervorPct)}% OF DMG TAKEN`);
+      if (mods.length) L.push([mods.join(', '), TEXT]);
+      for (const act of st.actions) L.push([act.name.toUpperCase() + ': ' + actionText(act, st), YELLOW]);
+      for (const au of st.auras) L.push([D.byId[au.itemId].name.toUpperCase() + ': ' + auraText(au), YELLOW]);
+      if (!st.actions.length) L.push(['NO ACTIONS: FIT A WEAPON, SPELL OR HEAT ITEM', DIM]);
+      for (const e of st.errors) L.push([e.toUpperCase(), RED]);
+      L.push([D.species[fit.species].passive.toUpperCase(), DIM]);
+      return L;
+    }
+    popupBox(w, h) {
+      const f = this.fb, x = (f.w - w) >> 1, y = Math.max(14, (f.h - h) >> 1);
+      f.rect(x - 1, y - 1, w + 2, h + 2, INK); f.rect(x, y, w, h, PANEL); f.frame(x, y, w, h, YELLOW);
+      this.buttons.push({ id: 'popupBg', x, y, w, h, invisible: true });
+      return [x, y];
+    }
+    itemPopup(fit) {
+      const f = this.fb, it = D.byId[this.pickItem], v = it.sizes[this.pickSize];
+      const w = Math.min(f.w - 20, 260), room = Math.floor((w - 12) / 6);
+      const lines = [[`${SLOTN[it.slot]}, ${KIND[it.kind]}${it.fancy ? ', FANCY' : ''}`, DIM], [`MIND ${v.mind}  BODY ${v.body}  ${v.points} PTS`, TEXT]].concat(itemText(it, v).map((t) => [t, YELLOW]));
+      const wrapped = [];
+      for (const [t, c] of lines) for (const l of wrap(t, room)) wrapped.push([l, c]);
+      const why = this.whyNot(fit, it.id, this.pickSize);
+      const h = 14 + 28 + wrapped.length * 9 + 30 + (why ? 10 : 0);
+      const [x, y] = this.popupBox(w, h);
+      f.textS(it.name.toUpperCase(), x + 6, y + 5, YELLOW);
+      this.btn('pickX', x + w - 26, y + 2, 24, 24, 'X');
+      const sizes = Object.keys(it.sizes);
+      if (sizes[0] !== '-') sizes.forEach((sz, i) => this.btn('psz' + sz, x + 6 + i * 28, y + 16, 26, 22, sz, { on: sz === this.pickSize }));
+      let yy = y + 16 + (sizes[0] !== '-' ? 26 : 0);
+      for (const [l, c] of wrapped) { f.text(l, x + 6, yy, c); yy += 9; }
+      if (why) { f.text(why.slice(0, room), x + 6, yy + 1, RED); yy += 10; }
+      this.btn('pickFit', x + 6, yy + 3, w - 12, 24, 'FIT IT', { primary: !why, disabled: !!why });
+    }
+    slotPopup(fit) {
+      const f = this.fb, e = fit.items[this.slotSel], it = D.byId[e[0]], v = it.sizes[e[1]];
+      const w = Math.min(f.w - 20, 240), room = Math.floor((w - 12) / 6);
+      const wrapped = [];
+      for (const t of [`MIND ${v.mind}  BODY ${v.body}  ${v.points} PTS`].concat(itemText(it, v))) for (const l of wrap(t, room)) wrapped.push(l);
+      const [x, y] = this.popupBox(w, 22 + wrapped.length * 9 + 32);
+      f.textS(it.name.toUpperCase() + (e[1] !== '-' ? ' ' + e[1] : ''), x + 6, y + 6, YELLOW);
+      this.btn('slotX', x + w - 26, y + 2, 24, 24, 'X');
+      let yy = y + 20;
+      for (const l of wrapped) { f.text(l, x + 6, yy, TEXT); yy += 9; }
+      this.btn('slotRemove', x + 6, yy + 4, w - 12, 24, 'REMOVE IT');
+    }
     drawNote() {
       const f = this.fb;
-      if (this.noteMsg) { f.textC(this.noteMsg.text, f.w >> 1, 15, GREEN); if (--this.noteMsg.ttl <= 0) this.noteMsg = null; }
+      if (this.noteMsg) {
+        const tw = textW(this.noteMsg.text) + 10, tx = (f.w - tw) >> 1;
+        f.rect(tx - 1, 13, tw + 2, 13, INK); f.rect(tx, 14, tw, 11, PANEL); f.frame(tx, 14, tw, 11, GREEN);
+        f.textC(this.noteMsg.text, f.w >> 1, 16, GREEN);
+        if (--this.noteMsg.ttl <= 0) this.noteMsg = null;
+      }
       if (!this.note) return;
       const h = 40;
       f.rect(0, 0, f.w, h, INK); f.rect(1, 1, f.w - 2, h - 2, PANEL); f.frame(1, 1, f.w - 2, h - 2, YELLOW);
-      f.textS('NOTE FOR CLAUDE (SAVED WITH WHAT IS ON SCREEN)', 5, 4, YELLOW);
+      f.textS(this.note.title, 5, 4, YELLOW);
       const room = Math.floor((f.w - 70) / 6);
       const t = this.note.text;
       const shown = (t.length > room - 1 ? t.slice(t.length - room + 1) : t) + ((this.frameNo >> 2) & 1 ? '_' : ' ');
@@ -1816,6 +2308,9 @@ const CreatureFitter = (() => {
       char: (cp) => g.char(cp),
       typing: () => !!g.note,
       setNote: (t) => { if (g.note) g.note.text = t.slice(0, 300); },
+      noteText: () => (g.note ? g.note.text : ''),
+      load: (lib) => g.load(lib),
+      takeSaves: () => g.saves.splice(0),
       takeOutbox: () => g.outbox.splice(0),
       noteFailed: () => { g.noteMsg = { text: 'NOTE NOT SAVED (KEPT ON THIS DEVICE)', ttl: 45 }; },
       takeSfx: () => { const s = g.sfx; g.sfx = 0; return s; },
@@ -2041,7 +2536,7 @@ if (typeof module !== 'undefined') module.exports = CreatureFitter;
     if (w.typing()) {
       if (!typingOnPhone) {
         typingOnPhone = true;
-        noteBox.value = '';
+        noteBox.value = w.noteText();
       }
       if (tapped && document.activeElement !== noteBox) {
         try { noteBox.focus({ preventScroll: true }); } catch (_) { noteBox.focus(); }
@@ -2073,7 +2568,7 @@ if (typeof module !== 'undefined') module.exports = CreatureFitter;
       entry.at = new Date().toISOString();
       entry.input = w.game.touch ? 'touch' : 'mouse';
       entry.screen = `${window.innerWidth}x${window.innerHeight} @${dpr} N=${N}${turned ? ' turned' : ''}`;
-      entry.build = 'creature-fitter playtest 1';
+      entry.build = 'creature-fitter playtest 2';
       save(entry);
     }
   }
@@ -2095,6 +2590,48 @@ if (typeof module !== 'undefined') module.exports = CreatureFitter;
       } catch (_) {}
     }
   }
+
+  // ---- your fits and teams: kept in this artifact's store, with a copy on this device ----------
+  const LIB_KEY = 'creature-fitter-lib';
+  function localLib() { try { return JSON.parse(localStorage.getItem(LIB_KEY) || '{}'); } catch (_) { return {}; } }
+  function keepLocal(path, data, del) {
+    const lib = localLib(), [kind, id] = path.split('/');
+    lib[kind] = lib[kind] || {};
+    if (del) delete lib[kind][id]; else lib[kind][id] = data;
+    try { localStorage.setItem(LIB_KEY, JSON.stringify(lib)); } catch (_) {}
+  }
+  const asList = (o) => Object.entries(o || {}).map(([id, d]) => Object.assign({}, d, { id }));
+  let saving = Promise.resolve();
+  function put(op) {
+    saving = saving.then(async () => {
+      const db = await store;
+      if (!db) return;
+      try {
+        const ref = db.doc(op.path);
+        if (op.del) await ref.delete(); else await ref.set(op.data);
+      } catch (err) { console.warn('not saved to the store', op.path, err); }
+    });
+  }
+  function sendSaves() {
+    for (const op of w.takeSaves()) { keepLocal(op.path, op.data, op.del); put(op); }
+  }
+  (async () => {
+    const local = localLib();
+    w.load({ fits: asList(local.fits), teams: asList(local.teams) });
+    const db = await store;
+    if (!db) return;
+    try {
+      const [fs, ts] = await Promise.all([db.collection('fits').get(), db.collection('teams').get()]);
+      const lib = { fits: {}, teams: {} };
+      for (const d of fs.docs) lib.fits[d.id] = d.data();
+      for (const d of ts.docs) lib.teams[d.id] = d.data();
+      // anything saved on this device while the store was out of reach goes up now
+      for (const kind of ['fits', 'teams']) for (const [id, d] of Object.entries(local[kind] || {})) {
+        if (!lib[kind][id]) { lib[kind][id] = d; put({ path: kind + '/' + id, data: d }); }
+      }
+      if (w.game.screen === 'title') w.load({ fits: asList(lib.fits), teams: asList(lib.teams) });
+    } catch (err) { console.warn('fits and teams not loaded from the store', err); }
+  })();
 
   // ---- quiet sound effects (the original's, unchanged) -------------------------------------
   let ac = null;
@@ -2154,6 +2691,7 @@ if (typeof module !== 'undefined') module.exports = CreatureFitter;
         w.frame();
         sfx(w.takeSfx());
         sendFeedback();
+        sendSaves();
       }
       draw();
     };
@@ -2172,6 +2710,7 @@ if (typeof module !== 'undefined') module.exports = CreatureFitter;
       w.frame();
       sfx(w.takeSfx());
       sendFeedback();
+      sendSaves();
       noteKeyboard(false);
       ran = true;
     }

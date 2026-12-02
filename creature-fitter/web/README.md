@@ -1,7 +1,10 @@
 # Creature Fitter playtest
 
-A page for trying the design: pick a team, scout the opponent, pick a map, and watch the solver
-fight it out. It follows the DOS rules in `AGENTS.md`. On a desktop the frame is 640x360 on a
+A page for trying the design.
+- **Watch a battle:** pick a team, scout the opponent, pick a map, and watch the solver fight it
+  out.
+- **Build teams:** fit creatures in an EVE-style fitting window and place them on a team's
+  thermometer. It follows the DOS rules in `AGENTS.md`. On a desktop the frame is 640x360 on a
 black bezel. On a phone it uses the phone shape from §7, reusing Worldspan's shell.
 
 - `data.js`: the species and items from `design/data.md`, with the point costs from
@@ -15,8 +18,12 @@ black bezel. On a phone it uses the phone shape from §7, reusing Worldspan's sh
   crossed by a 3x3 creature, and every pairing ends. `tests/diag.js` prints one battle in detail.
   `tests/test_page.py` drives the page as phones and a desktop.
 
-Notes typed into the page are saved to the artifact's store as `feedback/<id>`, together with
-what was on screen.
+The artifact's store keeps:
+- notes typed into the page, as `feedback/<id>`, together with what was on screen;
+- your fits, as `fits/<id>`;
+- your teams, as `teams/<id>`.
+
+Fits and teams are mirrored in the browser's local storage, and they appear as opponents too.
 
 ## Rules the engine had to settle
 
@@ -48,8 +55,8 @@ These are Claude's guesses, to be confirmed or changed. They aren't Henry's deci
 - **Hold:** a held creature can't move or act for the duration.
 - **Summoning stance:** the stance is switched on and off as an action. While it is on, the
   creature loses HP and adds heat every second and can do nothing else.
-- **Arrival:** creatures arrive at the nearest free tile to their stone, with full HP and empty
-  mana.
+- **Arrival:** creatures arrive at the nearest free tile to their stone, with full HP and 25% of
+  their mana (Henry's fix after the first playtest).
 - **Fielding a team:**
   - A fit needs at least 1 max HP to be fielded.
   - A team needs at least one creature at heat 0.

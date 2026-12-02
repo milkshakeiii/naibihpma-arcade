@@ -188,7 +188,7 @@
     if (w.typing()) {
       if (!typingOnPhone) {
         typingOnPhone = true;
-        noteBox.value = '';
+        noteBox.value = w.noteText();
       }
       if (tapped && document.activeElement !== noteBox) {
         try { noteBox.focus({ preventScroll: true }); } catch (_) { noteBox.focus(); }
@@ -220,7 +220,7 @@
       entry.at = new Date().toISOString();
       entry.input = w.game.touch ? 'touch' : 'mouse';
       entry.screen = `${window.innerWidth}x${window.innerHeight} @${dpr} N=${N}${turned ? ' turned' : ''}`;
-      entry.build = 'creature-fitter playtest 1';
+      entry.build = 'creature-fitter playtest 2';
       save(entry);
     }
   }
@@ -242,6 +242,48 @@
       } catch (_) {}
     }
   }
+
+  // ---- your fits and teams: kept in this artifact's store, with a copy on this device ----------
+  const LIB_KEY = 'creature-fitter-lib';
+  function localLib() { try { return JSON.parse(localStorage.getItem(LIB_KEY) || '{}'); } catch (_) { return {}; } }
+  function keepLocal(path, data, del) {
+    const lib = localLib(), [kind, id] = path.split('/');
+    lib[kind] = lib[kind] || {};
+    if (del) delete lib[kind][id]; else lib[kind][id] = data;
+    try { localStorage.setItem(LIB_KEY, JSON.stringify(lib)); } catch (_) {}
+  }
+  const asList = (o) => Object.entries(o || {}).map(([id, d]) => Object.assign({}, d, { id }));
+  let saving = Promise.resolve();
+  function put(op) {
+    saving = saving.then(async () => {
+      const db = await store;
+      if (!db) return;
+      try {
+        const ref = db.doc(op.path);
+        if (op.del) await ref.delete(); else await ref.set(op.data);
+      } catch (err) { console.warn('not saved to the store', op.path, err); }
+    });
+  }
+  function sendSaves() {
+    for (const op of w.takeSaves()) { keepLocal(op.path, op.data, op.del); put(op); }
+  }
+  (async () => {
+    const local = localLib();
+    w.load({ fits: asList(local.fits), teams: asList(local.teams) });
+    const db = await store;
+    if (!db) return;
+    try {
+      const [fs, ts] = await Promise.all([db.collection('fits').get(), db.collection('teams').get()]);
+      const lib = { fits: {}, teams: {} };
+      for (const d of fs.docs) lib.fits[d.id] = d.data();
+      for (const d of ts.docs) lib.teams[d.id] = d.data();
+      // anything saved on this device while the store was out of reach goes up now
+      for (const kind of ['fits', 'teams']) for (const [id, d] of Object.entries(local[kind] || {})) {
+        if (!lib[kind][id]) { lib[kind][id] = d; put({ path: kind + '/' + id, data: d }); }
+      }
+      if (w.game.screen === 'title') w.load({ fits: asList(lib.fits), teams: asList(lib.teams) });
+    } catch (err) { console.warn('fits and teams not loaded from the store', err); }
+  })();
 
   // ---- quiet sound effects (the original's, unchanged) -------------------------------------
   let ac = null;
@@ -301,6 +343,7 @@
         w.frame();
         sfx(w.takeSfx());
         sendFeedback();
+        sendSaves();
       }
       draw();
     };
@@ -319,6 +362,7 @@
       w.frame();
       sfx(w.takeSfx());
       sendFeedback();
+      sendSaves();
       noteKeyboard(false);
       ran = true;
     }

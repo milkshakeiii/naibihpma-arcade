@@ -30,12 +30,22 @@ const CF_ENGINE = (() => {
     if (it.slot === 'held' && sp === 'caecilian' && it.weapon) opts.push({ worn: 1 });
     return opts;
   }
+  // The slots an item takes on a species: entry[2] names a slot type it uses; among the ways that
+  // include it, the first the species has room for in principle.
   function slotUse(specId, entry) {
     const it = D.byId[entry[0]];
-    const opts = slotOptions(specId, it);
-    const want = entry[2];
-    // entry[2] names the first slot type the item uses; pick the matching option.
-    return opts.find((o) => o[want]) || opts[0];
+    const have = D.species[specId].slots;
+    const opts = slotOptions(specId, it).filter((o) => o[entry[2]]);
+    const all = opts.length ? opts : slotOptions(specId, it);
+    return all.find((o) => Object.keys(o).every((k) => o[k] <= have[k])) || all[0];
+  }
+  // Where a new item would go on a fit: the first way that fits the free slots, or null.
+  function freeSlotFor(fit, id) {
+    const it = D.byId[id], have = D.species[fit.species].slots;
+    const used = { held: 0, worn: 0, internal: 0 };
+    for (const e of fit.items) { const u = slotUse(fit.species, e); for (const k in u) used[k] += u[k]; }
+    for (const o of slotOptions(fit.species, it)) if (Object.keys(o).every((k) => used[k] + o[k] <= have[k])) return Object.keys(o)[0];
+    return null;
   }
   function fitCost(fit) {
     let pts = D.species[fit.species].points;
@@ -733,7 +743,7 @@ const CF_ENGINE = (() => {
   }
 
   return {
-    TPS, SHAPES, MAP_SIZES, computeStats, fitCost, placedCost, teamCost, teamErrors, slotOptions,
+    TPS, SHAPES, MAP_SIZES, computeStats, slotUse, freeSlotFor, fitCost, placedCost, teamCost, teamErrors, slotOptions,
     makeMap, passable, newBattle, step, runToEnd, gap, hitChance, spellifyAt, threat, rngFrom, OVERTIME_AT, TIME_LIMIT,
   };
 })();
