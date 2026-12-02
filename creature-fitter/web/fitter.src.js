@@ -26,6 +26,9 @@ const CreatureFitter = (() => {
   };
   const PAL = new Uint32Array(256);
   for (const k in HEX) PAL[+k] = (parseInt(HEX[k], 16) & 0xfcfcfc) >>> 0;
+  const ART = typeof CF_ART !== 'undefined' ? CF_ART : null;
+  if (ART) for (const k in ART.palette) PAL[+k] = (parseInt(ART.palette[k], 16) & 0xfcfcfc) >>> 0;
+  const lum = (i) => { const c = PAL[i]; return 0.3 * ((c >> 16) & 255) + 0.59 * ((c >> 8) & 255) + 0.11 * (c & 255); };
   const teamCol = (t) => (t === 0 ? BLUE : REDT), teamDark = (t) => (t === 0 ? BLUE_D : REDT_D);
 
   // ---- the 5x7 font (Worldspan's) and a 3x5 one for damage numbers ----------------------------
@@ -211,6 +214,7 @@ const CreatureFitter = (() => {
   const SPR = {};
   function sprite(species) {
     if (SPR[species]) return SPR[species];
+    if (ART && ART.sprites[species]) { const a = ART.sprites[species]; return (SPR[species] = { w: a.w, h: a.h, px: Uint8Array.from(a.px) }); }
     const s = D.species[species].size;
     const P = shaper(T * s);
     const [b, l, d] = SPEC_COL[species];
@@ -228,11 +232,19 @@ const CreatureFitter = (() => {
     for (let i = -2; i <= 2; i++) { s.px[(m - 4) * n + m + i] = c; s.px[(m + 4) * n + m + i] = c; }
     return (SPR[key] = s);
   }
+  // The big pictures for the fitting window and the title (the battle sprites without reduction).
+  function portrait(species) {
+    const key = species + '_big';
+    if (SPR[key]) return SPR[key];
+    if (ART && ART.sprites[key]) { const a = ART.sprites[key]; return (SPR[key] = { w: a.w, h: a.h, px: Uint8Array.from(a.px) }); }
+    return sprite(species);
+  }
   const REMAP = (from, to) => { const m = new Uint8Array(256); for (let i = 0; i < 256; i++) m[i] = from(i) ? to(i) : i; return m; };
-  const CORPSE_MAP = REMAP((i) => i !== INK, () => CORPSE);
-  const SPELLED_MAP = REMAP((i) => i !== INK, () => SPELLED);
-  const FLASH_MAP = REMAP((i) => i !== INK, () => WHITE);
-  const HELD_MAP = REMAP((i) => i !== INK, (i) => (i % 2 ? HOLD : i));
+  const dark = (i) => i === INK || lum(i) < 40;
+  const CORPSE_MAP = REMAP((i) => i > 0, (i) => (dark(i) ? CORPSE_D : CORPSE));
+  const SPELLED_MAP = REMAP((i) => i > 0, (i) => (dark(i) ? CORPSE_D : SPELLED));
+  const FLASH_MAP = REMAP((i) => i > 0 && !dark(i), () => WHITE);
+  const HELD_MAP = REMAP((i) => i > 0 && !dark(i), (i) => (lum(i) > 110 ? HOLD : 59));
 
   // ---- fits as text, and as stored documents -------------------------------------------------
   const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -575,13 +587,17 @@ const CreatureFitter = (() => {
     }
     drawTitle() {
       const f = this.fb, cx = f.w >> 1;
-      f.textC('CREATURE FITTER', cx, Math.max(8, (f.h >> 1) - 72), YELLOW, 2);
-      f.textC('PLAYTEST: THE POINTS DRAFT', cx, Math.max(28, (f.h >> 1) - 50), TEXT);
       const sp = ['newt', 'axolotl', 'frog', 'olm', 'toad', 'salamander', 'caecilian'];
-      let tw = 0; for (const s of sp) tw += sprite(s).w + 4;
+      let tw = 0; for (const s of sp) tw += portrait(s).w + 4;
+      const big = tw <= f.w - 8, pics = sp.map((s) => (big ? portrait(s) : sprite(s)));
+      if (!big) { tw = 0; for (const S of pics) tw += S.w + 4; }
+      const tall = Math.max(...pics.map((S) => S.h));
+      const top = Math.max(4, (f.h - (tall + 127)) >> 1);
+      f.textC('CREATURE FITTER', cx, top, YELLOW, 2);
+      f.textC('PLAYTEST: THE POINTS DRAFT', cx, top + 20, TEXT);
+      const base = top + 34 + tall;
       let x = cx - (tw >> 1);
-      const base = (f.h >> 1) + 4;
-      for (const s of sp) { const S = sprite(s); f.blit(S, x, base - S.h, false); x += S.w + 4; }
+      for (const S of pics) { f.blit(S, x, base - S.h, false); x += S.w + 4; }
       this.btn('play', cx - 124, base + 10, 120, 36, 'WATCH A BATTLE', { primary: true });
       this.btn('build', cx + 4, base + 10, 120, 36, 'BUILD TEAMS', { primary: true });
       this.btn('note', cx - 60, base + 52, 58, 24, 'NOTE');
@@ -594,20 +610,23 @@ const CreatureFitter = (() => {
       if (sorted) cs.sort((a, b) => a.spot - b.spot);
       let cx = x;
       for (const c of cs) {
-        const S = sprite(c.species), sc = S.w > T ? 0 : 0;
-        void sc;
-        const w = Math.min(S.w, T + 2);
-        if (cx + w > x + maxW) { f.text('+', cx, y + 3, TEXT); break; }
-        if (S.w > T) this.miniSprite(S, cx, y, T); else f.blit(S, cx, y, false);
-        cx += w + 1;
+        if (cx + 14 > x + maxW) { f.text('+', cx, y + 3, TEXT); break; }
+        this.icon(c.species, cx, y - 1, 14, false);
+        cx += 15;
       }
     }
-    miniSprite(S, x, y, size) {
+    icon(species, x, y, size, flip, map) {
+      const S = sprite(species);
+      if (S.w > size || S.h > size) return this.miniSprite(S, x, y, size, map);
+      this.fb.blit(S, x + ((size - S.w) >> 1), y + ((size - S.h) >> 1), flip, map);
+    }
+    miniSprite(S, x, y, size, map) {
       // big creatures shown at a whole-number reduction (every 2nd or 3rd pixel)
-      const k = Math.ceil(S.w / size);
+      const k = Math.ceil(Math.max(S.w, S.h) / size);
+      const ox = (size - Math.ceil(S.w / k)) >> 1, oy = (size - Math.ceil(S.h / k)) >> 1;
       for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
         const sx = i * k, sy = j * k;
-        if (sx < S.w && sy < S.h) { const c = S.px[sy * S.w + sx]; if (c) this.fb.pset(x + i, y + j, c); }
+        if (sx < S.w && sy < S.h) { const c = S.px[sy * S.w + sx]; if (c) this.fb.pset(x + ox + i, y + oy + j, map ? map[c] : c); }
       }
     }
     drawPick() {
@@ -637,10 +656,9 @@ const CreatureFitter = (() => {
         f.text(String(spot).padStart(4, ' '), 4, y + 3, HEAT);
         let x = 34;
         for (const s of sps) {
-          if (x + T > lw) { x = 34; y += T + 2; }
-          const S = sprite(s);
-          if (S.w > T) this.miniSprite(S, x, y, T); else f.blit(S, x, y, true);
-          x += T + 2;
+          if (x + 16 > lw) { x = 34; y += 17; }
+          this.icon(s, x, y - 2, 16, true);
+          x += 17;
         }
         y += T + 3;
       }
@@ -701,13 +719,14 @@ const CreatureFitter = (() => {
           else if (this.speed) { p[0] = step(p[0], tx); p[1] = step(p[1], ty); }
         }
       }
-      for (const c of cs) if (c.dead) { const p = v.pos.get(c.id); f.blit(sprite(c.species), x0 + p[0], y0 + p[1], c.team === 1, c.deadHow === 'spellified' ? SPELLED_MAP : CORPSE_MAP); }
+      const at = (c, x, y, map) => { const S = sprite(c.species), n = c.s * T; f.blit(S, x + ((n - S.w) >> 1), y + ((n - S.h) >> 1), c.team === 1, map); };
+      for (const c of cs) if (c.dead) { const p = v.pos.get(c.id); at(c, x0 + p[0], y0 + p[1], c.deadHow === 'spellified' ? SPELLED_MAP : CORPSE_MAP); }
       const live = cs.filter((c) => c.alive).sort((a, b) => v.pos.get(a.id)[1] + a.s * T - v.pos.get(b.id)[1] - b.s * T);
       for (const c of live) {
         const p = v.pos.get(c.id), x = x0 + p[0], y = y0 + p[1], n = c.s * T;
         if (c.inStance) for (let i = -2; i < n + 2; i++) for (const yy of [y - 2, y + n + 1]) if (((i + this.frameNo) & 1) === 0) { f.pset(x + i, yy, HEAT); f.pset(x - 2, y + i, HEAT); f.pset(x + n + 1, y + i, HEAT); }
         const flash = v.flash.get(c.id);
-        f.blit(sprite(c.species), x, y, c.team === 1, flash ? FLASH_MAP : c.heldUntil > B.t ? HELD_MAP : null);
+        at(c, x, y, flash ? FLASH_MAP : c.heldUntil > B.t ? HELD_MAP : null);
         if (c.heldUntil > B.t) f.frame(x - 1, y - 1, n + 2, n + 2, HOLD);
         if (this.sel === c) f.frame(x - 2, y - 2, n + 4, n + 4, ((this.frameNo >> 2) & 1) ? YELLOW : WHITE);
       }
@@ -769,8 +788,7 @@ const CreatureFitter = (() => {
       const rowH = Math.max(9, Math.min(14, Math.floor(h / Math.max(1, cs.length))));
       for (const c of cs) {
         if (y + rowH > f.h - 28) break;
-        const S = sprite(c.species);
-        if (rowH >= 13) { if (S.w > T) this.miniSprite(S, x, y, T); else f.blit(S, x, y, team === 1, c.dead ? CORPSE_MAP : null); }
+        if (rowH >= 13) this.icon(c.species, x, y, 12, team === 1, c.dead ? CORPSE_MAP : null);
         const tx = x + (rowH >= 13 ? 14 : 0), room = Math.floor((w - (tx - x)) / 6);
         const name = c.label.toUpperCase();
         f.text(name.length > room ? name.slice(0, room) : name, tx, y, this.sel === c ? YELLOW : c.alive ? TEXT : DIM);
@@ -847,8 +865,7 @@ const CreatureFitter = (() => {
         const rowH = Math.max(8, Math.min(13, Math.floor((f.h - 70) / Math.max(1, rows.length))));
         for (const c of rows) {
           if (y + rowH > f.h - 30) { f.text('...', x, y, DIM); break; }
-          const S = sprite(c.species);
-          if (rowH >= 12) { if (S.w > T) this.miniSprite(S, x, y, T); else f.blit(S, x, y, team === 1); }
+          if (rowH >= 12) this.icon(c.species, x, y, 12, team === 1, c.spawned && !c.alive ? CORPSE_MAP : null);
           const tx = rowH >= 12 ? x + 14 : x;
           const name = c.label.toUpperCase();
           const room = Math.floor((colW - 104 - (tx - x)) / 6);
@@ -1054,8 +1071,7 @@ const CreatureFitter = (() => {
       this.list('team', t.creatures.length, rx, 16, rw, f.h - 16 - 30, 26, (i, x, y, w, h) => {
         const c = t.creatures[i], st = E.computeStats(c);
         this.btn('row' + i, x, y, w, h, '', { on: i === this.editSel });
-        const S = sprite(c.species);
-        if (S.w > T) this.miniSprite(S, x + 4, y + 6, T); else f.blit(S, x + 4, y + 6, false);
+        this.icon(c.species, x + 2, y + 4, 16, false);
         const room = Math.floor((w - 22) / 6);
         f.text(c.label.toUpperCase().slice(0, room), x + 20, y + 4, st.ok ? WHITE : RED);
         const base = E.fitCost(c), placed = E.placedCost(c);
@@ -1101,8 +1117,7 @@ const CreatureFitter = (() => {
       this.list('lib', all.length, 3, 16, f.w - 6, f.h - 18, 26, (i, x, y, w, h) => {
         const fit = all[i], st = E.computeStats(fit);
         this.btn('lf' + i, x, y, w, h, '');
-        const S = sprite(fit.species);
-        if (S.w > T) this.miniSprite(S, x + 4, y + 6, T); else f.blit(S, x + 4, y + 6, false);
+        this.icon(fit.species, x + 2, y + 4, 16, false);
         f.text(fit.label.toUpperCase().slice(0, 28), x + 20, y + 4, fit.mine ? GREEN : WHITE);
         f.text(`${D.species[fit.species].name.toUpperCase()}, ${E.fitCost(fit)} PTS${st.ok ? '' : ', ' + st.errors[0].toUpperCase()}`.slice(0, Math.floor((w - 90) / 6)), x + 20, y + 14, st.ok ? DIM : RED);
         if (fit.mine) { this.btn('le' + i, x + w - 82, y + 1, 40, h - 2, 'EDIT'); this.btn('ld' + i, x + w - 41, y + 1, 40, h - 2, this.confirmDel === fit ? 'SURE' : 'DEL'); }
@@ -1115,8 +1130,7 @@ const CreatureFitter = (() => {
       this.list('species', keys.length, 3, 16, f.w - 6, f.h - 18, 26, (i, x, y, w, h) => {
         const sp = D.species[keys[i]];
         this.btn('sp' + i, x, y, w, h, '');
-        const S = sprite(keys[i]);
-        if (S.w > T) this.miniSprite(S, x + 4, y + 6, T); else f.blit(S, x + 4, y + 6, false);
+        this.icon(keys[i], x + 2, y + 4, 16, false);
         f.text(`${sp.name.toUpperCase()}  ${sp.size}X${sp.size}  ${sp.points} PTS`, x + 20, y + 4, YELLOW);
         f.text(`HELD ${sp.slots.held} WORN ${sp.slots.worn} INT ${sp.slots.internal}  MIND ${sp.mind} BODY ${sp.body}  SPEED ${sp.speed}`.slice(0, Math.floor((w - 24) / 6)), x + 20, y + 14, TEXT);
       });
@@ -1175,7 +1189,7 @@ const CreatureFitter = (() => {
         }
         a += step;
       }
-      const S = sprite(fit.species);
+      const S = portrait(fit.species).w <= 2 * R - 30 ? portrait(fit.species) : sprite(fit.species);
       f.blit(S, cx - (S.w >> 1), cy - (S.h >> 1) - 8, false);
       f.textC(sp.name.toUpperCase(), cx, cy + (S.h >> 1) - 4, TEXT);
       f.textC(`${E.fitCost(fit)} PTS`, cx, cy + (S.h >> 1) + 6, HEAT);
@@ -1330,6 +1344,6 @@ const CreatureFitter = (() => {
       },
     };
   }
-  return { create, sprite, T };
+  return { create, sprite, portrait, T };
 })();
 if (typeof module !== 'undefined') module.exports = CreatureFitter;

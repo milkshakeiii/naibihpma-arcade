@@ -13,6 +13,12 @@ black bezel. On a phone it uses the phone shape from §7, reusing Worldspan's sh
   for a given seed and runs at 30 ticks a second.
 - `teams.js`: example fits and the cached opponent teams.
 - `fitter.src.js`: the screens. `shell.js` is the page around them (frame, input, sound, notes).
+- `nb/`: the creature art, made with nb-pixel and Nano Banana 2.1.
+  - `generate.py` holds the prompts.
+  - `pack.py` cuts the sheets into `nb_art.js`.
+  - The fitting window and the title show the creatures as drawn, 30 to 70 px.
+  - The battlefield's 12 px tiles get copies reduced offline by a whole factor (1/2 to 1/4), then
+    re-outlined.
 - `build.py`: inlines everything into `index.html`. Run `python3 -I build.py`.
 - `tests/sim.js`: checks that every fit is legal, every team is within budget, every map can be
   crossed by a 3x3 creature, and every pairing ends. `tests/diag.js` prints one battle in detail.

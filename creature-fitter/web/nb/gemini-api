@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Minimal stand-in for the `gemini-api image` command that nb-pixel shells out to.
+Usage: gemini-api image PROMPT -m MODEL --aspect-ratio 1:1 --out PATH
+Reads the key from GEMINI_API_KEY; never stores it."""
+import argparse, base64, json, os, ssl, sys, time, urllib.request, urllib.error
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("cmd", choices=["image"])
+    p.add_argument("prompt")
+    p.add_argument("-m", "--model", default="gemini-nano-banana-2.1")
+    p.add_argument("--aspect-ratio", default="1:1")
+    p.add_argument("--out", required=True)
+    a = p.parse_args()
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        print("GEMINI_API_KEY not set", file=sys.stderr)
+        return 2
+    body = {
+        "contents": [{"parts": [{"text": a.prompt}]}],
+        "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"aspectRatio": a.aspect_ratio}},
+    }
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{a.model}:generateContent"
+    ctx = ssl.create_default_context()
+    ca = os.path.expanduser("~/.ccr/ca-bundle.crt")
+    if os.path.exists(ca):
+        ctx.load_verify_locations(ca)
+    d = None
+    for attempt in range(4):
+        req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json", "x-goog-api-key": key})
+        try:
+            with urllib.request.urlopen(req, context=ctx, timeout=180) as r:
+                d = json.load(r)
+            break
+        except urllib.error.HTTPError as e:
+            msg = e.read().decode(errors="replace")[:400]
+            if e.code in (429, 500, 503) and attempt < 3:
+                time.sleep(8 * (attempt + 1))
+                continue
+            print(f"HTTP {e.code}: {msg}", file=sys.stderr)
+            return 1
+    for c in (d or {}).get("candidates", []):
+        for part in c.get("content", {}).get("parts", []):
+            inl = part.get("inlineData") or part.get("inline_data")
+            if inl and inl.get("data"):
+                with open(a.out, "wb") as f:
+                    f.write(base64.b64decode(inl["data"]))
+                return 0
+    print("No image in response: " + json.dumps(d)[:400], file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
