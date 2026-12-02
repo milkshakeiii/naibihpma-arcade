@@ -7,8 +7,8 @@ A page for trying the design.
   thermometer. It follows the DOS rules in `AGENTS.md`. On a desktop the frame is 640x360 on a
 black bezel. On a phone it uses the phone shape from §7, reusing Worldspan's shell.
 
-- `data.js`: the species and items from `design/data.md`, with the point costs from
-  `design/points-draft.md`.
+- `data.js`: the species and items from `design/data.md`. The point costs are the PRICES table
+  from `design/points-draft-2.md`, made by `tools/reprice/`.
 - `engine.js`: fitting rules, maps, the battle simulation and the solver. It is deterministic
   for a given seed and runs at 30 ticks a second.
 - `teams.js`: example fits and the cached opponent teams.
