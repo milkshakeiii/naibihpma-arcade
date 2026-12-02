@@ -88,4 +88,4 @@ The data itself goes in [`data.md`](data.md), starting with the newt.
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- Basic attack speed items (Claude to suggest).
+- As the only attack-speed item, should Grips get the stronger 10 / 18 / 30%?

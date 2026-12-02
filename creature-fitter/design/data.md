@@ -45,6 +45,7 @@ Some items come in small, medium and large sizes (S/M/L), listed as S/M/L values
 | Water Amulet (S/M/L) | Worn | | 15 / 30 / 55 | Allied amphibians within 3 / 4 / 5 tiles, the wearer included, regenerate 0.5 / 1 / 1.5% of their own max HP and max mana per second |
 | Poison Glands (S/M/L) | Worn | 10 / 20 / 35 | | Every physical hit also deals +3 / 6 / 10 poison damage (poison is its own damage type) |
 | Slingshot (S/M only) | Held | 10 / 25 | 5 / 10 | Attack: 6 / 12 bludgeoning every 1.2 / 1.8 s; accuracy 90 / 75; range 5 / 7 |
+| Grips (S/M/L) (maybe) | Worn | 10 / 20 / 35 | | Weapon attacks 8 / 15 / 25% faster (attack interval divided by 1 + bonus); the only attack-speed item |
 
 So far a lot of these are basic items rather than amphibian items, and that's fine.
 
