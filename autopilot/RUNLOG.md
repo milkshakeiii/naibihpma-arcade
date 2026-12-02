@@ -21,3 +21,16 @@ One entry per autopilot run, newest at the bottom: the date, the lane, the readi
 - Next: build whichever he picks. Three pitches are open, so with no pick the next run takes the learn lane, not the pitch lane.
 - He picked Quiet Survey and Selection in the chat ("No 1 and 2 look good"). Next run: build lane, Quiet Survey first; the run after: Selection.
 
+
+**2026-12-02, run 4 (build lane: Quiet Survey), the first scheduled run, in the cloud.**
+- Took in: nothing new since run 3. The hub's picks, verdicts and answers are empty, and there are no comments on pull request #1. `INGESTED` is unchanged.
+- Set-up: `add_repo` wasn't among this session's tools, but the checkout was already cloned with push access, so the run went ahead on it.
+- Built Quiet Survey as one JavaScript page (`quiet-survey/`). It has four shifts of rescue and delivery jobs. Your ring shows how far you can be heard: it swells on a burn or ping and cools after. Hunters go to where they heard you and ping there. Planets and the star cut hearing, and you can see the cut in every ring. The guided first minute holds the world still until the first ping, and that ping is always heard.
+- Gates: `gates.py` passes 25 of 25 over 1,100 bot games. Later shifts: the adapting bot wins 0.73 of games, the fixed plan 0.38. Taking a lever away costs 15 to 24 points of win rate.
+  - Getting there changed the design: patrolling hunters can now be heard from 100 px; your pings are heard at 150 px, and you hear theirs at 260 px; creep burns are quiet. Planets got bigger, because shadows made no difference until then.
+  - `shadow` passes at the bar exactly: its choice shift is 0.10.
+- Fresh players: two. The first got afterglow, search and deadlines and only half got shadows; the second explained shadows from the cut rings. Fixed after the first: hunter markers that read as noise, the charted counter (now "+*" where something is charted), a beacon dot that looked like the wreck, Space skipping the retry, the panel edges, and tap wording on phones.
+- Readings taken without asking: input is mouse plus keys on a desktop and taps on a phone, with every key also a button. Being caught still lets him move on to the next shift, so a five-minute look isn't blocked.
+- Published: https://claude.ai/artifact/MLWdfiG14XpiXs8EYcCeq4 (stage `ready`). The hub is republished.
+- Weak spots for his verdict to settle: cruise legs of 15 to 25 seconds of watching; small 9x9 ships; the good bot wins only half of LONG HAUL.
+- Next: build Selection (the build lane). Quiet Survey waits for his verdict.

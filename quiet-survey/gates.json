@@ -1,0 +1,7 @@
+{
+  "game": "quiet-survey",
+  "levers": ["speed", "ping", "evade"],
+  "mechanics": ["shadow", "afterglow", "search", "deadline"],
+  "later_scenarios": ["deep-beacon", "crossfire"],
+  "build_game": false
+}
