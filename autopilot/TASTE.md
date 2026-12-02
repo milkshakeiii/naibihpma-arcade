@@ -76,6 +76,15 @@ Number 5 sits with "show, don't tell", not against it. A mechanic should explain
 
 - "Suggestion 1 was too run of the mill for me" (Echo Raid: fly a ship at a fortress, with your earlier runs replaying as ghosts). `[his words, 2026-12-02]` A twist on a familiar shell isn't enough; the core thing you do should be one he hasn't done before. `[inferred]`
 - "I didn't understand the suggestion 2 description" (Five Seconds). `[his words, 2026-12-02]` A pitch says plainly what you do with your hands and what you see happen. `[inferred]`
+- "Something seems to be driving you towards very self-contained 'indie gem' ideas. Maybe try something a little more simulation-y or connected to my existing game ideas?" `[his words, 2026-12-02]` Pitch simulations with room to grow over months, and build on his own ideas where they fit. The five-minute demo is the first slice, not the whole game. `[inferred]`
+- His own ideas worth building on (repositories):
+  - the signature model in his astronomy game proposal, where power draw, heat and emissions make you detectable (webapi-game/astronomy)
+  - the evolving terrarium (builder)
+  - the EVE-like space game for agents, with factions, mining and motherships (cligame)
+  - the tick-based persistent world (gridtickmultiplayer)
+  - the creature-anatomy kingdom sim (RockCollector)
+  - the Naibihpma world shared by Hold, Marshworks and Monster Workshop
+  Don't take over a project he's running himself (Creature Fitter above all); a new game can share its world or build on a dormant idea. `[inferred]`
 - His own ideas lean odd and specific: hide-and-seek across a galaxy, a train war fought over household objects as terrain, a terrarium where creatures evolve, a space game for AI agents to play. `[inferred from his repositories]`
 
 ## How to show him things

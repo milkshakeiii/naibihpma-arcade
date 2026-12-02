@@ -51,3 +51,8 @@ The entries before 2026-12-02 were collected from the repository's design notes 
 - His words, in the chat that set up the autopilot: "Suggestion 1 was too run of the mill for me and I didn't understand the suggestion 2 description."
 - Lesson (Claude): a fresh mechanic on a familiar shell (fly a ship, shoot a fortress) still reads as ordinary to him; the core of a pitch has to be something he hasn't played. A pitch line has to say plainly what you do and what you see. Five Seconds packed in planning, hold, flank, rush and simultaneous play, and it didn't land.
 - Acted on (2026-12-02): both set aside; a new pitch run in the same chat, using his repositories as well as his list.
+
+**2026-12-02. Boss Rush and Low Tide (pitches).** Neither picked.
+- His words: "Something seems to be driving you towards very self-contained 'indie gem' ideas. Maybe try something a little more simulation-y or connected to my existing game ideas?"
+- Lesson (Claude): the skill's limits (a five-minute demo, a day's build, one screen, three rules) were choosing small arcade concepts, and the reviewer's proposals were held to the same limits. His favourites are mostly deep simulations. A pitch can be the first five-minute slice of a simulation that the autopilot grows over months, and it can build on his own ideas (his repositories), as long as it doesn't take over a project he's running himself.
+- Acted on (2026-12-02): a third pitch run aimed at simulations connected to his ideas; `TASTE.md` and the skill's checks updated.

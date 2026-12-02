@@ -81,6 +81,8 @@ Then check it against his limits:
 
 ## 6. Demo scope
 
+For the autopilot, the first demo is a five-minute slice of the game, not all of it. A simulation that grows over months ("something a little more simulation-y", Henry, 2026-12-02) passes when its first slice can be built in about a day and the rest can come in content drops.
+
 **Question:** can a five-minute demo at polish 4 out of 5 be built in about a day?
 
 Find the smallest slice that still shows the core in the first minute: one screen, one track, three rules. If even that is too big, the concept is too big for a first demo. Find its kernel, or drop it.

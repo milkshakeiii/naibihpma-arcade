@@ -15,3 +15,8 @@ One entry per autopilot run, newest at the bottom: the date, the lane, the readi
 - New pitch run drawing on his repositories too: eight seeds, four pages, checks, and an outside review that sank all four as written. Pitched Boss Rush (the review's proposal) and a revised Low Tide. Notes in `concepts/2026-12-02-run2-*.md`.
 - Next: if he picks one, build lane. If not, add one pitch, aiming at a core action he hasn't played and a plain one-sentence line.
 
+**2026-12-02, run 3 (pitch lane), in the same chat.**
+- Henry passed on Boss Rush and Low Tide: "Something seems to be driving you towards very self-contained 'indie gem' ideas. Maybe try something a little more simulation-y or connected to my existing game ideas?" Recorded; `TASTE.md` lists his ideas worth building on; check 6 now treats the first demo as a slice of a simulation that grows.
+- Read his public repositories for ideas. Four simulation concepts; the outside review kept two with fixes and proposed a third. Pitched Quiet Survey, Selection and Tomorrow's Grid. Notes in `concepts/2026-12-02-run3-*.md`.
+- Next: build whichever he picks. Three pitches are open, so with no pick the next run takes the learn lane, not the pitch lane.
+
