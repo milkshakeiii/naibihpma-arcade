@@ -51,6 +51,7 @@ const CreatureFitter = (() => {
     [7, 5, 5, 5, 7], [2, 6, 2, 2, 7], [7, 1, 7, 4, 7], [7, 1, 3, 1, 7], [5, 5, 7, 1, 1],
     [7, 4, 7, 1, 7], [7, 4, 7, 5, 7], [7, 1, 2, 2, 2], [7, 5, 7, 5, 7], [7, 5, 7, 1, 7],
   ];
+  const TINY = { M: [5, 7, 7, 5, 5], I: [7, 2, 2, 2, 7], S: [7, 4, 7, 1, 7] };
   const textW = (s, sc = 1) => Math.max(0, [...String(s)].length * 6 - 1) * sc;
 
   class Fb {
@@ -93,7 +94,7 @@ const CreatureFitter = (() => {
     textC(s, cx, y, c, sc = 1) { this.textS(s, cx - (textW(s, sc) >> 1), y, c, sc); }
     num(v, x, y, c) {
       for (const ch of String(v)) {
-        const g = DIG5[+ch];
+        const g = TINY[ch] || DIG5[+ch];
         if (g) for (let r = 0; r < 5; r++) for (let b = 0; b < 3; b++) if (g[r] & (4 >> b)) { this.pset(x + b + 1, y + r + 1, INK); this.pset(x + b, y + r, c); }
         x += 4;
       }
@@ -432,7 +433,11 @@ const CreatureFitter = (() => {
             if (!tgt.isStone) v.flash.set(tgt.id, 1);
             if (showNums && ev.d >= 1) { const [x, y] = cpos(tgt); v.fx.push({ k: 'num', x: x - 4, y: y - 10, v: Math.round(ev.d), col, ttl: 8 }); }
             this.sfx |= tgt.isStone ? 16 : 2;
-          } else if (!ev.act.range && !ev.spell) { const [x, y] = cpos(tgt); v.fx.push({ k: 'puff', x, y, ttl: 3 }); }
+          } else {
+            const [x, y] = cpos(tgt);
+            if (!ev.act.range && !ev.spell) v.fx.push({ k: 'puff', x, y, ttl: 3 });
+            if (showNums) v.fx.push({ k: 'num', x: x - 7, y: y - 10, v: 'MISS', col: TEXT, ttl: 8 });
+          }
         } else if (ev.k === 'area') {
           v.fx.push({ k: 'box', x: v.x0 + ev.box.x * T, y: v.y0 + ev.box.y * T, w: ev.box.s * T, h: ev.box.s * T, col: EL[ev.act.type], ttl: 4 });
           const [x0, y0] = cpos(ev.c);

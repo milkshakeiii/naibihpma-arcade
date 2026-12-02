@@ -104,22 +104,22 @@ const CF_DATA = (() => {
   }
   [['frost_bolt', 'Frost Bolt', 'cold'], ['fire_bolt', 'Fire Bolt', 'fire'], ['shock_bolt', 'Shock Bolt', 'lightning']].forEach(([id, name, el]) =>
     spell(id, name, SML, (i) => ({ points: [8, 16, 30][i], body: [0, 5, 10][i], mind: [20, 45, 80][i],
-      action: { kind: 'bolt', dmg: [25, 55, 120][i], type: el, mana: [10, 20, 40][i], cd: [2, 3, 4][i], acc: [120, 100, 80][i], range: [6, 7, 8][i] } })));
+      action: { kind: 'bolt', dmg: [25, 55, 120][i], type: el, mana: [6, 12, 24][i], cd: [2, 3, 4][i], acc: [120, 100, 80][i], range: [6, 7, 8][i] } })));
   [['acid_splash', 'Acid Splash', 'acid'], ['fireball', 'Fireball', 'fire']].forEach(([id, name, el]) =>
     spell(id, name, ['M', 'L'], (i) => ({ points: [20, 36][i], body: [5, 10][i], mind: [55, 95][i],
-      action: { kind: 'area', dmg: [35, 75][i], type: el, mana: [30, 60][i], area: [3, 5][i], cd: [4, 6][i], acc: [90, 70][i], range: [6, 7][i] } })));
+      action: { kind: 'area', dmg: [35, 75][i], type: el, mana: [18, 36][i], area: [3, 5][i], cd: [4, 6][i], acc: [90, 70][i], range: [6, 7][i] } })));
   spell('hold', 'Hold', ['M', 'L'], (i) => ({ points: [24, 40][i], body: 0, mind: [60, 100][i],
-    action: { kind: 'hold', mana: [40, 70][i], dur: [3, 5][i], cd: [10, 12][i], acc: [90, 80][i], range: [6, 7][i] } }), { fancy: true });
+    action: { kind: 'hold', mana: [24, 42][i], dur: [3, 5][i], cd: [10, 12][i], acc: [90, 80][i], range: [6, 7][i] } }), { fancy: true });
   spell('mana_flood', 'Mana Flood', ['M', 'L'], (i) => ({ points: [18, 32][i], body: 0, mind: [50, 90][i],
-    action: { kind: 'flood', mana: [30, 60][i], amount: [60, 150][i], cd: [6, 8][i], acc: [100, 90][i], range: [6, 7][i] } }), { fancy: true });
+    action: { kind: 'flood', mana: [18, 36][i], amount: [60, 150][i], cd: [6, 8][i], acc: [100, 90][i], range: [6, 7][i] } }), { fancy: true });
   spell('chain_lightning', 'Chain Lightning', ['L'], () => ({ points: 40, body: 10, mind: 95,
-    action: { kind: 'chain', dmg: 80, type: 'lightning', mana: 60, cd: 6, acc: 90, range: 7, jumps: 2, jumpDmg: 40, jumpRange: 3 } }), { fancy: true });
+    action: { kind: 'chain', dmg: 80, type: 'lightning', mana: 36, cd: 6, acc: 90, range: 7, jumps: 2, jumpDmg: 40, jumpRange: 3 } }), { fancy: true });
   spell('energy_ballista', 'Energy Ballista', ['L'], () => ({ points: 34, body: 20, mind: 90,
-    action: { kind: 'bolt', dmg: 60, type: 'piercing', mana: 50, cd: 5, acc: 110, range: 18 } }));
+    action: { kind: 'bolt', dmg: 60, type: 'piercing', mana: 30, cd: 5, acc: 110, range: 18 } }));
 
   // ---- held: heat ----
   item('staff', "Summoner's Staff", 'held', sized(SML, (i) => ({ points: [8, 16, 28][i], body: 0, mind: [15, 35, 65][i],
-    action: { kind: 'heat', mana: [10, 20, 40][i], heat: [15, 35, 80][i], cd: [2, 3, 4][i] } })), 'heat');
+    action: { kind: 'heat', mana: [6, 12, 24][i], heat: [15, 35, 80][i], cd: [2, 3, 4][i] } })), 'heat');
   item('stance', 'Summoning Stance', 'held2', sized(SML, (i) => ({ points: [8, 16, 28][i], body: 0, mind: [15, 35, 60][i],
     action: { kind: 'stance', hpLoss: [0.5, 1, 2][i], heat: [4, 9, 20][i] } })), 'heat');
 

@@ -36,6 +36,9 @@ const CF_TEAMS = (() => {
       ['spear', 'L', 'held'], ['shield', 'S', 'held'],
       ['cloak', 'S', 'worn'], ['feet', 'S', 'worn'],
       ['muscle', 'S', 'internal'], ['heart', 'S', 'internal'], ['reflexes', 'S', 'internal']] },
+    furnace: { label: 'Toad furnace', species: 'toad', items: [
+      ['stance', 'L', 'held'], ['armor', 'M', 'worn'], ['water_amulet', 'S', 'worn'], ['feet', 'S', 'worn'],
+      ['heart', 'L', 'internal'], ['learning', '-', 'internal'], ['reflexes', 'S', 'internal']] },
     archer: { label: 'Toad archer', species: 'toad', items: [
       ['bow', 'M', 'held'], ['shield', 'S', 'held'], ['armor', 'S', 'worn'], ['feet', 'S', 'worn'],
       ['heart', 'M', 'internal'], ['eyes', 'S', 'internal'], ['training', '-', 'internal']] },
@@ -57,6 +60,12 @@ const CF_TEAMS = (() => {
     { name: 'Spellbook', blurb: 'Casters and flooders arriving behind a summoner and a newt screen.', creatures: [
       at('summoner', 0), ...rep(2, 'skirmisher', 0), at('caster', 0),
       at('flooder', 150), at('firemage', 250), at('caster', 350), at('flooder', 450)] },
+    { name: 'Furnace', blurb: 'Two toads in big summoning stances behind a caecilian; the heavy hitters wait high and cheap.', creatures: [
+      at('furnace', 0), at('furnace', 0), at('wall', 0),
+      at('firemage', 500), at('duelist', 600), at('archer', 700), at('wall', 750)] },
+    { name: 'Kiln', blurb: 'One toad in a big summoning stance behind a newt screen; heavy hitters high on the thermometer.', creatures: [
+      at('furnace', 0), at('skirmisher', 0), at('skirmisher', 0), at('skirmisher', 0),
+      at('firemage', 450), at('wall', 600), at('duelist', 650), at('wall', 750)] },
   ];
   return { fits, teams };
 })();

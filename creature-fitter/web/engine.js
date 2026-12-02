@@ -8,6 +8,7 @@ const CF_ENGINE = (() => {
   const stackFactor = (k) => (k < STACK.length ? STACK[k] : STACK[STACK.length - 1]);
   const OVERTIME_AT = 150, TIME_LIMIT = 300; // seconds
   const REACTION_CD = 2;                     // seconds between attacks of opportunity
+  const START_MANA = 0.25;                   // creatures arrive with a quarter of their mana (Henry, 2026-12-01)
 
   // ---- fitting -----------------------------------------------------------------------------
   // A fit is { species, spot, items: [[itemId, size, slot]] } where slot is the slot type the item sits in.
@@ -282,7 +283,7 @@ const CF_ENGINE = (() => {
       }
       if (!best) continue;
       c.x = best[0]; c.y = best[1]; c.spawned = true; c.alive = true;
-      c.hp = c.st.maxHp; c.mana = 0;
+      c.hp = c.st.maxHp; c.mana = c.st.maxMana * START_MANA;
       B.events.push({ k: 'spawn', c });
     }
   }
@@ -486,12 +487,14 @@ const CF_ENGINE = (() => {
     if (act.range) return gap(c, tgt) <= act.range && los(B, c, tgt);
     return gap(c, tgt) <= (act.reach || 1);
   }
-  // What a point of heat is worth now: the points of the creatures waiting in the next 200 degrees, per degree.
+  // What a point of heat is worth now: the points still waiting on the thermometer, spread over
+  // the heat it takes to bring them all in (at least 200 degrees' worth).
   function pendingSpawnValue(B, team) {
     const tm = B.teams[team];
-    let pts = 0;
-    for (const o of B.creatures) if (o.team === team && !o.spawned && o.spot <= tm.heat + 200) pts += o.cost;
-    return Math.min(4, 2 * pts / 200);
+    let pts = 0, top = 0;
+    for (const o of B.creatures) if (o.team === team && !o.spawned) { pts += o.cost; top = Math.max(top, o.spot); }
+    if (!pts) return 0;
+    return Math.min(4, 2 * pts / Math.max(200, top - tm.heat));
   }
   function planAction(B, c) {
     let best = null;
@@ -559,9 +562,11 @@ const CF_ENGINE = (() => {
           break;
         }
         case 'stance': {
-          const near = enemiesOf(B, c).some((o) => gap(o, c) <= 5);
-          if (c.inStance) { if (near || c.hp < c.st.maxHp * 0.3 || pendingSpawnValue(B, c.team) === 0) consider(50, {}); }
-          else if (!near && c.hp > c.st.maxHp * 0.5 && pendingSpawnValue(B, c.team) > 0) consider(act.heat * 3 * pendingSpawnValue(B, c.team), {});
+          // Step out only to do something else useful, or before the stance's drain gets dangerous.
+          const other = c.st.actions.some((a) => a.kind !== 'stance' && a.kind !== 'heat');
+          const near = other && enemiesOf(B, c).some((o) => gap(o, c) <= 2);
+          if (c.inStance) { if (near || c.hp < c.st.maxHp * 0.25 || pendingSpawnValue(B, c.team) === 0) consider(50, {}); }
+          else if (!near && c.hp > c.st.maxHp * 0.4 && pendingSpawnValue(B, c.team) > 0) consider(act.heat * 3 * pendingSpawnValue(B, c.team), {});
           break;
         }
       }

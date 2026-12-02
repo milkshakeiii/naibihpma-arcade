@@ -22,6 +22,10 @@ Species are listed in increasing point cost.
 
 **To watch:** the frog's leap (never provoking attacks of opportunity is a pretty big deal); kept for now, watched for balance and for how well the AI can use it.
 
+**From the first playtest (2026-12-01):** Henry's fix for slow casters was to "reduce mana costs and/or start with 25% mana". Both are in: creatures arrive with 25% of their mana, and every spell's and staff's mana cost is cut to 60% (the old costs are noted in the tables). Casters roughly doubled their damage per point.
+
+**To watch:** the giant caecilian wall's DR (11 slashing, 12 piercing, 17 bludgeoning) makes it immune to the newt's short sword and slingshot. It was the best value per point in the playtest.
+
 ## Slot items
 
 Some items come in small, medium and large sizes (S/M/L), listed as S/M/L values; the rest have one size.
@@ -35,8 +39,8 @@ Some items come in small, medium and large sizes (S/M/L), listed as S/M/L values
 | Short sword | Held | 15 | 5 | Attack: 10 piercing every 1 s; accuracy 100; reach 1 |
 | Longsword | Held | 40 | 10 | Attack: 18 slashing every 1.5 s; accuracy 75; reach 1 |
 | Greatsword | Held | 80 | 15 | Attack: 40 slashing every 2.5 s; accuracy 50; reach 1 |
-| Frost Bolt, Fire Bolt, Shock Bolt (S/M/L) | Held | 0 / 5 / 10 | 20 / 45 / 80 | Direct spell, one target, hit or miss: 25 / 55 / 120 damage (cold, fire, lightning respectively); 10 / 20 / 40 mana per cast; cooldown 2 / 3 / 4 s; accuracy 120 / 100 / 80; range 6 / 7 / 8 |
-| Acid Splash, Fireball (M/L only) | Held | 5 / 10 | 55 / 95 | Splashy spell, area (hits allies too; dodge reduces it partially): 35 / 75 damage (acid, fire respectively); 30 / 60 mana per cast; area 3x3 / 5x5; cooldown 4 / 6 s; accuracy 90 / 70; range 6 / 7 |
+| Frost Bolt, Fire Bolt, Shock Bolt (S/M/L) | Held | 0 / 5 / 10 | 20 / 45 / 80 | Direct spell, one target, hit or miss: 25 / 55 / 120 damage (cold, fire, lightning respectively); 6 / 12 / 24 mana per cast (was 10 / 20 / 40); cooldown 2 / 3 / 4 s; accuracy 120 / 100 / 80; range 6 / 7 / 8 |
+| Acid Splash, Fireball (M/L only) | Held | 5 / 10 | 55 / 95 | Splashy spell, area (hits allies too; dodge reduces it partially): 35 / 75 damage (acid, fire respectively); 18 / 36 mana per cast (was 30 / 60); area 3x3 / 5x5; cooldown 4 / 6 s; accuracy 90 / 70; range 6 / 7 |
 | Armor (S/M/L) | Worn | 15 / 35 / 70 | | Physical DR 3 / 6 / 10 (elemental damage gets past it); L also costs 25% of dodge |
 | Frost, Fire, Shock, Acid, Poison Ward (S/M/L) | Worn | | 10 / 25 / 45 | DR 4 / 8 / 14 against its element (cold, fire, lightning, acid, poison respectively) |
 | Shield (S/M/L) | Held | 15 / 35 / 65 | | DR 4 / 7 / 12 against slashing and piercing (bypassed by bludgeoning; elemental and poison get past) |
@@ -52,9 +56,9 @@ Some items come in small, medium and large sizes (S/M/L), listed as S/M/L values
 | Shadow Cloak (S/M/L) | Worn | | 10 / 20 / 35 | Fancy: Cloak's +20 / 40 / 70 dodge, plus +0.05 / 0.1 / 0.15 speed |
 | Rapier | Held | 15 | 5 | Fancy weapon (short sword's fitting): 12 piercing every 0.9 s; accuracy 120; reach 1 |
 | Glaive | Held | 80 | 15 | Fancy weapon (greatsword's fitting): 40 slashing every 2.5 s; accuracy 60; reach 2 |
-| Hold (M/L) | Held | | 60 / 100 | Fancy spell, the disable: for 40 / 70 mana, the target can't move, attack, cast or use abilities for 3 / 5 s; hit or miss; accuracy 90 / 80; range 6 / 7; cooldown 10 / 12 s |
-| Mana Flood (M/L) | Held | | 50 / 90 | Fancy spell: for 30 / 60 mana, pours 60 / 150 mana into an enemy; accuracy 100 / 90; range 6 / 7; cooldown 6 / 8 s. On an ally it gives half the mana and never pushes past the ally's max, so it can't spellify a friend. |
-| Chain Lightning (L only) | Held | 10 | 95 | Fancy spell: for 60 mana, 80 lightning damage to the target, then jumps to up to two more within 3 tiles for 40 each; accuracy 90; range 7; cooldown 6 s |
+| Hold (M/L) | Held | | 60 / 100 | Fancy spell, the disable: for 24 / 42 mana (was 40 / 70), the target can't move, attack, cast or use abilities for 3 / 5 s; hit or miss; accuracy 90 / 80; range 6 / 7; cooldown 10 / 12 s |
+| Mana Flood (M/L) | Held | | 50 / 90 | Fancy spell: for 18 / 36 mana (was 30 / 60), pours 60 / 150 mana into an enemy; accuracy 100 / 90; range 6 / 7; cooldown 6 / 8 s. On an ally it gives half the mana and never pushes past the ally's max, so it can't spellify a friend. |
+| Chain Lightning (L only) | Held | 10 | 95 | Fancy spell: for 36 mana (was 60), 80 lightning damage to the target, then jumps to up to two more within 3 tiles for 40 each; accuracy 90; range 7; cooldown 6 s |
 | Cloak (S/M/L) | Worn | | 10 / 20 / 35 | +20 / 40 / 70 dodge |
 | Eyes (S/M/L) | Internal | | 10 / 20 / 35 | +15 / 25 / 40% accuracy on all attacks |
 | Muscle (S/M/L) | Internal | 10 / 20 / 35 | | +10 / 18 / 30% weapon damage |
@@ -68,10 +72,10 @@ Some items come in small, medium and large sizes (S/M/L), listed as S/M/L values
 | Bow and arrow (S/M/L) | Held and worn (takes one of each) | 25 / 55 / 100 | 15 / 25 / 35 | Attack: 9 / 16 / 30 piercing every 1.2 / 1.6 / 2.2 s; accuracy 100 / 85 / 70; range 7 / 9 / 11. The giant caecilian (no held slots, can wear weapons) can fit it across two worn slots. |
 | Feet (S/M/L) | Worn | 10 / 20 / 35 | | +0.1 / 0.2 / 0.3 speed |
 | Fire Amulet (M only) | Worn | 25 | 60 | Each melee attack within 3 tiles of the wearer, by either side, hit or miss, adds 1 heat to the wearer's team |
-| Summoner's Staff (S/M/L) | Held | | 15 / 35 / 65 | Action: spend 10 / 20 / 40 mana to add 15 / 35 / 80 heat; every 2 / 3 / 4 s |
+| Summoner's Staff (S/M/L) | Held | | 15 / 35 / 65 | Action: spend 6 / 12 / 24 mana (was 10 / 20 / 40) to add 15 / 35 / 80 heat; every 2 / 3 / 4 s |
 | Fervor (S/L only) | Internal | | 15 / 45 | Adds heat equal to 10 / 25% of the damage it takes (after DR) |
 | Summoning Stance (S/M/L) | Held, takes two held slots | | 15 / 35 / 60 | In the stance: loses 0.5 / 1 / 2 HP and adds 4 / 9 / 20 heat per second; can't move, attack or cast. Entering or leaving it is the creature's action. |
-| Energy Ballista (L only) | Held | 20 | 90 | Magic spell: 60 piercing damage for 50 mana; every 5 s; accuracy 110; range 18 |
+| Energy Ballista (L only) | Held | 20 | 90 | Magic spell: 60 piercing damage for 30 mana (was 50); every 5 s; accuracy 110; range 18 |
 
 **Fancy** items are strictly better than their basic versions (same slot and fitting cost, a second stat) and cost more points, about twice the basic version until the points pass.
 

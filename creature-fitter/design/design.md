@@ -39,6 +39,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - Some abilities will raise heat in other ways than the heat action.
 - Heat only rises during a battle.
 - The thermometer runs from 0 to 1000; how much things raise heat comes with the data.
+- A team built around the thermometer should be able to reach 75% of it (750) in 75% of its games (Henry, after the first playtest, 2026-12-01).
 - An arriving creature appears next to its team's summoning stone by default.
 - A creature only has the heat action if it has a slot that gives it; the same goes for all active abilities.
 - When a battle begins, you see your opponent's species and thermometer, then you choose the map shape.
@@ -55,7 +56,8 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - They can be **spellified** by enemies who pump them full of 2x their max mana. A spellified creature is effectively dead.
   - For now, spellifying takes twice the creature's max mana or 40, whichever is higher (so a creature with no mana pool isn't spellified by any mana at all). Hopefully spellifying gets developed further later; otherwise it will be cut.
 - Mana is spent mostly on activated abilities.
-- Mana is more like a traditional mana pool: by default it starts empty and fills linearly, more slowly than EVE's capacitor (and unlike the capacitor's curve).
+- Mana is more like a traditional mana pool: by default it fills linearly, more slowly than EVE's capacitor (and unlike the capacitor's curve). It was first to start empty.
+  - After the first playtest (casters got their first spell off about 12 s after arriving, in battles of about 77 s): "We could just reduce mana costs and/or start with 25% mana" (2026-12-01). The playtest now starts creatures at 25% mana, and mana costs get tuned in the data.
 - Health doesn't regenerate by default, but things that give max HP often also give health regeneration.
 
 ## In progress
@@ -89,4 +91,4 @@ The data itself goes in [`data.md`](data.md), starting with the newt.
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- Before a beta: the points pass (species and item point costs, the team budget, the thermometer discount) and the summoning stone's health. Claude's draft is in [`points-draft.md`](points-draft.md), for Henry's review. Then the build: the rules engine and the solver, the fitting window, the team and thermometer screen, a few maps, the battle view, and opponents to play against.
+- Before a beta: the points pass (species and item point costs, the team budget, the thermometer discount) and the summoning stone's health. Claude's draft is in [`points-draft.md`](points-draft.md). Henry: "Let's try out a play test and then decide." The playtest page is in [`../web/`](../web/README.md). Its first part (watching battles) is built. Henry wants all three parts before deciding: watching battles, building your own fits and teams, then art and polish.
