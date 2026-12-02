@@ -88,4 +88,4 @@ The data itself goes in [`data.md`](data.md), starting with the newt.
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- Fancier basic stat boosters: strictly better, costing more points, each boosting two different types of stats (Claude to suggest).
+- Two fancy weapons (more points) and fancy spells including a disable (Claude to suggest). Item point costs are still to set (a points pass).

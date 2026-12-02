@@ -42,6 +42,14 @@ Some items come in small, medium and large sizes (S/M/L), listed as S/M/L values
 | Shield (S/M/L) | Held | 15 / 35 / 65 | | DR 4 / 7 / 12 against slashing and piercing (bypassed by bludgeoning; elemental and poison get past) |
 | Thick Skin (M only) | Worn | 30 | | DR 6 against piercing and bludgeoning (bypassed by slashing) |
 | Bravery (S/M/L) | Internal | | 10 / 25 / 45 | DR 3 / 5 / 8 against slashing and bludgeoning (bypassed by piercing) |
+| Hunter's Eyes (S/M/L) | Internal | | 10 / 20 / 35 | Fancy: Eyes' +15 / 25 / 40% accuracy, plus +5 / 9 / 15% weapon damage |
+| Berserker Muscle (S/M/L) | Internal | 10 / 20 / 35 | | Fancy: Muscle's +10 / 18 / 30% weapon damage, plus 5 / 9 / 15% faster weapon attacks |
+| Arcane Focus (S/M/L) | Internal | | 10 / 20 / 35 | Fancy: Focus's +10 / 18 / 30% spell damage, plus +1 / 1 / 2 mana regen per second |
+| Quicksilver Reflexes (S/M/L) | Internal | 10 / 25 / 45 | | Fancy: Reflexes' +30 / 60 / 100 dodge, plus +0.05 / 0.1 / 0.15 speed |
+| Great Heart (S/M/L) | Internal | 25 / 50 / 85 | | Fancy: Heart's +45 / 125 / 225 max HP and +0 / 1 / 2 HP regen per second, plus +15 / 40 / 75 max mana |
+| Deep Spirit (S/M/L) | Internal | | 25 / 50 / 85 | Fancy: Spirit's +30 / 80 / 150 max mana and +1 / 2 / 4 mana regen per second, plus +20 / 60 / 110 max HP |
+| Discipline | Internal | 10 | | Fancy: Learning's +30 mind, plus +15 body |
+| Shadow Cloak (S/M/L) | Worn | | 10 / 20 / 35 | Fancy: Cloak's +20 / 40 / 70 dodge, plus +0.05 / 0.1 / 0.15 speed |
 | Cloak (S/M/L) | Worn | | 10 / 20 / 35 | +20 / 40 / 70 dodge |
 | Eyes (S/M/L) | Internal | | 10 / 20 / 35 | +15 / 25 / 40% accuracy on all attacks |
 | Muscle (S/M/L) | Internal | 10 / 20 / 35 | | +10 / 18 / 30% weapon damage |
@@ -59,6 +67,8 @@ Some items come in small, medium and large sizes (S/M/L), listed as S/M/L values
 | Fervor (S/L only) | Internal | | 15 / 45 | Adds heat equal to 10 / 25% of the damage it takes (after DR) |
 | Summoning Stance (S/M/L) | Held, takes two held slots | | 15 / 35 / 60 | In the stance: loses 0.5 / 1 / 2 HP and adds 4 / 9 / 20 heat per second; can't move, attack or cast. Entering or leaving it is the creature's action. |
 | Energy Ballista (L only) | Held | 20 | 90 | Magic spell: 60 piercing damage for 50 mana; every 5 s; accuracy 110; range 18 |
+
+**Fancy** items are strictly better than their basic versions (same slot and fitting cost, a second stat) and cost more points, about twice the basic version until the points pass.
 
 So far a lot of these are basic items rather than amphibian items, and that's fine; a lot of them will end up general (hence plain names like "Feet").
 
