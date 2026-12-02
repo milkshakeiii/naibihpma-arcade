@@ -46,3 +46,8 @@ The entries before 2026-12-02 were collected from the repository's design notes 
 - His answers: he drops a game when he has solved it, when it is grind, when it is too shallow, or when it starts slowly.
 - His words: "Another thing that often makes me stop playing is unexplained game mechanics, especially when they additionally feel meaningless."
 - His words: "Music less is fine. Being set in an album is a bonus but feel free to interpret them loosely."
+
+**2026-12-02. Echo Raid and Five Seconds (pitches).** Neither picked.
+- His words, in the chat that set up the autopilot: "Suggestion 1 was too run of the mill for me and I didn't understand the suggestion 2 description."
+- Lesson (Claude): a fresh mechanic on a familiar shell (fly a ship, shoot a fortress) still reads as ordinary to him; the core of a pitch has to be something he hasn't played. A pitch line has to say plainly what you do and what you see. Five Seconds packed in planning, hold, flank, rush and simultaneous play, and it didn't land.
+- Acted on (2026-12-02): both set aside; a new pitch run in the same chat, using his repositories as well as his list.

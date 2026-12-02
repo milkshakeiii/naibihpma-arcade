@@ -72,6 +72,12 @@ Number 5 sits with "show, don't tell", not against it. A mechanic should explain
 - **Nothing like GTA, Counter-Strike, Roblox or DotA,** and no competitive twitch play. `[his list]`
 - **Finished, not gray boxes.** "No rough prototype please, make it the full presentation." `[his words, hold/design/10-the-underbrush.md]` Polish bar 4 of 5. `[answered, game-design skill]`
 
+## What reads as new to him
+
+- "Suggestion 1 was too run of the mill for me" (Echo Raid: fly a ship at a fortress, with your earlier runs replaying as ghosts). `[his words, 2026-12-02]` A twist on a familiar shell isn't enough; the core thing you do should be one he hasn't done before. `[inferred]`
+- "I didn't understand the suggestion 2 description" (Five Seconds). `[his words, 2026-12-02]` A pitch says plainly what you do with your hands and what you see happen. `[inferred]`
+- His own ideas lean odd and specific: hide-and-seek across a galaxy, a train war fought over household objects as terrain, a terrarium where creatures evolve, a space game for AI agents to play. `[inferred from his repositories]`
+
 ## How to show him things
 
 These are in the game-design skill ("How Henry wants to be shown things"). In short:
