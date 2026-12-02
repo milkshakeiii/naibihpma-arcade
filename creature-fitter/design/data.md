@@ -33,5 +33,7 @@ Some items come in small, medium and large sizes (S/M/L), listed as S/M/L values
 | Short sword | Held | 15 | 5 | Attack: 10 piercing every 1 s; accuracy 100; reach 1 |
 | Longsword | Held | 40 | 10 | Attack: 18 slashing every 1.5 s; accuracy 75; reach 1 |
 | Greatsword | Held | 80 | 15 | Attack: 40 slashing every 2.5 s; accuracy 50; reach 1 |
+| Direct damage spells: cold, fire, lightning (S/M/L) | Held | ? | ? | ? |
+| Splashy spells: acid, fire (M/L only, no S) | Held | ? | ? | ? |
 
 The numbers will need balancing.
