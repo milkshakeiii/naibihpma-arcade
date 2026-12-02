@@ -89,4 +89,4 @@ The data itself goes in [`data.md`](data.md), starting with the newt.
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- Mana Flood on an ally: half the mana, and never past the ally's max (so it can't spellify a friend)?
+- Before a beta: the points pass (species and item point costs, the team budget, the thermometer discount) and the summoning stone's health. Then the build: the rules engine and the solver, the fitting window, the team and thermometer screen, a few maps, the battle view, and opponents to play against.
