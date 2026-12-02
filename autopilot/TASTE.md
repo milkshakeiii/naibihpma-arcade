@@ -84,6 +84,7 @@ Number 5 sits with "show, don't tell", not against it. A mechanic should explain
   - the tick-based persistent world (gridtickmultiplayer)
   - the creature-anatomy kingdom sim (RockCollector)
   - the Naibihpma world shared by Hold, Marshworks and Monster Workshop
+  "Yes, a terrarium game is more like what I like making." `[his words, 2026-12-02]`
   Of run 3's pitches he picked the two built on his own ideas and passed on the one dressed only in an album. `[his pick, 2026-12-02]`
   Don't take over a project he's running himself (Creature Fitter above all); a new game can share its world or build on a dormant idea. `[inferred]`
 - Quiet Survey, built on his astronomy proposal: "Looked like a very trivial movement game to me. I suppose you could gamify it to a point where it might be fun but that's not really the type of game I'm interested in making." `[his words, 2026-12-02]` Steering one ship around patrols isn't the kind of game he wants, even on top of one of his own models. `[inferred]`

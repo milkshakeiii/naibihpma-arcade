@@ -34,3 +34,4 @@ One entry per autopilot run, newest at the bottom: the date, the lane, the readi
 - Published: https://claude.ai/artifact/MLWdfiG14XpiXs8EYcCeq4 (stage `ready`). The hub is republished.
 - Weak spots for his verdict to settle: cruise legs of 15 to 25 seconds of watching; small 9x9 ships; the good bot wins only half of LONG HAUL.
 - Next: build Selection (the build lane). Quiet Survey waits for his verdict.
+- Later the same day, in the chat: Henry dropped Quiet Survey ("I just flanked through everything", "a very trivial movement game"). Recorded in `VERDICTS.md` and `TASTE.md`. The solved gate now tries every simple plan, and its tests and README are updated; on the new check, Quiet Survey's traces fail. He confirmed Selection ("more like what I like making"). Next: build Selection, with a `fixed-<plan>` bot for every simple plan.

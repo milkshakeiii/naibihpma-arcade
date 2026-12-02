@@ -60,7 +60,8 @@ def healthy():
             out.append(trace("good", seed, s, "win" if seed <= 3 else "loss", 70, levers_off=["dodge"], choice=COUNTER[s]))
             out.append(trace("good", seed, s, "win" if seed <= 2 else "loss", 55, mechanics_off=["armor-bounce"], choice="lance"))
             out.append(trace("good", seed, s, "win" if seed <= 3 else "loss", 80, mechanics_off=["shield"], choice=COUNTER[s]))
-            out.append(trace("fixed", seed, s, "win" if (not later or seed == 1) else "loss", 40, choice="lance"))
+            out.append(trace("fixed-lance", seed, s, "win" if (not later or seed == 1) else "loss", 40, choice="lance"))
+            out.append(trace("fixed-spread", seed, s, "win" if (not later or seed == 2) else "loss", 40, choice="spread"))
             out.append(trace("adaptive", seed, s, "win", 100, choice=COUNTER[s]))
             out.append(trace("newcomer", seed, s, "win", 50, choice=COUNTER[s]))
     return out
@@ -105,11 +106,22 @@ class GatesTest(unittest.TestCase):
         self.assertIn(("shallow", "lever 'dodge' matters"), self.failed_checks(self.run_gates(t)))
 
     def test_fixed_plan_that_keeps_winning_fails_solved(self):
-        t = [e for e in healthy() if e[0]["bot"] != "fixed"]
-        t += [trace("fixed", s, sc, "win", 100, choice="lance") for s in range(1, 6) for sc in SCENARIOS]
+        t = [e for e in healthy() if e[0]["bot"] != "fixed-lance"]
+        t += [trace("fixed-lance", s, sc, "win", 100, choice="lance") for s in range(1, 6) for sc in SCENARIOS]
         failed = self.failed_checks(self.run_gates(t))
-        self.assertIn(("solved", "fixed plan fails later scenarios"), failed)
-        self.assertIn(("solved", "adapting beats the fixed plan"), failed)
+        self.assertIn(("solved", "best fixed plan fails later scenarios"), failed)
+        self.assertIn(("solved", "adapting beats the best fixed plan"), failed)
+
+    def test_weak_fixed_plan_does_not_hide_a_strong_one(self):
+        # Quiet Survey, 2026-12-02: "cruise straight" lost, so the gate passed; "flank straight" won.
+        t = [e for e in healthy() if e[0]["bot"] != "fixed-spread"]
+        t += [trace("fixed-spread", s, sc, "win", 100, choice="spread") for s in range(1, 6) for sc in SCENARIOS]
+        failed = self.failed_checks(self.run_gates(t))
+        self.assertIn(("solved", "best fixed plan fails later scenarios"), failed)
+
+    def test_one_fixed_plan_is_not_enough(self):
+        t = [e for e in healthy() if e[0]["bot"] != "fixed-spread"]
+        self.assertIn(("solved", "fixed plans tried"), self.failed_checks(self.run_gates(t)))
 
     def test_one_build_for_everything_fails_solved(self):
         t = [e for e in healthy() if e[0]["bot"] != "adaptive"]
@@ -165,7 +177,7 @@ class GatesTest(unittest.TestCase):
         self.assertIn(("mechanics", "'shield' explained back"), self.failed_checks(rep))
 
     def test_missing_traces_are_incomplete_not_passing(self):
-        t = [e for e in healthy() if e[0]["bot"] not in ("fixed", "random")]
+        t = [e for e in healthy() if e[0]["bot"] != "random" and not e[0]["bot"].startswith("fixed")]
         self.write(t)
         code = gates.main([str(self.dir), "--config", self.cfg_file(CONFIG), "--explained", self.cfg_file(EXPLAINED, "e.json")])
         self.assertEqual(code, 3)

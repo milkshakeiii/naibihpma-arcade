@@ -67,5 +67,6 @@ The entries before 2026-12-02 were collected from the repository's design notes 
 - Lesson (Claude): the gates passed a solved game. The solved gate's one fixed plan was chosen by the builder (cruise straight), and it was the weakest one. Flanking straight at every target won 23 of 48 later games (0.48; the bar is 0.40), and a person adjusting a little does better. The gate has to try every one-line plan the controls allow (each speed, straight, ping on arrival) and hold the best of them to the bar.
 - Lesson (Claude): a lost job has to show its cause where it happened, like a deal-breaker 5 mechanic. The result card said "A JOB FAILED" and nothing else.
 - Lesson (Claude): a pitch built on one of his ideas still has to be the kind of game he wants to make. Steering one ship and hiding from patrols reads to him as a movement game, however much of the signature model sits under it.
-- Acted on (2026-12-02): stage `dropped`; `TASTE.md` updated. The gate change waits for his answer on whether runs should change the solved gate.
+- His words, after: "Also you can fly around the enemies with flank." And on Selection: "Yes, a terrarium game is more like what I like making."
+- Acted on (2026-12-02): stage `dropped`; `TASTE.md` updated. The solved gate now runs a `fixed-<plan>` bot for every simple plan and holds the best one to the bar. Two new gate tests cover this. With the new check, Quiet Survey's own traces fail: `fixed-flank` wins 0.48 of the later games. `autopilot.md` now says every failure shows its cause. Selection stays next to build.
 

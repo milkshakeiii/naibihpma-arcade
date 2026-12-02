@@ -66,21 +66,24 @@ function randomBot(W, mem, tr) {
   else if (pick === 3) { S.drift(W); tr.decision(T(W), { choice: 'drift', lever: 'evade', situation: 'random' }); }
 }
 
-// One plan for every shift: cruise straight to wherever the job says, ping on arriving at a
-// beacon, never react to hunters.
-function fixedBot(W, mem, tr) {
-  const g = goal(W);
-  if (!g) return;
-  const key = `${W.jobIndex}:${g.what}`;
-  if (mem.key !== key) {
-    mem.key = key;
-    S.plot(W, g.x, g.y, 2);
-    tr.decision(T(W), { choice: `go-${g.what}-l2`, lever: 'speed', situation: `${W.job.kind}:${g.what}` });
-  }
-  if (g.what === 'beacon' && !W.you.dest && !W.job.found && W.t >= (mem.pingAt || 0)) {
-    if (S.ping(W)) tr.decision(T(W), { choice: 'ping', lever: 'ping', situation: 'beacon' });
-    mem.pingAt = W.t + 60;
-  }
+// One plan for every shift, at one speed: straight to wherever the job says, ping on arriving
+// at a beacon, never react to hunters. One bot per speed (fixed-creep, fixed-cruise, fixed-flank):
+// the gate holds the best of them to its bar.
+function fixedPlan(level) {
+  return function fixedBot(W, mem, tr) {
+    const g = goal(W);
+    if (!g) return;
+    const key = `${W.jobIndex}:${g.what}`;
+    if (mem.key !== key) {
+      mem.key = key;
+      S.plot(W, g.x, g.y, level);
+      tr.decision(T(W), { choice: `go-${g.what}-l${level}`, lever: 'speed', situation: `${W.job.kind}:${g.what}` });
+    }
+    if (g.what === 'beacon' && !W.you.dest && !W.job.found && W.t >= (mem.pingAt || 0)) {
+      if (S.ping(W)) tr.decision(T(W), { choice: 'ping', lever: 'ping', situation: 'beacon' });
+      mem.pingAt = W.t + 60;
+    }
+  };
 }
 
 // Plays well: picks the quietest speed the deadline allows and a route clear of the hunters it
@@ -367,7 +370,7 @@ function newcomerBot(W, mem, tr, levers) {
   goodBot(W, mem, tr, levers);
 }
 
-const BOTS = { idle: idleBot, random: randomBot, fixed: fixedBot, good: goodBot, adaptive: goodBot, newcomer: newcomerBot };
+const BOTS = { idle: idleBot, random: randomBot, 'fixed-creep': fixedPlan(1), 'fixed-cruise': fixedPlan(2), 'fixed-flank': fixedPlan(3), good: goodBot, adaptive: goodBot, newcomer: newcomerBot };
 const LEVERS = ['speed', 'ping', 'evade'];
 const MECHANICS = ['shadow', 'afterglow', 'search', 'deadline'];
 
@@ -426,7 +429,7 @@ if (require.main === module) {
       for (let seed = 1; seed <= SEEDS; seed++) runs.push({ bot, shift, seed, opts });
     }
   };
-  for (const bot of ['idle', 'random', 'fixed', 'good', 'adaptive', 'newcomer']) add(bot);
+  for (const bot of ['idle', 'random', 'fixed-creep', 'fixed-cruise', 'fixed-flank', 'good', 'adaptive', 'newcomer']) add(bot);
   for (const l of LEVERS) add('good', { leversOff: [l] });
   for (const m of MECHANICS) add('good', { mechanicsOff: [m] });
   const table = {};

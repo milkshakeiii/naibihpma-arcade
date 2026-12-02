@@ -6,7 +6,8 @@ format). This script reads every trace in a folder, groups them by bot, and runs
 
   shallow      the idle bot loses, the random bot loses most games, and taking any one
                lever away from the good bot makes it clearly worse
-  solved       a fixed-plan bot fails the later scenarios, an adapting bot clearly beats it,
+  solved       the best of the fixed-plan bots fails the later scenarios, an adapting bot clearly
+               beats it,
                and (for build games) more than one build wins and the best one changes
   grind        no long stretch without a new decision; few repeats of a solved situation
   slow-start   first real decision within 20 s, core idea within 60 s, at most 3 rules first
@@ -36,7 +37,8 @@ DEFAULTS = {
     "lever_min_drop": 0.15,       # win-rate drop when a lever is taken away...
     "lever_min_score_drop": 0.10, # ...or relative score drop, whichever is met
     # solved
-    "fixed_max_win_later": 0.4,   # a fixed plan mostly fails the later scenarios
+    "fixed_max_win_later": 0.4,   # the best fixed plan mostly fails the later scenarios
+    "min_fixed_plans": 2,         # distinct fixed plans tried (fixed-<plan> bots)
     "adaptive_min_margin": 0.25,  # adapting beats the fixed plan by this much there
     "min_winning_builds": 2,      # distinct builds among the adaptive bot's wins
     # grind
@@ -208,12 +210,22 @@ def gate_solved(games, cfg, t, rep):
     if not later:
         rep.add("solved", "later scenarios named", "none in config", "a list", None)
         return
-    fixed = select(games, "fixed", scenarios=later)
+    # Every simple plan the controls allow gets its own bot ("fixed-<plan>"; a lone "fixed" counts
+    # as one). The best of them is held to the bar: a builder-picked weak plan proves nothing
+    # (Quiet Survey passed with "cruise straight" while "flank straight" won; Henry, 2026-12-02).
+    plans = sorted({g["header"]["bot"] for g in games if g["header"].get("bot") == "fixed" or str(g["header"].get("bot", "")).startswith("fixed-")})
+    rep.add("solved", "fixed plans tried", f"{len(plans)}: {', '.join(plans) or '-'}", f">= {t['min_fixed_plans']}", None if not plans else len(plans) >= t["min_fixed_plans"], "" if len(plans) >= t["min_fixed_plans"] else "add a fixed-<plan> bot for each simple plan the controls allow")
+    best, fw, n = None, None, 0
+    for plan in plans:
+        sel = select(games, plan, scenarios=later)
+        w = win_rate(sel)
+        if w is not None and (fw is None or w > fw):
+            best, fw, n = plan, w, len(sel)
     adaptive = select(games, cfg.get("adaptive_bot", "adaptive"), scenarios=later)
-    fw, aw = win_rate(fixed), win_rate(adaptive)
-    rep.add("solved", "fixed plan fails later scenarios", f"wins {fmt(fw)} of {len(fixed)}", f"<= {t['fixed_max_win_later']}", None if fw is None else fw <= t["fixed_max_win_later"])
+    aw = win_rate(adaptive)
+    rep.add("solved", "best fixed plan fails later scenarios", f"{best or '-'} wins {fmt(fw)} of {n}", f"<= {t['fixed_max_win_later']}", None if fw is None else fw <= t["fixed_max_win_later"])
     ok = None if fw is None or aw is None else aw - fw >= t["adaptive_min_margin"]
-    rep.add("solved", "adapting beats the fixed plan", f"{fmt(aw)} vs {fmt(fw)}", f"margin >= {t['adaptive_min_margin']}", ok)
+    rep.add("solved", "adapting beats the best fixed plan", f"{fmt(aw)} vs {fmt(fw)}", f"margin >= {t['adaptive_min_margin']}", ok)
     if cfg.get("build_game"):
         every = select(games, cfg.get("adaptive_bot", "adaptive"))
         wins = [g for g in every if won(g) and g["result"].get("build")]

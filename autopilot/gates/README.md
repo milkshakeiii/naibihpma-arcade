@@ -5,7 +5,7 @@ One gate for each of the five things that make Henry stop playing (`../TASTE.md`
 | Deal-breaker | What the gate checks | Default bar |
 |---|---|---|
 | Too shallow | The idle bot loses. The random bot loses most games. Taking any one lever away from the good bot makes it clearly worse. | idle wins 0; random wins ≤ 30%; a lever's removal costs ≥ 15 points of win rate or ≥ 10% of score |
-| Solved it | A fixed-plan bot fails the later scenarios, and an adapting bot clearly beats it. For build games, more than one build wins, and the best build changes between scenarios. | fixed wins ≤ 40% of later scenarios; adapting wins ≥ 25 points more; ≥ 2 winning builds |
+| Solved it | Every simple plan the controls allow is tried as its own fixed bot, and the best of them fails the later scenarios; an adapting bot clearly beats that best one. For build games, more than one build wins, and the best build changes between scenarios. | ≥ 2 fixed plans; the best wins ≤ 40% of later scenarios; adapting wins ≥ 25 points more; ≥ 2 winning builds |
 | Grind | No long stretch without a real decision. Watching (a fight running, a plan playing out) has its own, longer limit. Few decisions in a situation already met three times. | ≤ 25 s between real decisions; ≤ 45 s of watching; ≤ 50% repeats |
 | Slow start | The newcomer bot (which plays the guided minute as taught) makes its first real decision early, the core idea is happening within a minute, and at most three rules come first. | ≤ 20 s; ≤ 60 s; ≤ 3 rules |
 | Unexplained or meaningless mechanics | Every mechanic shows up in play, switching it off changes how the good bot does or what it chooses, and a fresh player explained it back from what it saw. | shows ≥ once; ≥ 5 points of win rate, 3% of score, or 0.10 shift in choices; explained |
@@ -18,7 +18,7 @@ Thresholds are starting guesses. Tune them per game in `gates.json` (`"threshold
    - `idle`: does nothing
    - `random`: picks uniformly among legal choices
    - `good`: plays well with a sensible plan; run it again with each lever switched off (`levers_off`) and each mechanic switched off (`mechanics_off`)
-   - `fixed`: one plan, the same every scenario (one build, one order)
+   - `fixed-<plan>`: one plan, the same every scenario (one build, one order). Write one for every simple plan the controls allow (each speed, each build, straight at the goal), not the one you expect to lose: the gate holds the best of them to the bar. Quiet Survey passed with `cruise straight` while `flank straight`, which Henry found in minutes, won 0.48 of later games (2026-12-02).
    - `adaptive`: reads what's coming and counters it
    - `newcomer`: plays the guided first minute as it teaches, then plays on
 2. **`gates.json`** naming the levers, the mechanics and the later scenarios:

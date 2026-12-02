@@ -74,7 +74,8 @@ The first that applies wins:
 - **Art:** text-grid sprites, as `references/demo.md` describes. `tools/nb-pixel` needs a Gemini key, so use it only if one is set.
 - **Where it lives:** its own top-level folder named for its id. Never touch `creature-fitter/`, and never commit music or build output that `.gitignore` excludes.
 - **The game code takes switches** for each lever and each mechanic, so the gates can run with one off.
-- **Bots** run the real simulation headless in Node and write traces with `autopilot/gates/trace.js`: `idle`, `random`, `good`, `fixed`, `adaptive` and `newcomer` (`autopilot/gates/README.md`).
+- **Bots** run the real simulation headless in Node and write traces with `autopilot/gates/trace.js`: `idle`, `random`, `good`, `adaptive`, `newcomer`, and a `fixed-<plan>` bot for every simple plan the controls allow (`autopilot/gates/README.md`). Play the best simple plan yourself before trusting the gate: whatever a player would try first (full speed straight at the goal, the strongest unit spammed) must be one of them.
+- **Every failure shows its cause** where it happens (caught, out of air, too late), on the map and on the result card.
 - **The gates:** run `autopilot/gates/gates.py` until it exits 0. A failing gate means the design changes, not the threshold, unless a verdict has shown the threshold is wrong.
 - **The fresh player:** a subagent with no context plays the page in headless Chrome (Python Playwright with `executable_path` set to `google-chrome` where it's installed; `autopilot/hub/test_hub.py` shows the pattern), using the brief in `agent-briefs.md`. Compare its account of the goal, rules and mechanics with the concept page. Write `explained.json` from that comparison, and fix the teaching where they differ.
 - **Look at it** at real pixels: screenshots at desktop and phone sizes, read as images. Fix what reads badly.
