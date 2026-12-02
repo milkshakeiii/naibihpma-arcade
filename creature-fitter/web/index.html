@@ -985,6 +985,8 @@ const CF_TEAMS = (() => {
     furnace: { label: 'Toad furnace', species: 'toad', items: [
       ['stance', 'L', 'held'], ['armor', 'M', 'worn'], ['water_amulet', 'S', 'worn'], ['feet', 'S', 'worn'],
       ['heart', 'L', 'internal'], ['learning', '-', 'internal'], ['reflexes', 'S', 'internal']] },
+    cheapSummoner: { label: 'Toad summoner (light)', species: 'toad', items: [
+      ['stance', 'L', 'held'], ['heart', 'M', 'internal'], ['learning', '-', 'internal']] },
     archer: { label: 'Toad archer', species: 'toad', items: [
       ['bow', 'M', 'held'], ['shield', 'S', 'held'], ['armor', 'S', 'worn'], ['feet', 'S', 'worn'],
       ['heart', 'M', 'internal'], ['eyes', 'S', 'internal'], ['training', '-', 'internal']] },
@@ -1012,6 +1014,10 @@ const CF_TEAMS = (() => {
     { name: 'Kiln', blurb: 'One toad in a big summoning stance behind a newt screen; heavy hitters high on the thermometer.', creatures: [
       at('furnace', 0), at('skirmisher', 0), at('skirmisher', 0), at('skirmisher', 0),
       at('firemage', 450), at('wall', 600), at('duelist', 650), at('wall', 750), at('duelist', 800), at('firemage', 900)] },
+    { name: 'Spear kiln', blurb: 'Two light summoners and two newts hold the stone while eight spear frogs wait high and cheap.', creatures: [
+      at('cheapSummoner', 0), at('cheapSummoner', 0), ...rep(2, 'skirmisher', 0),
+      at('spearfrog', 200), at('spearfrog', 300), at('spearfrog', 400), at('spearfrog', 500), at('spearfrog', 600),
+      at('spearfrog', 700), at('spearfrog', 800), at('spearfrog', 900)] },
     { name: 'Newt swarm', blurb: 'Eleven cheap newts at once, nothing on the thermometer.', creatures: [...rep(11, 'skirmisher', 0)] },
     { name: 'Spear frogs', blurb: 'Eight leaping frogs with long spears, nothing on the thermometer.', creatures: [...rep(8, 'spearfrog', 0)] },
   ];
