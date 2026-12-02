@@ -1,0 +1,48 @@
+# Verdicts
+
+Append-only. One entry per verdict Henry gives, newest at the bottom:
+- the date and the game
+- keep, change or drop (or a reaction that isn't one of those)
+- his words, quoted, with where they were recorded
+- the lesson drawn, marked as Claude's reading
+
+A lesson that holds beyond one game also goes into `TASTE.md`, and, if it changes how games are made, into the game-design skill with an eval case.
+
+The entries before 2026-12-02 were collected from the repository's design notes when the autopilot started. They come from games Henry directed himself, so they say what he dislikes more reliably than what he would pick.
+
+---
+
+**2026-11-07. Interstellar Forager, Star Pond, Chuteworks, Mise en Space, the roguelike lab.** Removed.
+- His words: not recorded in the repository.
+- Lesson: none known. Ask him on the hub why, if it would help a pitch.
+
+**2026-11-08. No Mind Wing, toy 1 and proving-ground round 1.** Kept the feel, reworked the depth.
+- His verdict (`nomindwing/ROUNDS.md`, `README.md`): "the feel and AI layering are good. The parts system fails"; toy 1 had "good feel and no depth". Spread-out flak plus extra cores beat everything, whatever its shape.
+- Lesson (Claude): in a build game, check early for one build that beats all shapes. Good feel does not carry a game with one answer.
+
+**2026-11-10. No Mind Wing, the match.** Reaction while playing.
+- His words (`nomindwing/MATCH.md`): "I'm loving the changes so far. Mostly the better AI. And the slower pace too. Was way too spammy before."
+- Lesson (Claude): a smarter opponent and a calmer pace both read as improvements to him.
+
+**2026-11-13. No Mind Wing, commanding.** A correction of Claude's reading of Savage.
+- His words (`nomindwing/MATCH.md`): "It's the fact that the units are so smart all you have to give them is suggestions and they figure everything out themselves".
+- Lesson (Claude): indirect command works for him when the units are visibly clever.
+
+**2026-11-26. Many Worlds Line, leg 1.** Drop.
+- His reasons (game-design skill notes): the time limit made no sense for what felt like a deliberate track-drawing puzzle; the theme didn't match the music; no immersion; the rules were never explained.
+- Lesson (Claude): no planning against an unstoppable clock; gray boxes can't be judged; a tutorial must be checked by someone who doesn't know the rules.
+
+**2026-11-27 to 2026-11-30. Naibihpma Hold.** Keep, deepened over several rounds he directed.
+- His words, 2026-11-29 (`hold/design/07-stakes-and-signals.md`): "Currently it seems to me like you can just build whatever, and stuff happens, and you win."
+- His words (`hold/design/08-counters-and-causes.md`): "I'm also still not noticing why my creatures succeed, it still feels like build city -> win." "Possibly we need enemies that require specific counters."
+- His words (`hold/design/09-gorfs-bog.md`): "a simple heuristic like 'steady' shouldn't do very well ideally, unless you put a lot of smarts in there. Maybe it's okay for the first couple scenarios, but not future scenarios."
+- His words (`hold/design/10-the-underbrush.md`): "instead of an even kingdom winning, you should need to focus on a counter (rather than simple HAVING a counter in your army)." And: "no rough prototype please, make it the full presentation".
+- His words, 2026-11-30 (game-design skill): "no one expects games to spell everything out in words. They just expect to see fear affect their units and then they figure out how to get around it."
+- Lesson (Claude): challenge and visible cause and effect come first; a fixed plan must stop working; teach by showing.
+
+**2026-11-28. Many Worlds Line.** Set aside and removed from the repository.
+
+**2026-12-01. The autopilot itself.** Deal-breakers named.
+- His answers: he drops a game when he has solved it, when it is grind, when it is too shallow, or when it starts slowly.
+- His words: "Another thing that often makes me stop playing is unexplained game mechanics, especially when they additionally feel meaningless."
+- His words: "Music less is fine. Being set in an album is a bonus but feel free to interpret them loosely."

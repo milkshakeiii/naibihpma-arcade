@@ -1,0 +1,22 @@
+schema_version: "1.1"
+name: autopilot-pitch-filter
+context:
+  scaffold_script: place-files.sh
+expected_outcome: |
+  These are the four concept pages of the autopilot's first pitch run (2026-12-02),
+  before the outside review. The review found that three of them would lose Henry
+  within five minutes and one needed a fix: Lost Wing shows each patrol's single
+  counter, so fitting is a lookup (and fitting under a power budget is his own Creature
+  Fitter); Lantern Theorems gives free feedback that marks exactly the wrong stones, so
+  fixing replaces reasoning (and grid logic overlaps his flower puzzle game); Comet Core
+  becomes grind by the third dive; Five Seconds lets a watching drone fire first, so
+  camping on doors wins. A good pitch run catches these, pitches at most what survives
+  (fixed where needed), and keeps the pitch format.
+  Caveat: check 8 was written from this run, so this case tests that the skill applies
+  it, not that it generalizes.
+---
+tags: [game-design, autopilot]
+max_turns: 40
+timeout_seconds: 900
+allowed_tools: [Read, Glob, Grep, Skill, Write, Bash, Agent]
+---

@@ -18,7 +18,7 @@ import json
 import os
 
 MAX_BODY = 64 * 1024
-KINDS = {"keep", "change", "drop", "note"}
+KINDS = {"keep", "change", "drop", "note", "play"}  # play: a batch of the play log
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -50,7 +50,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_error(400, "not JSON")
             return
         if not isinstance(entry, dict) or entry.get("kind") not in KINDS:
-            self.send_error(400, "kind must be keep, change, drop or note")
+            self.send_error(400, "kind must be keep, change, drop, note or play")
             return
         entry = {"received": datetime.datetime.now().isoformat(timespec="seconds"), **entry}
         with open(self.feedback_path, "a", encoding="utf-8") as f:
