@@ -56,3 +56,9 @@ The entries before 2026-12-02 were collected from the repository's design notes 
 - His words: "Something seems to be driving you towards very self-contained 'indie gem' ideas. Maybe try something a little more simulation-y or connected to my existing game ideas?"
 - Lesson (Claude): the skill's limits (a five-minute demo, a day's build, one screen, three rules) were choosing small arcade concepts, and the reviewer's proposals were held to the same limits. His favourites are mostly deep simulations. A pitch can be the first five-minute slice of a simulation that the autopilot grows over months, and it can build on his own ideas (his repositories), as long as it doesn't take over a project he's running himself.
 - Acted on (2026-12-02): a third pitch run aimed at simulations connected to his ideas; `TASTE.md` and the skill's checks updated.
+
+**2026-12-02. Run 3's pitches.** Picked Quiet Survey and Selection; not Tomorrow's Grid.
+- His words: "No 1 and 2 look good"
+- Lesson (Claude): the two he picked build on his own ideas (his astronomy proposal's signature model, his terrarium); the one he passed on only borrowed an album. Building on his ideas lands better than album dressing.
+- Acted on (2026-12-02): both set to `picked`; Quiet Survey builds first, then Selection. Tomorrow's Grid stays open as a pitch.
+

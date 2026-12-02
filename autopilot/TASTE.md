@@ -84,6 +84,7 @@ Number 5 sits with "show, don't tell", not against it. A mechanic should explain
   - the tick-based persistent world (gridtickmultiplayer)
   - the creature-anatomy kingdom sim (RockCollector)
   - the Naibihpma world shared by Hold, Marshworks and Monster Workshop
+  Of run 3's pitches he picked the two built on his own ideas and passed on the one dressed only in an album. `[his pick, 2026-12-02]`
   Don't take over a project he's running himself (Creature Fitter above all); a new game can share its world or build on a dormant idea. `[inferred]`
 - His own ideas lean odd and specific: hide-and-seek across a galaxy, a train war fought over household objects as terrain, a terrarium where creatures evolve, a space game for AI agents to play. `[inferred from his repositories]`
 

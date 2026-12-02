@@ -9,8 +9,8 @@ Stages, in order: `seeded`, `pitched`, `picked`, `building`, `fresh-tested`, `re
 
 | id | title | stage | line | link | updated |
 |---|---|---|---|---|---|
-| quiet-survey | Quiet Survey | pitched | You fly a ship through a star system where every engine burn and sensor ping can be heard by other ships, and you take jobs (a rescue, a delivery, a chase) that make you choose when to be loud. (Builds on the signature model in your astronomy game proposal) | - | 2026-12-02 |
-| selection | Selection | pitched | You run a terrarium where creatures really evolve: you can't touch them, only shape their world (light, water, food), and you're trying to breed a line that keeps up with a predator evolving beside it. (Builds on your terrarium project) | - | 2026-12-02 |
+| quiet-survey | Quiet Survey | picked | You fly a ship through a star system where every engine burn and sensor ping can be heard by other ships, and you take jobs (a rescue, a delivery, a chase) that make you choose when to be loud. (Builds on the signature model in your astronomy game proposal) | - | 2026-12-02 |
+| selection | Selection | picked | You run a terrarium where creatures really evolve: you can't touch them, only shape their world (light, water, food), and you're trying to breed a line that keeps up with a predator evolving beside it. (Builds on your terrarium project) | - | 2026-12-02 |
 | tomorrows-grid | Tomorrow's Grid | pitched | You run the power grid of a growing retro-future city: you build lines by day, and each evening you flip breakers by hand to stop one overloaded line from tripping its neighbours and blacking out the city. (The Marvelous Electrical World of Tomorrow) | - | 2026-12-02 |
 | belt-company | Belt Company | dropped | A one-player mining company in a system that runs while he's away. Dropped before pitching: one best route for any prices, and buying barges is grind. | - | 2026-12-02 |
 | monster-country | Monster Country | dropped | A monster clan in the Naibihpma forest. Dropped before pitching: it would write rules and lore for Hold and Marshworks, which he directs. | - | 2026-12-02 |

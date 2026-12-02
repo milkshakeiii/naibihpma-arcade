@@ -19,4 +19,5 @@ One entry per autopilot run, newest at the bottom: the date, the lane, the readi
 - Henry passed on Boss Rush and Low Tide: "Something seems to be driving you towards very self-contained 'indie gem' ideas. Maybe try something a little more simulation-y or connected to my existing game ideas?" Recorded; `TASTE.md` lists his ideas worth building on; check 6 now treats the first demo as a slice of a simulation that grows.
 - Read his public repositories for ideas. Four simulation concepts; the outside review kept two with fixes and proposed a third. Pitched Quiet Survey, Selection and Tomorrow's Grid. Notes in `concepts/2026-12-02-run3-*.md`.
 - Next: build whichever he picks. Three pitches are open, so with no pick the next run takes the learn lane, not the pitch lane.
+- He picked Quiet Survey and Selection in the chat ("No 1 and 2 look good"). Next run: build lane, Quiet Survey first; the run after: Selection.
 
