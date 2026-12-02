@@ -1,0 +1,239 @@
+{
+ "items": {
+  "heart": {
+   "S": 14,
+   "M": 61,
+   "L": 82
+  },
+  "spirit": {
+   "S": 3,
+   "M": 51,
+   "L": 51
+  },
+  "learning": {
+   "-": 6
+  },
+  "training": {
+   "-": 6
+  },
+  "eyes": {
+   "S": 1,
+   "M": 2,
+   "L": 3
+  },
+  "muscle": {
+   "S": 3,
+   "M": 4,
+   "L": 5
+  },
+  "focus": {
+   "S": 1,
+   "M": 1,
+   "L": 1
+  },
+  "reflexes": {
+   "S": 3,
+   "M": 5,
+   "L": 8
+  },
+  "bravery": {
+   "S": 5,
+   "M": 5,
+   "L": 8
+  },
+  "fervor": {
+   "S": 1,
+   "L": 1
+  },
+  "hunters_eyes": {
+   "S": 3,
+   "M": 4,
+   "L": 5
+  },
+  "berserker_muscle": {
+   "S": 5,
+   "M": 8,
+   "L": 8
+  },
+  "arcane_focus": {
+   "S": 14,
+   "M": 14,
+   "L": 14
+  },
+  "quicksilver": {
+   "S": 5,
+   "M": 5,
+   "L": 9
+  },
+  "great_heart": {
+   "S": 11,
+   "M": 73,
+   "L": 73
+  },
+  "deep_spirit": {
+   "S": 9,
+   "M": 65,
+   "L": 77
+  },
+  "discipline": {
+   "-": 12
+  },
+  "armor": {
+   "S": 14,
+   "M": 20,
+   "L": 29
+  },
+  "frost_ward": {
+   "S": 2,
+   "M": 4,
+   "L": 5
+  },
+  "fire_ward": {
+   "S": 2,
+   "M": 4,
+   "L": 5
+  },
+  "shock_ward": {
+   "S": 5,
+   "M": 5,
+   "L": 5
+  },
+  "acid_ward": {
+   "S": 2,
+   "M": 4,
+   "L": 5
+  },
+  "poison_ward": {
+   "S": 2,
+   "M": 4,
+   "L": 5
+  },
+  "thick_skin": {
+   "M": 12
+  },
+  "cloak": {
+   "S": 2,
+   "M": 7,
+   "L": 7
+  },
+  "shadow_cloak": {
+   "S": 4,
+   "M": 5,
+   "L": 11
+  },
+  "grips": {
+   "S": 3,
+   "M": 4,
+   "L": 9
+  },
+  "feet": {
+   "S": 1,
+   "M": 1,
+   "L": 2
+  },
+  "poison_glands": {
+   "S": 5,
+   "M": 23,
+   "L": 23
+  },
+  "water_amulet": {
+   "S": 6,
+   "M": 10,
+   "L": 12
+  },
+  "fire_amulet": {
+   "M": 5
+  },
+  "short_sword": {
+   "-": 15
+  },
+  "longsword": {
+   "-": 20
+  },
+  "greatsword": {
+   "-": 20
+  },
+  "spear": {
+   "S": 18,
+   "M": 20,
+   "L": 20
+  },
+  "slingshot": {
+   "S": 21,
+   "M": 33
+  },
+  "bow": {
+   "S": 34,
+   "M": 45,
+   "L": 95
+  },
+  "rapier": {
+   "-": 24
+  },
+  "glaive": {
+   "-": 22
+  },
+  "shield": {
+   "S": 5,
+   "M": 7,
+   "L": 8
+  },
+  "frost_bolt": {
+   "S": 29,
+   "M": 48,
+   "L": 48
+  },
+  "fire_bolt": {
+   "S": 40,
+   "M": 42,
+   "L": 42
+  },
+  "shock_bolt": {
+   "S": 24,
+   "M": 54,
+   "L": 54
+  },
+  "acid_splash": {
+   "M": 7,
+   "L": 8
+  },
+  "fireball": {
+   "M": 7,
+   "L": 13
+  },
+  "hold": {
+   "M": 9,
+   "L": 9
+  },
+  "mana_flood": {
+   "M": 8,
+   "L": 8
+  },
+  "chain_lightning": {
+   "L": 18
+  },
+  "energy_ballista": {
+   "L": 12
+  },
+  "staff": {
+   "S": 6,
+   "M": 7,
+   "L": 9
+  },
+  "stance": {
+   "S": 10,
+   "M": 19,
+   "L": 43
+  }
+ },
+ "species": {
+  "newt": 20,
+  "toad": 30,
+  "axolotl": 35,
+  "salamander": 50,
+  "frog": 55,
+  "olm": 60,
+  "caecilian": 80
+ },
+ "maxDiscount": 0.8
+}

@@ -45,27 +45,29 @@ const CF_TEAMS = (() => {
   };
   const at = (key, spot) => Object.assign(JSON.parse(JSON.stringify(fits[key])), { spot });
   const rep = (n, key, spot) => Array.from({ length: n }, () => at(key, spot));
+  // Spending the 850 budget under points draft 2 and the 90% discount: trimmed where draft 2 made
+  // them too dear, topped up high on the thermometer where the bigger discount left points over.
   const teams = [
-    { name: 'Wide', blurb: 'A toad summoner and a swarm of cheap newts, most of them arriving later.', creatures: [
-      at('summoner', 0), ...rep(4, 'skirmisher', 0), at('caster', 250), ...rep(3, 'skirmisher', 200),
-      ...rep(3, 'skirmisher', 300), at('duelist', 600), ...rep(2, 'skirmisher', 600)] },
-    { name: 'Tall', blurb: 'A caecilian wall and a summoner, then a fire mage, a flooder and a duelist.', creatures: [
-      at('wall', 0), at('summoner', 0), at('firemage', 150), at('flooder', 250), at('duelist', 400)] },
-    { name: 'Hot start', blurb: 'Staff-carrying stokers race the thermometer to bring the heavy hitters in fast.', creatures: [
-      at('stoker', 0), at('stoker', 0), at('summoner', 0), at('skirmisher', 0),
-      at('firemage', 120), at('wall', 220), at('duelist', 300)] },
+    { name: 'Wide', blurb: 'A toad summoner and a swarm of cheap newts, half of them arriving later.', creatures: [
+      at('summoner', 0), ...rep(4, 'skirmisher', 0), at('caster', 250), ...rep(3, 'skirmisher', 200), at('skirmisher', 300), at('caster', 900)] },
+    { name: 'Tall', blurb: 'A caecilian wall and a summoner, then fire mages, flooders and duelists.', creatures: [
+      at('wall', 0), at('summoner', 0), at('firemage', 150), at('flooder', 250), at('duelist', 400),
+      at('flooder', 800), at('firemage', 900), at('flooder', 900), at('duelist', 900)] },
+    { name: 'Hot start', blurb: 'Staff-carrying stokers race the thermometer to bring in fire mages and a wall.', creatures: [
+      at('stoker', 0), at('stoker', 0), at('summoner', 0), at('skirmisher', 0), at('firemage', 120), at('wall', 220), at('firemage', 900)] },
     { name: 'Frog pond', blurb: 'Leaping frogs that never provoke, backed by toad archers.', creatures: [
-      at('duelist', 0), at('spearfrog', 0), at('summoner', 0), at('archer', 0),
-      at('duelist', 250), at('archer', 300), at('spearfrog', 400)] },
+      at('duelist', 0), at('spearfrog', 0), at('summoner', 0), at('archer', 0), at('duelist', 250), at('archer', 300),
+      at('duelist', 900), at('archer', 900)] },
     { name: 'Spellbook', blurb: 'Casters and flooders arriving behind a summoner and a newt screen.', creatures: [
-      at('summoner', 0), ...rep(2, 'skirmisher', 0), at('caster', 0),
-      at('flooder', 150), at('firemage', 250), at('caster', 350), at('flooder', 450)] },
-    { name: 'Furnace', blurb: 'Two toads in big summoning stances behind a caecilian; the heavy hitters wait high and cheap.', creatures: [
-      at('furnace', 0), at('furnace', 0), at('wall', 0),
-      at('firemage', 500), at('duelist', 600), at('archer', 700), at('wall', 750)] },
+      at('summoner', 0), ...rep(2, 'skirmisher', 0), at('caster', 0), at('flooder', 150), at('firemage', 250), at('caster', 350),
+      at('flooder', 900), at('firemage', 900)] },
+    { name: 'Furnace', blurb: 'Two toads in big summoning stances behind a caecilian; fire mages and a duelist wait high and cheap.', creatures: [
+      at('furnace', 0), at('furnace', 0), at('wall', 0), at('firemage', 500), at('duelist', 600), at('firemage', 900)] },
     { name: 'Kiln', blurb: 'One toad in a big summoning stance behind a newt screen; heavy hitters high on the thermometer.', creatures: [
       at('furnace', 0), at('skirmisher', 0), at('skirmisher', 0), at('skirmisher', 0),
-      at('firemage', 450), at('wall', 600), at('duelist', 650), at('wall', 750)] },
+      at('firemage', 450), at('wall', 600), at('duelist', 650), at('wall', 750), at('duelist', 800), at('firemage', 900)] },
+    { name: 'Newt swarm', blurb: 'Eleven cheap newts at once, nothing on the thermometer.', creatures: [...rep(11, 'skirmisher', 0)] },
+    { name: 'Spear frogs', blurb: 'Eight leaping frogs with long spears, nothing on the thermometer.', creatures: [...rep(8, 'spearfrog', 0)] },
   ];
   return { fits, teams };
 })();

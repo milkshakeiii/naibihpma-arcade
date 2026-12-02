@@ -24,6 +24,8 @@ Species are listed in increasing point cost.
 
 **From the first playtest (2026-12-01):** Henry's fix for slow casters was to "reduce mana costs and/or start with 25% mana". Both are in: creatures arrive with 25% of their mana, and every spell's and staff's mana cost is cut to 60% (the old costs are noted in the tables). Casters roughly doubled their damage per point.
 
+**Heat (2026-12-01):** all heat from creatures and items counts 1.5x what the tables say. It comes in up to another 1.5x faster as the thermometer fills: heatMult and heatAccel in `web/data.js`.
+
 **To watch:** the giant caecilian wall's DR (11 slashing, 12 piercing, 17 bludgeoning) makes it immune to the newt's short sword and slingshot. It was the best value per point in the playtest.
 
 ## Slot items

@@ -40,6 +40,11 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
 - Heat only rises during a battle.
 - The thermometer runs from 0 to 1000; how much things raise heat comes with the data.
 - A team built around the thermometer should be able to reach 75% of it (750) in 75% of its games (Henry, after the first playtest, 2026-12-01).
+- Against an all-at-heat-0 rush, Henry chose "faster heat, bigger discounts, and possibly accelerating returns for filling up your thermometer" (2026-12-01). In the data:
+  - all heat from creatures and items counts 1.5x;
+  - heat comes in up to another 1.5x faster as the thermometer fills;
+  - the discount reaches 90% at heat 1000.
+  With these, thermometer teams (the Kiln, the Furnace) beat single-fit rushes 63% of the time, and the Kiln reaches 750 in 99% of its battles.
 - An arriving creature appears next to its team's summoning stone by default.
 - A creature only has the heat action if it has a slot that gives it; the same goes for all active abilities.
 - When a battle begins, you see your opponent's species and thermometer, then you choose the map shape.
@@ -91,4 +96,5 @@ The data itself goes in [`data.md`](data.md), starting with the newt.
 
 Asked one at a time (Henry, 2026-12-01). The basics are settled; next is the data design.
 
-- Before a beta: the points pass (species and item point costs, the team budget, the thermometer discount) and the summoning stone's health. Claude's draft is in [`points-draft.md`](points-draft.md). Henry: "Let's try out a play test and then decide." The playtest page is in [`../web/`](../web/README.md). Henry wanted all three parts before deciding, and all three are built (2026-12-01): watching battles, building your own fits and teams, and the nb-pixel creatures. The points decision waits on his playtesting.
+- Before a beta: the points pass (species and item point costs, the team budget, the thermometer discount) and the summoning stone's health. Claude's draft is in [`points-draft.md`](points-draft.md). Henry: "Let's try out a play test and then decide." The playtest page is in [`../web/`](../web/README.md). Henry wanted all three parts before deciding, and all three are built (2026-12-01): watching battles, building your own fits and teams, and the nb-pixel creatures. Henry's all-frog team then won every battle. Henry: "Do the repricing." Claude's simulation draft is [`points-draft-2.md`](points-draft-2.md), for review, and the playtest uses it.
+- After the repricing, a team that started entirely at heat 0 still beat teams that waited on the thermometer: battles against a rush ended before the heat arrived. Henry's answer is the faster-heat rule above.

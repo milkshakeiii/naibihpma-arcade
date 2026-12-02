@@ -1,5 +1,7 @@
 # Creature Fitter: point costs (DRAFT for Henry's review)
 
+> Superseded by [points draft 2](points-draft-2.md), repriced from self-play after the first playtest.
+
 Nothing here is decided: these are Claude's drafted numbers for Henry to change or take. Once taken, they move into `data.md`.
 
 ## The budget and the thermometer
