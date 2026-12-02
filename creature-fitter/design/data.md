@@ -33,7 +33,7 @@ Some items come in small, medium and large sizes (S/M/L), listed as S/M/L values
 | Short sword | Held | 15 | 5 | Attack: 10 piercing every 1 s; accuracy 100; reach 1 |
 | Longsword | Held | 40 | 10 | Attack: 18 slashing every 1.5 s; accuracy 75; reach 1 |
 | Greatsword | Held | 80 | 15 | Attack: 40 slashing every 2.5 s; accuracy 50; reach 1 |
-| Direct damage spells: cold, fire, lightning (S/M/L) | Held | ? | ? | ? |
-| Splashy spells: acid, fire (M/L only, no S) | Held | ? | ? | ? |
+| Frost Bolt, Fire Bolt, Shock Bolt (S/M/L) | Held | 0 / 5 / 10 | 20 / 45 / 80 | Direct spell, one target, hit or miss: 25 / 55 / 120 damage (cold, fire, lightning respectively); 10 / 20 / 40 mana per cast; cooldown 2 / 3 / 4 s; accuracy 120 / 100 / 80; range 6 / 7 / 8 |
+| Acid Splash, Fireball (M/L only) | Held | 5 / 10 | 55 / 95 | Splashy spell, area (hits allies too; dodge reduces it partially): 35 / 75 damage (acid, fire respectively); 30 / 60 mana per cast; area 3x3 / 5x5; cooldown 4 / 6 s; accuracy 90 / 70; range 6 / 7 |
 
 The numbers will need balancing.
