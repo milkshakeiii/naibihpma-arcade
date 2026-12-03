@@ -45,6 +45,7 @@ Smaller particulars (like the exact list of elements) get decided implicitly whe
   - heat comes in up to another 1.5x faster as the thermometer fills;
   - the discount reaches 90% at heat 1000.
   With these, thermometer teams (the Kiln, the Furnace) beat single-fit rushes 63% of the time, and the Kiln reaches 750 in 99% of its battles.
+  Asked whether "accelerating returns" meant heat coming in faster or the team getting stronger, Henry answered: "I meant heat coming in faster (or the discount getting larger)" (2026-12-02). Heat coming in faster is what's built.
 - An arriving creature appears next to its team's summoning stone by default.
 - A creature only has the heat action if it has a slot that gives it; the same goes for all active abilities.
 - When a battle begins, you see your opponent's species and thermometer, then you choose the map shape.
