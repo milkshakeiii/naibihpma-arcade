@@ -35,3 +35,31 @@ One entry per autopilot run, newest at the bottom: the date, the lane, the readi
 - Weak spots for his verdict to settle: cruise legs of 15 to 25 seconds of watching; small 9x9 ships; the good bot wins only half of LONG HAUL.
 - Next: build Selection (the build lane). Quiet Survey waits for his verdict.
 - Later the same day, in the chat: Henry dropped Quiet Survey ("I just flanked through everything", "a very trivial movement game"). Recorded in `VERDICTS.md` and `TASTE.md`. The solved gate now tries every simple plan, and its tests and README are updated; on the new check, Quiet Survey's traces fail. He confirmed Selection ("more like what I like making"). Next: build Selection, with a `fixed-<plan>` bot for every simple plan.
+
+**2026-12-03, run 5 (build lane: Selection), scheduled, in the cloud.**
+
+- **Took in:** nothing new since run 4. The hub's picks, verdicts and answers are empty, Quiet Survey's store has no feedback, and the only comments on pull request #1 are the autopilot's own logs. `INGESTED` is unchanged.
+- **Set-up:** `add_repo` wasn't among this session's tools. The checkout was already cloned with push access, so the run went ahead on it.
+- **Built Selection** (`selection/`) as one JavaScript page, on the same stack as Quiet Survey.
+  - The tank is a side view, with a pool in the middle and a shelf in the flood scenario.
+  - Your herd and a stalking line both breed with small changes, so both evolve.
+  - You never touch a creature. You move the lamp, which decides where food grows and where stalkers can see. You set the beam, wide and dim or narrow and bright. You raise or lower the water, which decides where long legs can stand and stalkers can't follow.
+  - There are five scenarios: First Light (guided), Stalkers, Winter, The Flood, Big Jaws. The goal is always to keep N alive to day M.
+  - Every death shows its cause where it happens (starved, eaten, drowned, frozen), and so does every stalker death.
+- **The design changed a lot under the gates.**
+  - In the first working version, switching off inheritance changed nothing. The good bot won by managing the ecology, so evolution was decoration.
+  - Now each later scenario needs a bred trait. A narrow beam breeds bulk (big mouths win rich patches), and winter's cold spares the bulky. Light across water only tall waders can reach breeds legs, and Big Jaws arrive from both sides, so only a tall herd standing in deep water survives them. The flood is survived by crossing to the shelf after starving out the stalkers there, or by being tall.
+  - Other changes: births need rich pasture, stalkers rest after eating, the pool walls stalkers off at the starting level, and big ones stand their ground against small jaws.
+- **Gates: 28 of 29 pass**, over 1,140 bot games.
+  - Idle wins 0 and random 0.10.
+  - The best fixed plan (narrow beam, dry pool) wins 0.25 of the later scenarios; the adapting bot wins 0.83.
+  - Taking away the lamp, the beam or the water costs 17 to 100% of score.
+  - All five mechanics change outcomes. Inheritance off costs 24% of score.
+- **Fresh players: four.**
+  - Fixed after the first two: a wave mark over grazers stopped at water too deep for them, pale grazers when hungry, creatures drawn darker in the dark, red-tinted bulk bars under the stalkers' jaw and ice-tinted ones under the cold line, stalker death marks, and fixed-width buttons.
+  - The later players explained the jaw, the cold, inheritance and the water wall back correctly.
+  - **Not one explained that stalkers see only in the light**, not even with a line of sight to the target and a gaze that stops at the dark. So `sight` fails "explained back", and Selection stays at `building`: it isn't published, and Henry isn't notified.
+- **Next run** (build lane, Selection):
+  - Make the light rule visible: for example, a stalker walking past a grazer in the dark and not noticing it, with a guided moment in First Light where the herd hides in the dark. Or cut the rule and re-gate.
+  - Then another fresh player, publish, and set `ready`.
+  - Weak spots the players named: all four lost The Flood (leading the herd across in time is never shown); starvation comes with little warning; herds pile into an unreadable clump.

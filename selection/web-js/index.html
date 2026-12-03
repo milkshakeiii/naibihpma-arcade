@@ -1,0 +1,1844 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Selection</title>
+<style>
+/* The game alone, as the arcade's DOS rules have it: one exact-pixel 400x300 picture at the
+   largest whole-number scale, centred on black; turned a quarter on an upright phone. */
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+canvas {
+  display: block; position: fixed; left: 0; top: 0; width: 100vw; height: 100vh;
+  touch-action: none; outline: none; -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+#noteform { position: fixed; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; margin: 0; }
+#note { width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; background: transparent; color: transparent; caret-color: transparent; }
+</style>
+</head>
+<body>
+<canvas id="screen" tabindex="0" aria-label="Selection"></canvas>
+<form id="noteform" autocomplete="off"><input id="note" type="text" enterkeyhint="done" autocapitalize="sentences" aria-label="Note"></form>
+<script>
+// Where a demo page saves Henry's feedback and its play log, so the next autopilot run can read
+// them. Include it in a game's page before the game's shell (the page build inlines it).
+//
+//   const store = ArcadeStore.create({ game: 'echo-raid', build: 'echo-raid 3f2a1c0' });
+//   store.feedback({ kind: 'keep' });                    // keep | change | drop | note (+ text)
+//   store.play({ t: 12.4, what: 'run', run: 2, role: 'decoy' });  // one event of the play log
+//   store.flush();                                       // at a natural break (a level ends)
+//
+// It tries, in order:
+//   1. the artifact's store (when the page is published as an artifact that declares db):
+//      feedback/<id> one document per entry; plays/<session>-<n> one document per batch
+//   2. the local demo server (scripts/demo_server.py), which appends to <game>/feedback.jsonl
+//   3. the browser's own storage, so nothing is lost; the game shows NOT SAVED for feedback
+// The play log is what the deepen lane reads to aim new content at the plan Henry wins with:
+// log his decisions and outcomes (choices, builds, results), never keystrokes.
+(function (root) {
+  const BATCH = 200;  // play events per document; keeps the store well under its document cap
+
+  function create({ game, build, onFail } = {}) {
+    if (!game) throw new Error('ArcadeStore needs the game id');
+    const session = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14) + '-' + Math.random().toString(36).slice(2, 6);
+    let batchNo = 0;
+    let pending = [];
+    const db = (root.claude && typeof root.claude.use === 'function')
+      ? root.claude.use('db').catch(() => null)
+      : Promise.resolve(null);
+
+    async function toStore(path, body) {
+      const d = await db;
+      if (!d) return false;
+      try { await d.doc(path).set(body); return true; } catch (e) {
+        if (e && e.code === 'unavailable') {
+          await new Promise((r) => setTimeout(r, 500 + Math.random() * 800));
+          try { await d.doc(path).set(body); return true; } catch (_) {}
+        }
+        return false;
+      }
+    }
+    async function toServer(body) {
+      if (typeof fetch !== 'function' || !root.location || !/^https?:$/.test(root.location.protocol)) return false;
+      try { const r = await fetch('/feedback', { method: 'POST', body: JSON.stringify(body) }); return r.ok; } catch (_) { return false; }
+    }
+    function toBrowser(body) {
+      try {
+        const k = 'arcade-' + game;
+        const kept = JSON.parse(root.localStorage.getItem(k) || '[]');
+        kept.push(body);
+        root.localStorage.setItem(k, JSON.stringify(kept.slice(-500)));
+      } catch (_) {}
+    }
+    const id = () => new Date().toISOString().replace(/[^0-9]/g, '') + '-' + Math.random().toString(36).slice(2, 8);
+
+    async function save(path, body) {
+      if (await toStore(path, body)) return true;
+      if (await toServer(body)) return true;
+      toBrowser(body);
+      return false;
+    }
+
+    return {
+      session,
+      // Feedback from the in-game bar. Resolves true when it reached the store or the server.
+      async feedback(entry) {
+        if (!['keep', 'change', 'drop', 'note'].includes(entry.kind)) throw new Error('kind must be keep, change, drop or note');
+        const body = { ...entry, game, build, session, at: new Date().toISOString() };
+        const ok = await save('feedback/' + id(), body);
+        if (!ok && onFail) onFail(body);
+        return ok;
+      },
+      play(event) {
+        pending.push(event);
+        if (pending.length >= BATCH) this.flush();
+      },
+      async flush() {
+        if (!pending.length) return true;
+        const events = pending;
+        pending = [];
+        const body = { kind: 'play', game, build, session, batch: batchNo, at: new Date().toISOString(), events };
+        return save(`plays/${session}-${batchNo++}`, body);
+      },
+    };
+  }
+
+  const api = { create };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.ArcadeStore = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+</script>
+<script>
+// Selection: the simulation. A side-view terrarium where a grazing line and a stalking line both
+// really evolve. The player never touches a creature; they move the lamp (where food grows, and
+// where stalkers can see), set its beam (wide and dim, or narrow and bright), and raise or lower
+// the water (where long legs can stand and stalkers can't follow).
+//
+// Integer-only and deterministic: positions in 1/16 px, energy in tenths. Switches turn each
+// mechanic off for the gates: sight, refuge, jaw, cold, inherit.
+const SelSim = (() => {
+  'use strict';
+  const SUB = 16;
+  const DAY = 120;               // steps in a day
+  const STEPS = 2;               // steps per 15 FPS frame at normal speed (FAST is 6)
+  const TICKS = 15 * STEPS;      // steps per second of play at normal speed
+  const LEFT = 8, RIGHT = 392;   // where creatures can walk, in px
+  const BANK = 214;              // the banks' surface
+  const TOP = 16, FLOOR = 256;   // the tank's inside, in px
+  const CELL = 4, NC = 100;      // plant cells across the tank
+  const PLANT_MAX = 24;
+  const MAXT = 7;                // traits run 0..7
+  const HERD_CAP = 60, STALK_CAP = 6;
+  const LAMP_Y = 24;
+  const LAMP_SPEED = 3;          // px per step
+  const WATER_LEVELS = 7;        // 0..6
+
+  // ---- the scenarios ---------------------------------------------------------------------------
+  // Each is a pressure the line has to live through. The goal is always: keep at least `target`
+  // alive until the last day.
+  const SCENARIOS = [
+    { id: 'first-light', name: 'FIRST LIGHT', days: 10, target: 12, terrain: 'basin',
+      herd: { n: 14, x: [30, 110], legs: [1, 3], bulk: [1, 3] }, lamp: { x: 300, beam: 0 }, water: 1,
+      stalkers: [{ day: 3, n: 2, legs: [1, 2], jaw: [1, 1], from: 0 }] },
+    { id: 'stalkers', name: 'STALKERS', days: 12, target: 14, terrain: 'basin',
+      herd: { n: 20, x: [30, 130], legs: [1, 3], bulk: [1, 3] }, lamp: { x: 340, beam: 0 }, water: 3,
+      stalkers: [{ day: 2, n: 2, legs: [2, 3], jaw: [1, 2], from: 1 }, { day: 2, n: 2, legs: [2, 3], jaw: [1, 2], from: 0 }] },
+    { id: 'winter', name: 'WINTER', days: 14, target: 10, terrain: 'basin', winter: [6, 10],
+      herd: { n: 20, x: [30, 130], legs: [1, 3], bulk: [1, 3] }, lamp: { x: 340, beam: 0 }, water: 3,
+      stalkers: [{ day: 3, n: 3, legs: [2, 3], jaw: [3, 4], from: 0 }] },
+    { id: 'flood', name: 'THE FLOOD', days: 13, target: 10, terrain: 'shelf', flood: [6, 9],
+      herd: { n: 20, x: [30, 130], legs: [1, 3], bulk: [1, 3] }, lamp: { x: 340, beam: 0 }, water: 3,
+      stalkers: [{ day: 1, n: 2, legs: [2, 3], jaw: [2, 3], from: 1 }] },
+    { id: 'big-jaws', name: 'BIG JAWS', days: 14, target: 10, terrain: 'basin',
+      herd: { n: 20, x: [30, 130], legs: [1, 3], bulk: [1, 3] }, lamp: { x: 340, beam: 0 }, water: 3,
+      stalkers: [{ day: 5, n: 2, legs: [2, 3], jaw: [7, 7], from: 1 }, { day: 5, n: 2, legs: [2, 3], jaw: [7, 7], from: 0 }] },
+  ];
+
+  function rng(seed) {
+    let s = (seed >>> 0) || 0x9e3779b9;
+    return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s; };
+  }
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  const px = (v) => v >> 4;
+
+  // ---- the ground ------------------------------------------------------------------------------
+  function terrain(kind) {
+    const g = new Int16Array(400);
+    for (let x = 0; x < 400; x++) {
+      let y = BANK;
+      if (x >= 140 && x < 200) y = BANK + ((x - 140) >> 1);
+      else if (x >= 200 && x < 260) y = BANK + 30 - ((x - 200) >> 1);
+      if (kind === 'shelf') {
+        if (x >= 296 && x < 314) y = BANK - (x - 296);
+        else if (x >= 314) y = BANK - 18;
+      }
+      g[x] = y;
+    }
+    return g;
+  }
+  const waterYFor = (level) => 242 - level * 4;
+  const FLOOD_Y = 198;
+
+  // ---- creating a world ------------------------------------------------------------------------
+  function create(scenario, seed, switches = {}) {
+    const def = SCENARIOS[scenario];
+    const r = rng(seed * 2654435761 + scenario * 97 + 13);
+    const sw = { sight: true, refuge: true, jaw: true, cold: true, inherit: true, ...switches };
+    const W = {
+      def, scenarioIndex: scenario, seed, sw, rand: r,
+      t: 0, day: 0, over: null, why: '',
+      ground: terrain(def.terrain),
+      level: def.water, waterY: waterYFor(def.water), waterTarget: waterYFor(def.water),
+      lamp: { x: def.lamp.x, target: def.lamp.x, beam: def.lamp.beam },
+      plants: new Uint8Array(NC), acc: new Uint16Array(NC),
+      herd: [], stalkers: [], nextId: 1,
+      events: [], deaths: { eaten: 0, starved: 0, drowned: 0, frozen: 0, old: 0 },
+      births: 0, pending: 0, blocks: 0, kills: 0, maxGen: 0,
+      winter: false, flooding: false, hold: false,
+      spawned: def.stalkers.map(() => false),
+      first: {},
+    };
+    // a little pasture where the lamp starts, so the first minute has something to show
+    for (let c = 0; c < NC; c++) if (lightAt(W, c * CELL + 2) > 0) W.plants[c] = 6;
+    const h = def.herd;
+    for (let i = 0; i < h.n; i++) {
+      const legs = h.legs[0] + (r() % (h.legs[1] - h.legs[0] + 1));
+      const bulk = h.bulk[0] + (r() % (h.bulk[1] - h.bulk[0] + 1));
+      const x = h.x[0] + (r() % (h.x[1] - h.x[0]));
+      const g = grazer(W, x, legs, bulk, 0);
+      g.e10 = maxE(g) - 10;
+      g.age = r() % 300;
+      W.herd.push(g);
+    }
+    return W;
+  }
+  function grazer(W, x, legs, bulk, gen) {
+    return { id: W.nextId++, x: x * SUB, dir: W.rand() & 1 ? 1 : -1, legs, bulk, e10: 0, age: 0, gen,
+      tx: -1, scan: W.rand() % 6, drown: 0, flee: 0, blocked: 0, eating: 0, balk: 0, life: 640 + (W.rand() % 320) };
+  }
+  function stalker(W, x, legs, jaw, gen) {
+    return { id: W.nextId++, x: x * SUB, dir: -1, legs, jaw, e10: 6000, age: 0, gen, state: 'roam',
+      target: null, t: 0, roamX: x, roamT: 0, scan: W.rand() % 4, seen: 0, drown: 0 };
+  }
+  const maxE = (g) => (300 + g.bulk * 100) * 10;          // tenths
+  const STALK_MAX = 9000;
+  const reachG = (g) => 3 + g.legs * 3;
+  const reachS = (s) => 3 + s.legs * 2;
+  const speedG = (g) => 8 + g.legs * 3;
+  const speedS = (s) => 10 + s.legs * 3;
+
+  // ---- light, water, plants --------------------------------------------------------------------
+  function lightAt(W, x) {
+    const d = Math.abs(x - W.lamp.x);
+    let L;
+    if (W.lamp.beam === 0) L = d < 36 ? 2 : d < 56 ? 1 : 0;  // wide and dim
+    else L = d < 12 ? 5 : d < 22 ? 3 : d < 28 ? 1 : 0;      // narrow and bright
+    if (W.winter && L > 0) L = (L + 1) >> 1;
+    return L;
+  }
+  const depthAt = (W, x) => Math.max(0, W.ground[clamp(x, 0, 399)] - W.waterY);
+  function sightOf(W, g) {
+    const x = px(g.x);
+    if (!W.sw.sight) {
+      // without the rule, the dark hides nothing: they see everywhere as far as in the lamp's light
+      let L = W.lamp.beam ? 5 : 2;
+      if (W.winter) L = (L + 1) >> 1;
+      return 10 + L * 16;
+    }
+    const L = lightAt(W, x);
+    return L > 0 ? 10 + L * 16 : 4;
+  }
+
+  // ---- the player's three controls -------------------------------------------------------------
+  function setLamp(W, x) { W.lamp.target = clamp(x | 0, LEFT, RIGHT); }
+  function setBeam(W, beam) { W.lamp.beam = beam ? 1 : 0; }
+  function setWater(W, level) {
+    W.level = clamp(level | 0, 0, WATER_LEVELS - 1);
+    if (!W.flooding) W.waterTarget = waterYFor(W.level);
+  }
+
+  function ev(W, e) { W.events.push(e); }
+  function takeEvents(W) { return W.events.splice(0, W.events.length); }
+
+  function mutate(W, v, lo, hi) {
+    const k = W.rand() % 5;
+    if (k === 0) return clamp(v - 1, 0, MAXT);
+    if (k === 1) return clamp(v + 1, 0, MAXT);
+    return v;
+  }
+  // Without inheritance a child is drawn from the starting spread, not from its parent.
+  function childTrait(W, v, range) {
+    if (!W.sw.inherit) return range[0] + (W.rand() % (range[1] - range[0] + 1));
+    return mutate(W, v);
+  }
+
+  function kill(W, g, cause) {
+    g.dead = cause;
+    W.deaths[cause]++;
+    ev(W, { k: 'death', cause, x: px(g.x), y: standY(W, g), legs: g.legs, bulk: g.bulk });
+  }
+  function standY(W, g) { return W.ground[clamp(px(g.x), 0, 399)]; }
+
+  // ---- one step --------------------------------------------------------------------------------
+  function step(W) {
+    if (W.over || W.hold) return;
+    const def = W.def;
+    W.t++;
+    const day = Math.floor(W.t / DAY);
+    if (day !== W.day) { W.day = day; ev(W, { k: 'day', day }); }
+
+    // pressures
+    if (def.winter) {
+      const on = day >= def.winter[0] && day < def.winter[1];
+      if (on !== W.winter) { W.winter = on; ev(W, { k: on ? 'winter' : 'thaw' }); }
+    }
+    if (def.flood) {
+      const on = day >= def.flood[0] && day < def.flood[1];
+      if (on !== W.flooding) {
+        W.flooding = on;
+        W.waterTarget = on ? FLOOD_Y : waterYFor(W.level);
+        ev(W, { k: on ? 'flood' : 'recede' });
+      }
+    }
+    def.stalkers.forEach((s, i) => {
+      if (!W.spawned[i] && W.t >= s.day * DAY) {
+        W.spawned[i] = true;
+        for (let k = 0; k < s.n; k++) {
+          const legs = s.legs[0] + (W.rand() % (s.legs[1] - s.legs[0] + 1));
+          const jaw = s.jaw[0] + (W.rand() % (s.jaw[1] - s.jaw[0] + 1));
+          const x = s.from ? RIGHT - 4 - k * 10 : LEFT + 4 + k * 10;
+          W.stalkers.push(stalker(W, x, legs, jaw, 0));
+        }
+        ev(W, { k: 'arrive', n: s.n, from: s.from });
+      }
+    });
+
+    // the lamp slides to where it was sent; the water moves a pixel at a time
+    const lx = W.lamp.x, lt = W.lamp.target;
+    if (lx !== lt) W.lamp.x = lx + clamp(lt - lx, -LAMP_SPEED, LAMP_SPEED);
+    if (W.t % (W.flooding ? 2 : 4) === 0 && W.waterY !== W.waterTarget) W.waterY += W.waterY < W.waterTarget ? 1 : -1;
+
+    // plants grow in the light, wilt in the dark, and drown under water
+    const grow = W.winter ? 1 : 2;
+    for (let c = 0; c < NC; c++) {
+      const x = c * CELL + 2;
+      if (depthAt(W, x) > 0) { W.plants[c] = 0; W.acc[c] = 0; continue; }
+      const L = lightAt(W, x);
+      if (L > 0) {
+        W.acc[c] += L * grow;
+        while (W.acc[c] >= 16) { W.acc[c] -= 16; if (W.plants[c] < PLANT_MAX) W.plants[c]++; }
+      } else if ((W.t + c) % 50 === 0 && W.plants[c] > 0) W.plants[c]--;
+    }
+
+    W.pending = 0;
+    for (const g of W.herd) stepGrazer(W, g);
+    for (const s of W.stalkers) stepStalker(W, s);
+    const born = [];
+    for (const g of W.herd) if (!g.dead && g.birth) { born.push(g.birth); g.birth = null; }
+    for (const s of W.stalkers) if (!s.dead && s.birth) { born.push(s.birth); s.birth = null; }
+    W.herd = W.herd.filter((g) => !g.dead);
+    W.stalkers = W.stalkers.filter((s) => !s.dead);
+    for (const b of born) (b.jaw !== undefined ? W.stalkers : W.herd).push(b);
+
+    if (W.herd.length === 0) { W.over = 'loss'; W.why = 'extinct'; ev(W, { k: 'over', outcome: 'loss' }); return; }
+    if (W.t >= def.days * DAY) {
+      const ok = W.herd.length >= def.target;
+      W.over = ok ? 'win' : 'loss';
+      W.why = ok ? 'alive' : 'too-few';
+      ev(W, { k: 'over', outcome: W.over });
+    }
+  }
+
+  function moveToward(W, c, tx, spd, reach) {
+    const x = c.x, d = tx - x;
+    if (d === 0) return false;
+    const stepv = clamp(d, -spd, spd);
+    const nx = clamp(x + stepv, LEFT * SUB, RIGHT * SUB);
+    c.dir = stepv > 0 ? 1 : -1;
+    if (depthAt(W, px(nx)) > reach && depthAt(W, px(nx)) >= depthAt(W, px(x))) return false; // too deep ahead
+    c.x = nx;
+    return true;
+  }
+
+  function stepGrazer(W, g) {
+    g.age++;
+    if (g.age > g.life) return kill(W, g, 'old');
+    const cold = W.winter && W.sw.cold ? Math.max(0, 4 - g.bulk) * 6 : 0;
+    g.e10 -= 8 + g.legs * 2 + g.bulk * 2 + cold;
+    if (g.e10 <= 0) return kill(W, g, W.winter && W.sw.cold && cold > 0 ? 'frozen' : 'starved');
+    const x = px(g.x), reach = reachG(g), spd = speedG(g);
+    const d = depthAt(W, x);
+    if (d > reach) {
+      // out of its depth: struggle toward the shallower side
+      if (++g.drown > 45) return kill(W, g, 'drowned');
+      const l = depthAt(W, x - 6), r = depthAt(W, x + 6);
+      g.x = clamp(g.x + (l < r ? -spd : spd) / 2, LEFT * SUB, RIGHT * SUB);
+      return;
+    }
+    g.drown = 0;
+    if (g.blocked > 0) g.blocked--;
+    if (g.balk > 0) g.balk--;
+    // danger: a stalker hunting nearby
+    let threat = null, td = 1e9;
+    const starving = g.e10 < (maxE(g) * 4) / 10;
+    for (const s of W.stalkers) {
+      if (s.state !== 'hunt' && s.state !== 'roam') continue;
+      if (W.sw.jaw && g.bulk > s.jaw) continue;   // too big for that mouth: it stands its ground
+      const dd = Math.abs(px(s.x) - x);
+      const near = s.state === 'hunt' ? (s.target === g ? 44 : 16) : 10;
+      if (dd < (starving ? 12 : near) && dd < td) { td = dd; threat = s; }
+    }
+    if (threat) {
+      g.eating = 0;
+      if (!g.flee) { g.flee = 1; if (!W.first.flee) { W.first.flee = true; ev(W, { k: 'first', what: 'flee' }); } }
+      const sx = px(threat.x), sr = reachS(threat);
+      // somewhere to stand that it can't reach?
+      let best = -1, bd = 1e9;
+      for (let c = x - 64; c <= x + 64; c += 2) {
+        if (c < LEFT || c > RIGHT) continue;
+        const dc = depthAt(W, c);
+        if (dc <= reach && dc > sr + 1 && Math.abs(c - x) < bd) {
+          if ((c - x) * (sx - x) > 0 && Math.abs(sx - x) < Math.abs(c - x)) continue; // not past it
+          bd = Math.abs(c - x); best = c;
+        }
+      }
+      if (best >= 0) moveToward(W, g, best * SUB + 8, (spd * 3) >> 1, reach);
+      else moveToward(W, g, g.x + (x < sx ? -1 : 1) * 64 * SUB, (spd * 3) >> 1, reach);
+      return;
+    }
+    g.flee = 0;
+    const mx = maxE(g);
+    if (g.e10 >= (mx * 8) / 10 && g.age >= 100 && W.plants[x >> 2] >= 6 && W.herd.length + W.pending < HERD_CAP) {
+      const h = W.def.herd;
+      const child = grazer(W, clamp(x + (W.rand() % 5) - 2, LEFT, RIGHT), childTrait(W, g.legs, h.legs), childTrait(W, g.bulk, h.bulk), g.gen + 1);
+      child.e10 = (maxE(child) * 35) / 100 | 0;
+      g.e10 -= child.e10 + 400;
+      g.birth = child;
+      W.pending++;
+      W.births++;
+      if (child.gen > W.maxGen) W.maxGen = child.gen;
+      ev(W, { k: 'birth', x: px(child.x), y: standY(W, child), gen: child.gen });
+      return;
+    }
+    if (g.e10 < (mx * 9) / 10) {
+      if (++g.scan >= 6) {
+        g.scan = 0;
+        let best = -1, bs = 0;
+        for (let c = Math.max(0, ((x - 48) >> 2)); c <= Math.min(NC - 1, (x + 48) >> 2); c++) {
+          const p = W.plants[c];
+          if (!p) continue;
+          const cx = c * CELL + 2;
+          if (depthAt(W, cx) > 0) continue;
+          const sc = p * 4 - Math.abs(cx - x);
+          if (sc > bs) { bs = sc; best = cx; }
+        }
+        g.tx = best;
+      }
+      const c = x >> 2;
+      if (W.plants[c] > 0 && (g.tx < 0 || Math.abs(g.tx - x) < 3 || W.plants[c] * 4 >= (W.plants[g.tx >> 2] || 0) * 4 - Math.abs(g.tx - x))) {
+        // a bigger mouth takes more of a rich patch in one go
+        const bite = Math.min(W.plants[c], 1 + (g.bulk >> 1));
+        W.plants[c] -= bite;
+        g.e10 += 130 * bite;
+        g.eating = 4;
+        return;
+      }
+      if (g.tx >= 0) { if (moveToward(W, g, g.tx * SUB + 8, spd, reach)) g.e10 -= g.bulk * 2; else if (depthAt(W, x + g.dir * 2) > reach) g.balk = 12; return; }
+      // nothing in sight: head for the light
+      if (Math.abs(W.lamp.x - x) < 160) {
+        if (moveToward(W, g, W.lamp.x * SUB + (g.id % 9 - 4) * SUB * 3, spd, reach)) g.e10 -= g.bulk * 2;
+        else if (depthAt(W, x + g.dir * 2) > reach) g.balk = 12;   // too deep to wade: it stops at the edge
+      }
+      return;
+    }
+    if (g.eating > 0) g.eating--;
+    if ((W.t + g.id * 7) % 40 === 0) g.dir = -g.dir;
+    if ((W.t + g.id) % 4 === 0) moveToward(W, g, g.x + g.dir * SUB, 4, reach);
+  }
+
+  function stepStalker(W, s) {
+    s.age++;
+    if (s.age > 1800) return killS(W, s, 'old');
+    s.e10 -= 10 + s.legs + s.jaw + (W.winter && W.sw.cold ? 10 : 0);
+    if (s.e10 <= 0) return killS(W, s, W.winter && W.sw.cold ? 'frozen' : 'starved');
+    const x = px(s.x), reach = reachS(s), spd = speedS(s);
+    if (W.sw.refuge && depthAt(W, x) > reach) {
+      // out of its depth (a flood): struggle toward the shallower side
+      if (++s.drown > 60) return killS(W, s, 'drowned');
+      const l = depthAt(W, x - 6), r = depthAt(W, x + 6);
+      s.x = clamp(s.x + (l < r ? -spd : spd) / 2, LEFT * SUB, RIGHT * SUB);
+      s.state = 'roam'; s.target = null;
+      return;
+    }
+    s.drown = 0;
+    if (s.state === 'eat' || s.state === 'stun') {
+      if (--s.t <= 0) s.state = 'roam';
+      return;
+    }
+    if (s.e10 >= (STALK_MAX * 90) / 100 && s.age >= 360 && W.stalkers.length < STALK_CAP) {
+      const child = stalker(W, x, mutate(W, s.legs), mutate(W, s.jaw), s.gen + 1);
+      child.e10 = 4000;
+      s.e10 -= 4500;
+      child.dir = s.dir;
+      s.birth = child;
+      ev(W, { k: 'stalker-born', x });
+    }
+    // look for prey it can see and reach
+    if (++s.scan >= 4) {
+      s.scan = 0;
+      let best = null, bd = 1e9;
+      for (const g of W.herd) {
+        if (g.dead) continue;
+        const gx = px(g.x), dd = Math.abs(gx - x);
+        if (dd > 100) continue;
+        if (g.blockedBy === s.id && g.blocked > 0) continue;
+        if (W.sw.refuge && depthAt(W, gx) > reach) continue;
+        if (dd > sightOf(W, g)) continue;
+        if (dd < bd) { bd = dd; best = g; }
+      }
+      if (best && (!s.target || s.target.dead || s.target !== best)) {
+        if (s.state !== 'hunt') ev(W, { k: 'spot', x, y: W.ground[x], to: px(best.x) });
+        if (!W.first.spot) { W.first.spot = true; ev(W, { k: 'first', what: 'spot' }); }
+      }
+      s.target = best;
+      s.state = best ? 'hunt' : 'roam';
+    }
+    if (s.state === 'hunt' && s.target && !s.target.dead) {
+      const g = s.target, gx = px(g.x);
+      const refR = W.sw.refuge ? reach : 99;
+      const moved = moveToward(W, s, g.x, spd, refR);
+      if (Math.abs(gx - px(s.x)) <= 3) {
+        if (!W.sw.jaw || s.jaw >= g.bulk) {
+          kill(W, g, 'eaten');
+          W.kills++;
+          s.e10 = Math.min(STALK_MAX, s.e10 + 2400 + g.bulk * 600);
+          s.state = 'eat'; s.t = 60 + s.jaw * 5; s.target = null;
+          ev(W, { k: 'kill', x: gx, jaw: s.jaw, bulk: g.bulk });
+        } else {
+          W.blocks++;
+          g.blocked = 90; g.blockedBy = s.id;
+          s.state = 'stun'; s.t = 30; s.target = null;
+          ev(W, { k: 'block', x: gx, y: standY(W, g), jaw: s.jaw, bulk: g.bulk });
+        }
+      } else if (!moved) {
+        // can't follow it into the water
+        // it gives up and wanders off to the far end of its bank for a while
+        if (W.sw.refuge) {
+          ev(W, { k: 'refuge', x: px(s.x), y: W.waterY, to: gx });
+          s.roamX = x < 200 ? LEFT + (W.rand() % 50) : RIGHT - (W.rand() % 50);
+          s.roamT = 260;
+          s.scan = -110;
+          s.state = 'roam'; s.target = null;
+        } else { s.state = 'roam'; s.target = null; s.roamT = 0; }
+      }
+      return;
+    }
+    // roam: hunters drift to where the light is, and wander
+    if (--s.roamT <= 0 || Math.abs(s.roamX - x) < 3) {
+      s.roamT = 200;
+      s.roamX = (W.rand() % 5 !== 0) ? clamp(W.lamp.x + (W.rand() % 81) - 40, LEFT, RIGHT) : LEFT + (W.rand() % (RIGHT - LEFT));
+    }
+    moveToward(W, s, s.roamX * SUB, (spd * 2) / 3 | 0, W.sw.refuge ? reach : 99);
+  }
+  function killS(W, s, cause) {
+    s.dead = cause;
+    ev(W, { k: 'stalker-death', cause, x: px(s.x), y: standY(W, s) });
+  }
+
+  // ---- what the panels show --------------------------------------------------------------------
+  function traits(W) {
+    const legs = new Array(MAXT + 1).fill(0), bulk = new Array(MAXT + 1).fill(0);
+    for (const g of W.herd) { legs[g.legs]++; bulk[g.bulk]++; }
+    let sl = -1, sj = -1;
+    for (const s of W.stalkers) { if (s.legs > sl) sl = s.legs; if (s.jaw > sj) sj = s.jaw; }
+    return { legs, bulk, stalkLegs: sl, stalkJaw: sj };
+  }
+  function meanOf(list, key) { return list.length ? list.reduce((a, c) => a + c[key], 0) / list.length : 0; }
+
+  const COLD_BULK = 4;  // from this bulk up, winter's cold costs nothing
+  return {
+    COLD_BULK, SUB, DAY, STEPS, TICKS, LEFT, RIGHT, BANK, TOP, FLOOR, CELL, NC, PLANT_MAX, MAXT, LAMP_Y, WATER_LEVELS, FLOOD_Y,
+    SCENARIOS, create, step, takeEvents, setLamp, setBeam, setWater, lightAt, depthAt, waterYFor, sightOf,
+    reachG, reachS, speedG, speedS, maxE, traits, meanOf, px, standY,
+  };
+})();
+
+if (typeof module !== 'undefined') module.exports = SelSim;
+
+</script>
+<script>
+// Selection: the game around the simulation. It draws the 400x300 indexed frame (the tank, the
+// lamp, the creatures, the trait bars), takes the player's input, runs the guided first minute,
+// the scenario cards and the feedback bar, and keeps the play log. The page (shell.js) does the
+// screen, the clock, sounds and saving.
+const Selection = (() => {
+  'use strict';
+  const S = (typeof SelSim !== 'undefined') ? SelSim : require('./sim.js');
+  const FB_W = 400, FB_H = 300;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const px = S.px;
+  const TANK_TOP = 14, TANK_BOT = 257;
+  const RAIL_Y = 16;
+
+  // ---- the palette (6-bit DAC precision) -------------------------------------------------------
+  const PAL = new Uint32Array(256);
+  const COLORS = {
+    1: 0x080810, 2: 0x04080a, 3: 0xffffff, 4: 0xe0e8f0, 5: 0x7c88a0, 6: 0x0c1018, 7: 0x1c2434, 8: 0x34405c, 9: 0x5c6c8c,
+    10: 0x06100c, 11: 0x0c2016, 12: 0x163424, 13: 0x245034, 14: 0x2c3c44, 15: 0x58707c,
+    16: 0x1c1008, 17: 0x3a2412, 18: 0x5c3a1c, 19: 0x80562c, 20: 0x2c4a1c, 21: 0x4c7428,
+    24: 0x14381c, 25: 0x24642c, 26: 0x40a040, 27: 0x90e070, 28: 0x405048, 29: 0x8098a0,
+    30: 0x0c2c48, 31: 0x14486c, 32: 0x2878a0, 33: 0x80c8e8,
+    40: 0x0c3c30, 41: 0x1c7c5c, 42: 0x40c090, 43: 0xa0f0c8,
+    44: 0x3c0c0c, 45: 0x801c18, 46: 0xd04030, 47: 0xff9070,
+    48: 0x402808, 49: 0xa06810, 50: 0xf0b030, 51: 0xffe090,
+    52: 0xe8f0ff, 53: 0xa0b8d8,
+    56: 0x202830, 57: 0x485868, 58: 0x8090a8, 59: 0xc8d4e4,
+  };
+  for (const [i, c] of Object.entries(COLORS)) PAL[i] = c & 0xfcfcfc;
+  const INK = 1, WHITE = 3, TEXT = 4, DIM = 5, UI0 = 6, UI1 = 7, UI2 = 8, UI3 = 9;
+  const BACK = [10, 11, 12, 13], GLASS = [14, 15];
+  const SOIL = [16, 17, 18, 19], MOSS = [20, 21];
+  const PLANT = [24, 25, 26, 27], FROST = [28, 29];
+  const WATER = [30, 31, 32, 33];
+  const YOU = [40, 41, 42, 43], HUNT = [44, 45, 46, 47], AMBER = [48, 49, 50, 51], SNOW = 52, ICE = 53;
+  const GRAY = [56, 57, 58, 59];
+  const BAYER = [0, 2, 3, 1];
+
+  // ---- the 5x7 font ------------------------------------------------------------------------------
+  const GLYPHS = {
+    A: [0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11], B: [0x1e, 0x11, 0x11, 0x1e, 0x11, 0x11, 0x1e],
+    C: [0x0e, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0e], D: [0x1c, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1c],
+    E: [0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f], F: [0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x10],
+    G: [0x0e, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0e], H: [0x11, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
+    I: [0x0e, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0e], J: [0x07, 0x02, 0x02, 0x02, 0x12, 0x12, 0x0c],
+    K: [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11], L: [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1f],
+    M: [0x11, 0x1b, 0x15, 0x15, 0x11, 0x11, 0x11], N: [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
+    O: [0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e], P: [0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10],
+    Q: [0x0e, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0d], R: [0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11],
+    S: [0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e], T: [0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+    U: [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e], V: [0x11, 0x11, 0x11, 0x11, 0x0a, 0x0a, 0x04],
+    W: [0x11, 0x11, 0x11, 0x15, 0x15, 0x1b, 0x11], X: [0x11, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0x11],
+    Y: [0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04], Z: [0x1f, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1f],
+    0: [0x0e, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0e], 1: [0x04, 0x0c, 0x04, 0x04, 0x04, 0x04, 0x0e],
+    2: [0x0e, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1f], 3: [0x0e, 0x11, 0x01, 0x06, 0x01, 0x11, 0x0e],
+    4: [0x02, 0x06, 0x0a, 0x12, 0x1f, 0x02, 0x02], 5: [0x1f, 0x10, 0x1e, 0x01, 0x01, 0x11, 0x0e],
+    6: [0x07, 0x08, 0x10, 0x1e, 0x11, 0x11, 0x0e], 7: [0x1f, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+    8: [0x0e, 0x11, 0x11, 0x0e, 0x11, 0x11, 0x0e], 9: [0x0e, 0x11, 0x11, 0x0f, 0x01, 0x02, 0x1c],
+    ':': [0x00, 0x0c, 0x0c, 0x00, 0x0c, 0x0c, 0x00], '.': [0x00, 0x00, 0x00, 0x00, 0x00, 0x0c, 0x0c],
+    ',': [0x00, 0x00, 0x00, 0x00, 0x0c, 0x04, 0x08], '!': [0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04],
+    '-': [0x00, 0x00, 0x00, 0x1f, 0x00, 0x00, 0x00], '+': [0x00, 0x04, 0x04, 0x1f, 0x04, 0x04, 0x00],
+    '/': [0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10], "'": [0x04, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00],
+    '?': [0x0e, 0x11, 0x01, 0x06, 0x04, 0x00, 0x04], '(': [0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02],
+    ')': [0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08], '>': [0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08],
+    '<': [0x02, 0x04, 0x08, 0x10, 0x08, 0x04, 0x02], '=': [0x00, 0x00, 0x1f, 0x00, 0x1f, 0x00, 0x00],
+    '*': [0x00, 0x04, 0x15, 0x0e, 0x15, 0x04, 0x00], '_': [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1f],
+    '←': [0x00, 0x04, 0x08, 0x1f, 0x08, 0x04, 0x00], '→': [0x00, 0x04, 0x02, 0x1f, 0x02, 0x04, 0x00],
+    '↑': [0x04, 0x0e, 0x15, 0x04, 0x04, 0x04, 0x00], '↓': [0x00, 0x04, 0x04, 0x04, 0x15, 0x0e, 0x04],
+  };
+  const glyph = (c) => GLYPHS[c.toUpperCase()] || GLYPHS[c] || [0, 0, 0, 0, 0, 0, 0];
+  const textWidth = (s) => Math.max(0, Array.from(s).length * 6 - 1);
+
+  // ---- the framebuffer ---------------------------------------------------------------------------
+  class Fb {
+    constructor() { this.px = new Uint8Array(FB_W * FB_H); }
+    pset(x, y, c) { if (x >= 0 && y >= 0 && x < FB_W && y < FB_H) this.px[y * FB_W + x] = c; }
+    get(x, y) { return x >= 0 && y >= 0 && x < FB_W && y < FB_H ? this.px[y * FB_W + x] : 0; }
+    rect(x, y, w, h, c) {
+      const x0 = Math.max(x, 0), x1 = Math.min(x + w, FB_W);
+      if (x1 <= x0) return;
+      for (let yy = Math.max(y, 0); yy < Math.min(y + h, FB_H); yy++) this.px.fill(c, yy * FB_W + x0, yy * FB_W + x1);
+    }
+    frame(x, y, w, h, c) { this.rect(x, y, w, 1, c); this.rect(x, y + h - 1, w, 1, c); this.rect(x, y, 1, h, c); this.rect(x + w - 1, y, 1, h, c); }
+    bevel(x, y, w, h, fill, hi, lo) {
+      this.rect(x, y, w, h, INK);
+      this.rect(x + 1, y + 1, w - 2, h - 2, fill);
+      this.rect(x + 1, y + 1, w - 2, 1, hi);
+      this.rect(x + 1, y + 1, 1, h - 2, hi);
+      this.rect(x + 1, y + h - 2, w - 2, 1, lo);
+      this.rect(x + w - 2, y + 1, 1, h - 2, lo);
+    }
+    dither(x, y, w, h, c) {
+      for (let yy = Math.max(y, 0); yy < Math.min(y + h, FB_H); yy++) {
+        for (let xx = Math.max(x, 0); xx < Math.min(x + w, FB_W); xx++) if (((xx + yy) & 1) === 0) this.px[yy * FB_W + xx] = c;
+      }
+    }
+    text(s, x, y, c) {
+      let cx = x;
+      for (const ch of Array.from(s)) {
+        const g = glyph(ch);
+        for (let row = 0; row < 7; row++) for (let bit = 0; bit < 5; bit++) if (g[row] & (0x10 >> bit)) this.pset(cx + bit, y + row, c);
+        cx += 6;
+      }
+    }
+    textShadow(s, x, y, c) { this.text(s, x + 1, y + 1, INK); this.text(s, x, y, c); }
+    textCenter(s, cx, y, c) { this.textShadow(s, cx - (textWidth(s) >> 1), y, c); }
+    present(out32, n, scanlines) {
+      const w = FB_W * n;
+      const lut = new Uint32Array(256), dim = new Uint32Array(256);
+      const d = (v) => ((v * 200) >> 8) & 0xfc;
+      for (let i = 0; i < 256; i++) {
+        const c = PAL[i], r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        lut[i] = ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+        dim[i] = ((255 << 24) | (d(b) << 16) | (d(g) << 8) | d(r)) >>> 0;
+      }
+      const lines = scanlines && n >= 2;
+      for (let y = 0; y < FB_H; y++) {
+        const row0 = y * n * w, src = y * FB_W;
+        for (let x = 0; x < FB_W; x++) { const c = lut[this.px[src + x]], o = row0 + x * n; for (let k = 0; k < n; k++) out32[o + k] = c; }
+        const full = lines ? n - 1 : n;
+        for (let sub = 1; sub < full; sub++) out32.copyWithin(row0 + sub * w, row0, row0 + w);
+        if (lines) {
+          const last = row0 + (n - 1) * w;
+          for (let x = 0; x < FB_W; x++) { const c = dim[this.px[src + x]], o = last + x * n; for (let k = 0; k < n; k++) out32[o + k] = c; }
+        }
+      }
+    }
+  }
+
+  // ---- small sprites, as text grids (k ink, a b c d a ramp dark to light, w white) -----------------
+  function grid(rows) {
+    const h = rows.length, w = rows[0].length;
+    const p = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const ch = rows[y][x];
+      p[y * w + x] = ch === 'k' ? 1 : ch === 'a' ? 2 : ch === 'b' ? 3 : ch === 'c' ? 4 : ch === 'd' ? 5 : ch === 'w' ? 6 : 0;
+    }
+    return { w, h, px: p };
+  }
+  function blit(fb, s, x, y, ramp, flip) {
+    const map = [0, INK, ramp[0], ramp[1], ramp[2], ramp[3], WHITE];
+    for (let sy = 0; sy < s.h; sy++) for (let sx = 0; sx < s.w; sx++) {
+      const c = s.px[sy * s.w + (flip ? s.w - 1 - sx : sx)];
+      if (c) fb.pset(x + sx, y + sy, map[c]);
+    }
+  }
+  const LAMP = grid([
+    '....kkkkkkk....',
+    '...kbbbbbbbk...',
+    '..kbccccccdbk..',
+    '.kbccccccccdbk.',
+    'kkkkkkkkkkkkkkk',
+    '.kdddddddddddk.',
+  ]);
+  const SKULL = grid(['.ccccc.', 'cdddddc', 'dkdkdkd', 'cdddddc', '.cdcdc.', '..c.c..', '.......']);
+  const BONE = grid(['dd...dd', 'dcd.dcd', '.dcdcd.', '..dcd..', '.dcdcd.', 'dcd.dcd', 'dd...dd']);
+  const FLAKE = grid(['d..d..d', '.c.d.c.', '..cdc..', 'ddddddd', '..cdc..', '.c.d.c.', 'd..d..d']);
+  const BUBBLE = grid(['.ddd...', 'd..cd..', 'd...d..', '.ddd.c.', '....cdc', '..c..c.', '.cdc...']);
+  const MINI_STALKER = grid(['..k.k.kkk.', '.kkkkkkcck', 'kccccckddk', 'kbbbbbkwkw', '.k.k..k.k.', '.k.k..k.k.']);
+  const HERD_ICON = grid(['.....kk.', '.kkkkdck', 'kddddcwk', 'kccccck.', '.kbbbk..', '.b..b...', '.b..b...', '.b..b...']);
+  const POINTER = grid([
+    'k.......', 'kk......', 'kwk.....', 'kwwk....', 'kwwwk...', 'kwwwwk..', 'kwwwwwk.',
+    'kwwwkkkk', 'kwkwk...', 'kk.kwk..', '....kk..',
+  ]);
+
+  // The back wall of the tank: rocks and fern fronds, a shade lighter than the wall (1), and a few
+  // glints on the glass (2). Painted once; the lamp lights them like everything else.
+  function hash(a, b) {
+    let h = (a * 374761393 + b * 668265263) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+    return (h ^ (h >>> 16)) >>> 0;
+  }
+  function paintDecor(ground, seed) {
+    const d = new Uint8Array(FB_W * FB_H);
+    const set = (x, y, v) => { if (x >= 2 && x < FB_W - 2 && y > TANK_TOP + 12 && y < ground[x]) d[y * FB_W + x] = v; };
+    for (let k = 0; k < 7; k++) {
+      const cx = 20 + (hash(k, seed + 1) % 360), w = 18 + (hash(k, seed + 2) % 34), h = 12 + (hash(k, seed + 3) % 30);
+      for (let x = cx - w; x <= cx + w; x++) {
+        const t = 1 - ((x - cx) * (x - cx)) / (w * w);
+        if (t <= 0 || x < 0 || x >= FB_W) continue;
+        const top = ground[x] - Math.round(h * Math.sqrt(t)) - (hash(x, k) % 3);
+        for (let y = top; y < ground[x]; y++) set(x, y, 1);
+      }
+    }
+    for (let k = 0; k < 9; k++) {
+      let x = 10 + (hash(k, seed + 7) % 380);
+      const base = ground[Math.min(399, x)];
+      const h = 30 + (hash(k, seed + 8) % 60);
+      const lean = (hash(k, seed + 9) & 1) ? 1 : -1;
+      for (let i = 0; i < h; i++) {
+        const xx = x + Math.round((lean * i * i) / (h * 3));
+        set(xx, base - i, 1);
+        if (i > 6 && i % 4 === 0) {
+          const leaf = 2 + ((h - i) >> 3);
+          for (let j = 1; j <= leaf; j++) { set(xx - j, base - i + (j >> 1), 1); set(xx + j, base - i + (j >> 1), 1); }
+        }
+      }
+    }
+    return d;
+  }
+
+  const SFX = { CLICK: 1, BIRTH: 2, EATEN: 4, BLOCK: 8, SPOT: 16, REFUGE: 32, DROWN: 64, FROZEN: 128, WIN: 256, LOSE: 512, WAVE: 1024, WINTER: 2048, FLOOD: 4096 };
+  const SPEEDS = [S.STEPS, S.STEPS * 3];
+
+  // ---- the game -----------------------------------------------------------------------------------
+  class Game {
+    constructor(seed) {
+      this.seed = seed >>> 0;
+      this.fb = new Fb();
+      this.queue = [];
+      this.mouse = [-1, -1];
+      this.drag = false;
+      this.scanlines = true;
+      this.touch = false;
+      this.sfx = 0;
+      this.outbox = [];
+      this.log = [];
+      this.feedback = null;
+      this.frameNo = 0;
+      this.results = [];
+      this.teach = 0;
+      this.fast = false;
+      this.start(0, true);
+    }
+
+    start(sc, card) {
+      this.scenario = sc;
+      this.W = S.create(sc, (this.seed + sc * 31 + this.results.length * 7) >>> 0);
+      S.takeEvents(this.W);
+      this.paused = false;
+      this.card = card ? { kind: 'scenario' } : null;
+      this.marks = [];
+      this.lastX = new Map();
+      this.startTraits = { legs: S.meanOf(this.W.herd, 'legs'), bulk: S.meanOf(this.W.herd, 'bulk') };
+      this.decor = paintDecor(this.W.ground, sc);
+      this.lastLampLog = -99;
+      if (sc === 0 && this.teach < 5) { this.teach = 1; this.teachT = 0; }
+      this.logEvent({ what: 'scenario', scenario: this.W.def.id });
+    }
+
+    logEvent(e) { this.log.push({ t: Math.round((this.W ? this.W.t : 0) / S.TICKS * 10) / 10, ...e }); }
+    push(ev) { this.queue.push(ev); }
+    typing() { return !!(this.feedback && this.feedback.mode === 'note'); }
+    holding() { return this.scenario === 0 && this.teach === 1 && !this.card; }
+
+    // ---- buttons along the bottom -----------------------------------------------------------------
+    buttons() {
+      const list = [];
+      let x = 4;
+      const y = 284, h = 13;
+      const add = (id, label, gap = 3, wide = 0) => {
+        const w = Math.max(wide, textWidth(label) + 8);
+        list.push({ id, label, x, y, w, h });
+        x += w + gap;
+      };
+      add('left', '←');
+      add('right', '→', 6);
+      add('beam', this.W.lamp.beam ? 'B NARROW' : 'B WIDE', 6, 55);
+      add('up', '↑ WATER');
+      add('down', '↓ WATER', 6);
+      add('pause', this.paused ? 'SPC GO' : 'SPC PAUSE', 3, 61);
+      add('fast', this.fast ? 'T FAST' : 'T NORMAL', 3, 55);
+      add('note', 'F NOTE');
+      return list;
+    }
+    buttonAt(x, y) {
+      for (const b of this.buttons()) if (x >= b.x - 1 && x < b.x + b.w + 1 && y >= b.y - 2 && y < b.y + b.h + 2) return b;
+      return null;
+    }
+
+    // ---- input ----------------------------------------------------------------------------------
+    handle(ev) {
+      if (ev.t === 'move') {
+        this.mouse = [ev.x, ev.y];
+        if (this.drag && !this.card && !this.feedback) this.lampTo(ev.x, false);
+        return;
+      }
+      if (ev.t === 'up') { this.drag = false; return; }
+      if (this.feedback) return this.handleBar(ev);
+      if (ev.t === 'key' && ev.code === 9) { this.scanlines = !this.scanlines; return; } // F2
+      if (this.card) return this.handleCard(ev);
+      if (ev.t === 'down' && ev.b === 0) {
+        const b = this.buttonAt(ev.x, ev.y);
+        if (b) return this.press(b.id);
+        if (ev.y >= TANK_TOP && ev.y <= TANK_BOT) { this.drag = true; this.lampTo(ev.x, true); }
+        return;
+      }
+      if (ev.t === 'key') {
+        const map = { 5: 'left', 6: 'right', 7: 'up', 8: 'down' };
+        if (map[ev.code]) this.press(map[ev.code]);
+        return;
+      }
+      if (ev.t === 'char') {
+        const c = ev.c.toLowerCase();
+        const map = { b: 'beam', ' ': 'pause', p: 'pause', t: 'fast', f: 'note', a: 'left', d: 'right', w: 'up', s: 'down' };
+        if (map[c]) this.press(map[c]);
+      }
+    }
+    lampTo(x, click) {
+      const W = this.W;
+      S.setLamp(W, clamp(x, S.LEFT, S.RIGHT));
+      if (click) this.sfx |= SFX.CLICK;
+      this.afterLamp();
+    }
+    afterLamp() {
+      if (this.teach === 1) { this.teach = 2; this.teachT = this.frameNo; }
+      const W = this.W;
+      if (W.t - this.lastLampLog > S.TICKS) { this.lastLampLog = W.t; this.logEvent({ what: 'lamp', x: W.lamp.target }); }
+    }
+    press(id) {
+      const W = this.W;
+      this.sfx |= SFX.CLICK;
+      if (id === 'left' || id === 'right') {
+        S.setLamp(W, W.lamp.target + (id === 'left' ? -24 : 24));
+        this.afterLamp();
+      } else if (id === 'beam') {
+        S.setBeam(W, W.lamp.beam ? 0 : 1);
+        this.logEvent({ what: 'beam', beam: W.lamp.beam ? 'narrow' : 'wide' });
+      } else if (id === 'up' || id === 'down') {
+        S.setWater(W, W.level + (id === 'up' ? 1 : -1));
+        this.logEvent({ what: 'water', level: W.level });
+      } else if (id === 'pause') {
+        this.paused = !this.paused;
+      } else if (id === 'fast') {
+        this.fast = !this.fast;
+      } else if (id === 'note') {
+        this.feedback = { mode: 'menu', text: '' };
+      }
+    }
+    handleCard(ev) {
+      const go = (ev.t === 'down' && ev.b === 0) || (ev.t === 'key' && ev.code === 2) || (ev.t === 'char' && ev.c === ' ');
+      if (ev.t === 'char' && ev.c.toLowerCase() === 'f') { this.feedback = { mode: 'menu', text: '' }; return; }
+      const c = this.card;
+      if (c.kind === 'end') {
+        if (ev.t === 'char') {
+          const k = ev.c.toLowerCase();
+          if (k === 'k' || k === 'c' || k === 'd') this.sendFeedback({ k: 'keep', c: 'change', d: 'drop' }[k], '');
+          if (k === 'n') this.feedback = { mode: 'note', text: '' };
+        }
+        if (ev.t === 'down' && ev.b === 0) {
+          for (const b of this.endButtons()) {
+            if (ev.x >= b.x && ev.x < b.x + b.w && ev.y >= b.y && ev.y < b.y + b.h) {
+              if (b.id === 'note') this.feedback = { mode: 'note', text: '' };
+              else if (b.id === 'again') { this.results = []; this.start(0, true); }
+              else this.sendFeedback(b.id, '');
+            }
+          }
+        }
+        return;
+      }
+      if (c.kind === 'scenario') {
+        if (go) { this.card = null; this.sfx |= SFX.CLICK; }
+        return;
+      }
+      if (c.kind === 'result') {
+        if (this.frameNo - c.at < 8) return; // a click meant for the tank shouldn't skip the card
+        if (ev.t === 'down' && ev.b === 0) {
+          for (const b of this.resultButtons()) {
+            if (ev.x >= b.x && ev.x < b.x + b.w && ev.y >= b.y && ev.y < b.y + b.h) return this.resultChoice(b.id);
+          }
+          return;
+        }
+        if (ev.t === 'char' && ev.c.toLowerCase() === 'r') return this.resultChoice('retry');
+        if (ev.t === 'key' && ev.code === 2) return this.resultChoice('next');
+      }
+    }
+    resultChoice(id) {
+      this.sfx |= SFX.CLICK;
+      if (id === 'retry') return this.start(this.scenario, true);
+      const next = this.scenario + 1;
+      if (next >= S.SCENARIOS.length) { this.card = { kind: 'end' }; this.logEvent({ what: 'end' }); return; }
+      this.start(next, true);
+    }
+    resultButtons() {
+      const ok = this.W.over === 'win';
+      const last = this.scenario + 1 >= S.SCENARIOS.length;
+      const list = [];
+      const y = 196;
+      if (!ok) list.push({ id: 'retry', label: 'R TRY AGAIN', x: 78, y, w: 100, h: 15 });
+      list.push({ id: 'next', label: last ? 'ENTER: END' : 'ENTER: NEXT', x: ok ? 140 : 188, y, w: 120, h: 15 });
+      return list;
+    }
+    endButtons() {
+      const y = 204;
+      return [
+        { id: 'keep', label: 'K KEEP', x: 66, y, w: 52, h: 15 },
+        { id: 'change', label: 'C CHANGE', x: 124, y, w: 64, h: 15 },
+        { id: 'drop', label: 'D DROP', x: 194, y, w: 52, h: 15 },
+        { id: 'note', label: 'N NOTE', x: 252, y, w: 52, h: 15 },
+        { id: 'again', label: 'PLAY AGAIN', x: 140, y: 230, w: 120, h: 15 },
+      ];
+    }
+
+    // ---- the feedback bar -------------------------------------------------------------------------
+    handleBar(ev) {
+      const f = this.feedback;
+      if (ev.t === 'key' && ev.code === 3) { this.feedback = null; return; }
+      if (f.mode === 'sent') { if (ev.t === 'key' || ev.t === 'char' || ev.t === 'down') this.feedback = null; return; }
+      if (f.mode === 'menu') {
+        if (ev.t === 'char') {
+          const k = ev.c.toLowerCase();
+          if (k === 'k') this.sendFeedback('keep', '');
+          else if (k === 'c') this.sendFeedback('change', '');
+          else if (k === 'd') this.sendFeedback('drop', '');
+          else if (k === 'n') f.mode = 'note';
+        }
+        if (ev.t === 'down' && ev.b === 0) {
+          for (const b of this.barButtons()) {
+            if (ev.x >= b.x && ev.x < b.x + b.w && ev.y >= b.y && ev.y < b.y + b.h) {
+              if (b.id === 'note') f.mode = 'note';
+              else if (b.id === 'back') this.feedback = null;
+              else this.sendFeedback(b.id, '');
+            }
+          }
+        }
+        return;
+      }
+      if (ev.t === 'char') { if (f.text.length < 200) f.text += ev.c; }
+      else if (ev.t === 'key' && ev.code === 4) f.text = f.text.slice(0, -1);
+      else if (ev.t === 'key' && ev.code === 2) { if (f.text.trim()) this.sendFeedback('note', f.text.trim()); else this.feedback = null; }
+    }
+    barButtons() {
+      const y = 112;
+      return [
+        { id: 'keep', label: 'K KEEP', x: 102, y, w: 44, h: 13 },
+        { id: 'change', label: 'C CHANGE', x: 150, y, w: 56, h: 13 },
+        { id: 'drop', label: 'D DROP', x: 210, y, w: 44, h: 13 },
+        { id: 'note', label: 'N NOTE', x: 258, y, w: 44, h: 13 },
+        { id: 'back', label: 'ESC', x: 306, y, w: 26, h: 13 },
+      ];
+    }
+    setNote(text) { if (this.feedback) { this.feedback.mode = 'note'; this.feedback.text = String(text).slice(0, 200); } }
+    sendFeedback(kind, text) {
+      this.outbox.push({ kind, text, scenario: this.W.def.id, state: this.stateLine() });
+      this.feedback = { mode: 'sent', text: kind === 'note' ? 'NOTE SAVED' : kind.toUpperCase() + ' SAVED', failed: false };
+      this.sfx |= SFX.CLICK;
+    }
+    stateLine() {
+      const W = this.W;
+      return `${W.def.id} day${W.day} herd${W.herd.length} stalkers${W.stalkers.length} legs${S.meanOf(W.herd, 'legs').toFixed(1)} bulk${S.meanOf(W.herd, 'bulk').toFixed(1)} gen${W.maxGen} lamp${W.lamp.x}/${W.lamp.beam ? 'narrow' : 'wide'} water${W.level}${W.over ? ' ' + W.over : ''}`;
+    }
+
+    // ---- one 15 FPS frame ---------------------------------------------------------------------------
+    frame() {
+      this.frameNo++;
+      for (const ev of this.queue.splice(0, this.queue.length)) this.handle(ev);
+      const W = this.W;
+      const run = !this.paused && !this.card && !this.feedback && !W.over;
+      if (run) {
+        W.hold = this.holding();
+        const n = this.fast ? SPEEDS[1] : SPEEDS[0];
+        for (let i = 0; i < n && !W.over; i++) { S.step(W); this.react(S.takeEvents(W)); }
+      }
+      if (this.teach === 2 && this.frameNo - this.teachT > 75) this.teach = 3;
+      if (this.teach === 4 && this.frameNo - this.teachT > 120) this.teach = 5;
+      this.marks = this.marks.filter((m) => this.frameNo - m.t < m.life);
+      this.draw();
+    }
+
+    react(events) {
+      const W = this.W;
+      for (const e of events) {
+        switch (e.k) {
+          case 'birth':
+            this.sfx |= SFX.BIRTH;
+            if (this.marks.length < 120) this.marks.push({ kind: 'birth', x: e.x, y: e.y - 6, t: this.frameNo, life: 10 });
+            break;
+          case 'death':
+            if (e.cause === 'eaten') this.sfx |= SFX.EATEN;
+            else if (e.cause === 'drowned') this.sfx |= SFX.DROWN;
+            else if (e.cause === 'frozen') this.sfx |= SFX.FROZEN;
+            if (e.cause !== 'old') this.marks.push({ kind: e.cause, x: e.x, y: e.y, t: this.frameNo, life: 40 });
+            break;
+          case 'stalker-death':
+            if (e.cause !== 'old') this.marks.push({ kind: e.cause, x: e.x, y: e.y, red: true, t: this.frameNo, life: 40 });
+            break;
+          case 'block': {
+            this.sfx |= SFX.BLOCK;
+            const word = !this.marks.some((m) => m.kind === 'block' && m.word && Math.abs(m.x - e.x) < 40);
+            this.marks.push({ kind: 'block', x: e.x, y: e.y - 14, word, t: this.frameNo, life: 18 });
+            break;
+          }
+          case 'spot': this.sfx |= SFX.SPOT; break;
+          case 'refuge': this.sfx |= SFX.REFUGE; this.marks.push({ kind: 'refuge', x: e.x, y: e.y, to: e.to, t: this.frameNo, life: 24 }); break;
+          case 'arrive':
+            this.sfx |= SFX.WAVE;
+            this.logEvent({ what: 'arrive', n: e.n, from: e.from ? 'right' : 'left' });
+            if (this.scenario === 0 && this.teach === 3) { this.teach = 4; this.teachT = this.frameNo; }
+            break;
+          case 'winter': this.sfx |= SFX.WINTER; break;
+          case 'flood': this.sfx |= SFX.FLOOD; break;
+          case 'over': {
+            const r = {
+              scenario: W.def.id, outcome: W.over, why: W.why, herd: W.herd.length, target: W.def.target, gen: W.maxGen,
+              legs: +S.meanOf(W.herd, 'legs').toFixed(1), bulk: +S.meanOf(W.herd, 'bulk').toFixed(1), deaths: { ...W.deaths },
+            };
+            this.results.push(r);
+            this.logEvent({ what: 'result', ...r });
+            this.sfx |= W.over === 'win' ? SFX.WIN : SFX.LOSE;
+            this.card = { kind: 'result', at: this.frameNo };
+            this.drag = false;
+            if (this.teach < 5) this.teach = 5;
+            break;
+          }
+          default: break;
+        }
+      }
+    }
+
+    // ---- drawing --------------------------------------------------------------------------------------
+    draw() {
+      this.drawTank();
+      if (!this.card) this.drawForecast();
+      this.drawTeach();
+      this.drawHud();
+      this.drawPanel();
+      if (this.card) this.drawCard();
+      if (this.feedback) this.drawBar();
+    }
+
+    drawTank() {
+      const fb = this.fb, W = this.W;
+      const lx = W.lamp.x, top = RAIL_Y + 9;
+      const g = W.ground;
+      // the back wall, lit where the beam falls (dithered between shades; no blending)
+      for (let x = 0; x < FB_W; x++) {
+        const gy = g[x];
+        for (let y = TANK_TOP; y < gy; y++) {
+          let shade = 0;
+          if (y > top) {
+            const px0 = lx + Math.trunc(((x - lx) * (S.BANK - top)) / Math.max(y - top, 3));
+            const L = S.lightAt(W, px0);
+            // L 0..5 -> 0..6 half-steps of shade
+            const h = L === 0 ? 0 : L === 1 ? 2 : L === 2 ? 3 : L === 3 ? 4 : 6;
+            const b = BAYER[(x & 1) + 2 * (y & 1)];
+            shade = clamp((h + (b >= 2 ? 1 : 0)) >> 1, 0, 3);
+          }
+          const dv = this.decor[y * FB_W + x];
+          if (dv === 1) shade = Math.min(3, shade + 1);
+          fb.px[y * FB_W + x] = dv === 2 && shade === 0 ? GLASS[0] : BACK[shade];
+        }
+        // the soil, with moss on top where it's dry
+        for (let y = gy; y <= TANK_BOT; y++) {
+          const d = y - gy;
+          let c;
+          if (d === 0) c = INK;
+          else if (d <= 2 && gy < W.waterY + 1) c = d === 1 ? MOSS[1] : MOSS[0];
+          else c = d < 6 ? SOIL[2] : d < 14 ? SOIL[1] : SOIL[0];
+          if (d > 2 && ((x * 13 + y * 7) % 23) === 0) c = SOIL[3];
+          fb.px[y * FB_W + x] = c;
+        }
+      }
+      // plants
+      const winter = W.winter;
+      for (let c = 0; c < S.NC; c++) {
+        const b = W.plants[c];
+        if (!b) continue;
+        const x = c * S.CELL;
+        const gy = g[x + 2];
+        const h = 1 + Math.floor((b * 9) / S.PLANT_MAX);
+        const ramp = winter ? [FROST[0], FROST[0], FROST[1], FROST[1]] : PLANT;
+        for (const [ox, k] of [[1, 0], [3, 1]]) {
+          const hh = Math.max(1, h - k * 2 + ((c + ox) & 1));
+          for (let i = 1; i <= hh; i++) fb.pset(x + ox, gy - i, i === hh ? ramp[3] : i > hh - 3 ? ramp[2] : ramp[1]);
+          if (hh >= 4) fb.pset(x + ox + (k ? -1 : 1), gy - hh + 2, ramp[2]);
+        }
+      }
+      // the water body, drawn before the creatures
+      const wy = W.waterY;
+      for (let x = 0; x < FB_W; x++) {
+        if (g[x] <= wy) continue;
+        for (let y = wy + 1; y < g[x]; y++) fb.px[y * FB_W + x] = (y - wy) > 12 && ((x + y) & 1) ? WATER[0] : WATER[1];
+      }
+      // creatures
+      for (const gz of W.herd) this.drawGrazer(gz);
+      for (const s of W.stalkers) this.drawStalker(s);
+      // the water over anything standing in it (a checkerboard of water, no blending)
+      for (let x = 0; x < FB_W; x++) {
+        if (g[x] <= wy) continue;
+        for (let y = wy + 1; y < g[x]; y++) {
+          const i = y * FB_W + x;
+          const v = fb.px[i];
+          if (v !== WATER[0] && v !== WATER[1] && ((x + y) & 1) === 0) fb.px[i] = WATER[1];
+        }
+        fb.px[wy * FB_W + x] = ((x + (this.frameNo >> 2)) % 9) === 0 ? WHITE : WATER[3];
+        if (wy + 1 < g[x]) fb.px[(wy + 1) * FB_W + x] = WATER[2];
+      }
+      // weather
+      if (W.winter) {
+        for (let i = 0; i < 70; i++) {
+          const x = (i * 97 + ((this.frameNo * (1 + (i & 1))) >> 1) * (i % 3 - 1)) % FB_W;
+          const y = TANK_TOP + ((i * 53 + this.frameNo * (1 + (i % 2))) % (TANK_BOT - TANK_TOP));
+          const xx = (x + FB_W) % FB_W;
+          if (y < g[xx]) fb.pset(xx, y, i % 4 ? SNOW : ICE);
+        }
+      }
+      if (W.flooding || (W.def.flood && W.day === W.def.flood[0] - 1)) {
+        for (let i = 0; i < 60; i++) {
+          const x = (i * 131 + this.frameNo * 2) % FB_W;
+          const y = TANK_TOP + ((i * 71 + this.frameNo * 9) % (TANK_BOT - TANK_TOP));
+          if (y < Math.min(g[x], W.waterY)) { fb.pset(x, y, WATER[3]); fb.pset(x - 1, y - 1, WATER[2]); }
+        }
+      }
+      this.drawMarks();
+      // the lamp and its rail
+      fb.rect(0, RAIL_Y, FB_W, 1, GLASS[0]);
+      fb.rect(0, RAIL_Y + 1, FB_W, 1, INK);
+      blit(fb, LAMP, lx - 7, RAIL_Y + 1, W.winter ? [GRAY[1], GRAY[2], AMBER[1], AMBER[2]] : [GRAY[1], GRAY[2], AMBER[2], AMBER[3]]);
+      if (W.lamp.beam) { fb.pset(lx - 1, RAIL_Y + 6, WHITE); fb.pset(lx, RAIL_Y + 6, WHITE); fb.pset(lx + 1, RAIL_Y + 6, WHITE); }
+      if (W.lamp.target !== lx) {
+        const tx = W.lamp.target;
+        for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [0, 0]]) fb.pset(tx + dx, RAIL_Y + dy, AMBER[3]);
+      }
+      // the glass
+      fb.rect(0, TANK_TOP, 1, TANK_BOT - TANK_TOP + 1, GLASS[1]);
+      fb.rect(1, TANK_TOP, 1, TANK_BOT - TANK_TOP + 1, GLASS[0]);
+      fb.rect(FB_W - 1, TANK_TOP, 1, TANK_BOT - TANK_TOP + 1, GLASS[1]);
+      fb.rect(FB_W - 2, TANK_TOP, 1, TANK_BOT - TANK_TOP + 1, GLASS[0]);
+    }
+
+    moving(c) {
+      const last = this.lastX.get(c.id);
+      this.lastX.set(c.id, c.x);
+      return last !== undefined && last !== c.x;
+    }
+    drawGrazer(gz) {
+      const fb = this.fb, W = this.W;
+      const x = clamp(px(gz.x) + ((gz.id * 5) % 7) - 3, 2, FB_W - 3), foot = W.ground[clamp(px(gz.x), 0, 399)];
+      // legs as long as the water it can stand in; body as wide as its bulk
+      const legH = 2 + gz.legs * 3, bw = 8 + gz.bulk, bh = 5 + (gz.bulk >> 1);
+      const by = foot - legH;
+      const x0 = x - (bw >> 1);
+      const walk = this.moving(gz) && (this.frameNo & 2);
+      const hungry = gz.e10 * 4 < S.maxE(gz);
+      const lit = S.lightAt(W, px(gz.x)) > 0;
+      let ramp = hungry ? [GRAY[0], GRAY[1], GRAY[2], GRAY[3]] : YOU;
+      if (!lit) ramp = [ramp[0], ramp[0], ramp[1], ramp[2]];
+      for (const [lx, lift] of [[x0 + 2, walk ? 1 : 0], [x0 + bw - 3, walk ? 0 : 1]]) {
+        for (let y = by; y < foot - (lift ? 1 : 0); y++) { fb.pset(lx, y, ramp[1]); fb.pset(lx + 1, y, INK); }
+        fb.pset(lx, foot - 1 - (lift ? 1 : 0), ramp[2]);
+      }
+      for (let yy = 0; yy < bh; yy++) {
+        const y = by - bh + yy;
+        const inset = (yy === 0 || yy === bh - 1) ? 1 : 0;
+        for (let xx = inset; xx < bw - inset; xx++) {
+          const edge = xx === inset || xx === bw - 1 - inset || yy === 0 || yy === bh - 1;
+          fb.pset(x0 + xx, y, edge ? INK : yy === 1 ? ramp[3] : yy >= bh - 2 ? ramp[1] : ramp[2]);
+        }
+      }
+      // head on the side it faces, lowered while eating
+      const f = gz.dir > 0;
+      const hx = f ? x0 + bw - 2 : x0 - 2;
+      const hy = by - bh - 1 + (gz.eating ? 3 : 0);
+      fb.rect(hx, hy, 4, 4, INK);
+      fb.rect(hx + 1, hy + 1, 2, 2, ramp[2]);
+      fb.pset(f ? hx + 2 : hx + 1, hy + 1, WHITE);
+      if (gz.flee && !gz.eating) { fb.pset(x, by - bh - 4, ramp[3]); fb.pset(x, by - bh - 5, ramp[3]); }
+      if (gz.balk) {
+        // stopped at water too deep for its legs: a little wave over its head
+        const wy = by - bh - 5, wx = x - 3;
+        for (let i = 0; i < 7; i++) fb.pset(wx + i, wy + ((i + (this.frameNo >> 2)) % 4 < 2 ? 0 : 1), WATER[3]);
+      }
+    }
+    drawStalker(s) {
+      const fb = this.fb, W = this.W;
+      const x = px(s.x), foot = W.ground[clamp(x, 0, 399)];
+      const lying = s.state === 'eat';
+      const legH = lying ? 1 : 2 + s.legs * 2;
+      const bw = 14, bh = 5;
+      const by = foot - legH;
+      const x0 = x - (bw >> 1);
+      const walk = this.moving(s) && (this.frameNo & 2);
+      const R = S.lightAt(W, x) > 0 ? HUNT : [HUNT[0], HUNT[0], HUNT[1], HUNT[2]];
+      for (const [lx, lift] of [[x0 + 1, walk ? 1 : 0], [x0 + 4, walk ? 0 : 1], [x0 + bw - 5, walk ? 1 : 0], [x0 + bw - 2, walk ? 0 : 1]]) {
+        for (let y = by; y < foot - (lift && legH > 2 ? 1 : 0); y++) fb.pset(lx, y, R[1]);
+      }
+      for (let yy = 0; yy < bh; yy++) {
+        const y = by - bh + yy;
+        for (let xx = 0; xx < bw; xx++) {
+          const edge = xx === 0 || xx === bw - 1 || yy === 0 || yy === bh - 1;
+          fb.pset(x0 + xx, y, edge ? INK : yy === 1 ? R[3] : yy === bh - 2 ? R[1] : R[2]);
+        }
+      }
+      // a ridge of spines
+      for (let xx = 2; xx < bw - 2; xx += 3) fb.pset(x0 + xx, by - bh - 1, INK);
+      // the head and its jaw: the jaw grows with the trait, and opens while hunting
+      const f = s.dir > 0 ? 1 : -1;
+      const hx = f > 0 ? x0 + bw - 1 : x0 - 4;
+      const hy = by - bh - 2;
+      fb.rect(hx, hy, 5, 5, INK);
+      fb.rect(hx + 1, hy + 1, 3, 3, R[2]);
+      fb.pset(f > 0 ? hx + 3 : hx + 1, hy + 1, WHITE);
+      const jl = 2 + s.jaw;
+      const open = s.state === 'hunt' && (this.frameNo & 4) ? 2 : 0;
+      for (let i = 0; i < jl; i++) {
+        const jx = f > 0 ? hx + 1 + i : hx + 3 - i;
+        fb.pset(jx, hy + 5 + open, INK);
+        fb.pset(jx, hy + 4 + open, i & 1 ? WHITE : HUNT[1]);
+        if (i >= 3) fb.pset(jx, hy + 4, INK);
+      }
+      // its gaze along the ground ahead: it reaches as far as the light lets it see, and no further
+      if (s.state === 'roam' || s.state === 'hunt') {
+        const gy = foot - 1;
+        for (let i = 3; i < 92; i++) {
+          const gx = x + f * i;
+          if (gx < 2 || gx > FB_W - 3) break;
+          const L = S.lightAt(W, gx);
+          if (i > (L > 0 ? 10 + L * 16 : 4)) break;
+          if (((i + (this.frameNo >> 1)) % 3) === 0) { const c = L > 0 ? HUNT[3] : HUNT[2]; fb.pset(gx, W.ground[gx] - 2, c); fb.pset(gx, W.ground[gx] - 3, c); }
+        }
+        void gy;
+      }
+      if (s.state === 'hunt' && s.target && !s.target.dead) {
+        // its line of sight to the one it has picked out
+        const tx = px(s.target.x), ty = W.ground[clamp(tx, 0, 399)] - 6 - s.target.legs * 3;
+        const n = Math.max(1, Math.abs(tx - hx) >> 1);
+        for (let i = 2; i < n; i += 2) {
+          const lx = hx + 2 + Math.round(((tx - hx - 2) * i) / n), ly = hy + 2 + Math.round(((ty - hy - 2) * i) / n);
+          if (((i >> 1) + (this.frameNo >> 1)) % 3) fb.pset(lx, ly, HUNT[2]);
+        }
+      }
+      if (s.state === 'hunt') fb.textShadow('!', x - 2, hy - 11, HUNT[3]);
+      else if (s.state === 'stun') fb.textShadow('*', x - 2, hy - 11, WHITE);
+      else if (s.state === 'roam' && s.scan < 0) fb.textShadow('?', x - 2, hy - 11, HUNT[2]);
+    }
+
+    drawMarks() {
+      const fb = this.fb;
+      for (const m of this.marks) {
+        const age = this.frameNo - m.t;
+        const rise = age >> 2;
+        if (m.kind === 'birth') {
+          const c = age < 5 ? YOU[3] : YOU[2];
+          const yy = m.y - 10 - rise;
+          fb.pset(m.x, yy, c); fb.pset(m.x - 1, yy, c); fb.pset(m.x + 1, yy, c); fb.pset(m.x, yy - 1, c); fb.pset(m.x, yy + 1, c);
+        } else if (m.kind === 'eaten') blit(fb, BONE, m.x - 3, m.y - 14 - rise, [HUNT[1], HUNT[2], HUNT[3], HUNT[3]]);
+        else if (m.kind === 'starved') blit(fb, SKULL, m.x - 3, m.y - 14 - rise, m.red ? [HUNT[0], HUNT[1], HUNT[2], HUNT[3]] : GRAY);
+        else if (m.kind === 'frozen') blit(fb, FLAKE, m.x - 3, m.y - 14 - rise, [ICE, ICE, SNOW, SNOW]);
+        else if (m.kind === 'drowned') blit(fb, BUBBLE, m.x - 3, m.y - 14 - rise * 2, [WATER[2], WATER[2], WATER[3], WATER[3]]);
+        else if (m.kind === 'block') {
+          const c = age < 8 ? WHITE : GRAY[3];
+          for (const [dx, dy] of [[-3, 0], [3, 0], [0, -3], [-2, -2], [2, -2], [-2, 2], [2, 2]]) fb.pset(m.x + dx, m.y - 8 + dy, c);
+          if (age < 16 && m.word) fb.textShadow('BLOCK', clamp(m.x - 14, 4, FB_W - 34), m.y - 40, c);
+        } else if (m.kind === 'refuge') {
+          const r = 2 + (age >> 2);
+          for (let dx = -r; dx <= r; dx += 2) fb.pset(m.to !== undefined ? m.to + dx : m.x + dx, m.y, WATER[3]);
+        }
+      }
+    }
+
+    drawForecast(x0 = 6, y0 = RAIL_Y + 12) {
+      const fb = this.fb, W = this.W, def = W.def;
+      const items = [];
+      def.stalkers.forEach((s, i) => { if (!W.spawned[i]) items.push({ day: s.day, kind: 'wave', s }); });
+      if (def.winter && W.day < def.winter[1]) items.push({ day: def.winter[0], kind: 'winter', end: def.winter[1] });
+      if (def.flood && W.day < def.flood[1]) items.push({ day: def.flood[0], kind: 'flood', end: def.flood[1] });
+      items.sort((a, b) => a.day - b.day);
+      let y = y0;
+      for (const it of items.slice(0, 4)) {
+        const now = it.kind !== 'wave' && W.day >= it.day;
+        const soon = !now && it.day - W.t / S.DAY <= 1;
+        const c = now ? WHITE : soon ? AMBER[3] : DIM;
+        let x = x0;
+        const head = now ? 'NOW' : `DAY ${it.day}`;
+        fb.textShadow(head, x, y, c);
+        x += textWidth(head) + 5;
+        if (it.kind === 'wave') {
+          const arrow = it.s.from ? '←' : '→';
+          // which side they come in from, how many, how big a mouth
+          fb.textShadow(it.s.from ? `${arrow}` : `${arrow}`, x, y, HUNT[3]);
+          x += 8;
+          for (let k = 0; k < it.s.n; k++) {
+            blit(fb, MINI_STALKER, x, y + 1, HUNT, !!it.s.from);
+            const jaw = it.s.jaw[1];
+            for (let j = 0; j < (jaw >> 1); j++) { const jx = it.s.from ? x - 1 - j : x + 10 + j; fb.pset(jx, y + 4, WHITE); fb.pset(jx, y + 5, INK); }
+            x += 13 + (jaw >> 1);
+          }
+          fb.textShadow(it.s.from ? 'RIGHT' : 'LEFT', x + 2, y, DIM);
+        } else {
+          fb.textShadow(it.kind === 'winter' ? 'WINTER' : 'FLOOD', x, y, it.kind === 'winter' ? SNOW : WATER[3]);
+        }
+        y += 10;
+      }
+    }
+
+    // The guided first minute: words name the goal and the controls only.
+    drawTeach() {
+      if (this.scenario !== 0 || this.card) return;
+      const fb = this.fb, W = this.W;
+      const bob = (this.frameNo >> 3) & 1;
+      const label = (s, x, y, c) => {
+        const w = textWidth(s) + 6;
+        const lx = clamp(x - (w >> 1), 2, FB_W - w - 2);
+        fb.rect(lx, y - 2, w, 11, UI0);
+        fb.frame(lx, y - 2, w, 11, AMBER[1]);
+        fb.text(s, lx + 3, y, c);
+      };
+      if (this.teach === 1) {
+        const hx = Math.round(S.meanOf(W.herd, 'x') / S.SUB);
+        label(this.touch ? 'TAP HERE' : 'CLICK HERE', hx, 150 + bob, AMBER[3]);
+        for (let i = 0; i < 5; i++) { fb.pset(hx - 4 + i, 164 + bob + i, AMBER[3]); fb.pset(hx + 4 - i, 164 + bob + i, AMBER[3]); }
+        label(this.touch ? 'TAP THE TANK: MOVE THE LAMP' : 'CLICK THE TANK OR ← →: MOVE THE LAMP', 200, 60, TEXT);
+      } else if (this.teach === 4) {
+        label(this.touch ? 'B: BEAM   ↑ ↓: WATER' : 'B: BEAM   ↑ ↓: WATER', 120, 270 - bob, TEXT);
+      }
+    }
+
+    goalText() {
+      const W = this.W, d = W.def;
+      return `KEEP ${d.target} ALIVE TO DAY ${d.days}`;
+    }
+
+    drawHud() {
+      const fb = this.fb, W = this.W;
+      fb.rect(0, 0, FB_W, 13, UI0);
+      fb.rect(0, 13, FB_W, 1, UI1);
+      const left = `${this.scenario + 1}/${S.SCENARIOS.length} ${W.def.name}`;
+      fb.textShadow(left, 4, 3, DIM);
+      fb.textShadow(this.goalText(), 4 + textWidth(left) + 10, 3, TEXT);
+      const day = `DAY ${Math.min(W.day, W.def.days)}/${W.def.days}`;
+      const herd = `${W.herd.length}`;
+      let rx = FB_W - 4 - textWidth(day);
+      fb.textShadow(day, rx, 3, W.winter ? SNOW : TEXT);
+      rx -= textWidth(herd) + 12;
+      fb.textShadow(herd, rx, 3, W.herd.length >= W.def.target ? YOU[3] : HUNT[3]);
+      // a tiny grazer beside the count
+      blit(fb, HERD_ICON, rx - 11, 2, YOU);
+      // the bottom bar
+      fb.rect(0, 280, FB_W, 20, UI0);
+      fb.rect(0, 280, FB_W, 1, UI1);
+      const hover = this.touch ? null : this.buttonAt(this.mouse[0], this.mouse[1]);
+      for (const b of this.buttons()) {
+        const on = (b.id === 'pause' && this.paused) || (b.id === 'fast' && this.fast) || (b.id === 'beam' && W.lamp.beam);
+        const fill = on ? UI3 : hover && hover.id === b.id ? UI2 : UI1;
+        fb.bevel(b.x, b.y, b.w, b.h, fill, on ? 12 : UI2, INK);
+        fb.text(b.label, b.x + 4, b.y + 3, on ? WHITE : TEXT);
+      }
+      // the water level, as a little gauge beside its buttons
+      const up = this.buttons().find((b) => b.id === 'up');
+      if (up) {
+        const gx = up.x - 4;
+        for (let l = 0; l < S.WATER_LEVELS; l++) fb.pset(gx, 295 - l * 2, l <= W.level ? WATER[3] : UI2);
+      }
+      if (this.paused && !this.card) fb.textCenter('PAUSED', FB_W >> 1, 120, AMBER[3]);
+    }
+
+    drawPanel() {
+      const fb = this.fb, W = this.W;
+      const y0 = 258;
+      fb.rect(0, y0, FB_W, 22, UI0);
+      fb.rect(0, y0, FB_W, 1, UI1);
+      const tr = S.traits(W);
+      const hist = (label, x, counts, jawLine, ticks, snow = -1) => {
+        fb.text(label, x, y0 + 4, DIM);
+        const bx = x + textWidth(label) + 4;
+        const max = Math.max(4, ...counts);
+        for (let v = 0; v <= S.MAXT; v++) {
+          const h = counts[v] ? Math.max(1, Math.round((counts[v] * 14) / max)) : 0;
+          const xx = bx + v * 5;
+          fb.rect(xx, y0 + 18, 4, 1, UI1);
+          if (h) {
+            const red = jawLine >= 0 && v <= jawLine, ice = !red && snow >= 0 && v < snow;
+            fb.rect(xx, y0 + 18 - h, 4, h, red ? HUNT[1] : ice ? WATER[1] : YOU[2]);
+            fb.rect(xx, y0 + 18 - h, 4, 1, red ? HUNT[3] : ice ? ICE : YOU[3]);
+          }
+          if (ticks === v) { fb.rect(xx, y0 + 1, 4, 3, INK); fb.rect(xx + 1, y0 + 1, 2, 2, HUNT[2]); fb.pset(xx + 3, y0 + 3, WHITE); }
+          if (snow === v) { fb.pset(xx + 1, y0 + 1, SNOW); fb.pset(xx + 2, y0 + 2, SNOW); fb.pset(xx + 1, y0 + 3, SNOW); fb.pset(xx, y0 + 2, SNOW); fb.pset(xx + 2, y0 + 1, ICE); fb.pset(xx, y0 + 3, ICE); }
+        }
+        return bx + (S.MAXT + 1) * 5;
+      };
+      // bars at or under a danger line are drawn dark: under the biggest stalker jaw, and (in or
+      // just before winter) under the bulk the cold spares
+      const cold = W.def.winter && W.t / S.DAY >= W.def.winter[0] - 3 && W.day < W.def.winter[1];
+      let x = hist('LEGS', 4, tr.legs, -1, tr.stalkLegs);
+      x = hist('BULK', x + 8, tr.bulk, W.sw.jaw ? tr.stalkJaw : -1, W.sw.jaw ? tr.stalkJaw : -1, cold ? S.COLD_BULK : -1);
+      // deaths, by cause
+      x += 10;
+      const d = W.deaths;
+      const tally = [[SKULL, GRAY, d.starved], [BONE, [HUNT[1], HUNT[2], HUNT[3], HUNT[3]], d.eaten], [BUBBLE, [WATER[2], WATER[2], WATER[3], WATER[3]], d.drowned], [FLAKE, [ICE, ICE, SNOW, SNOW], d.frozen]];
+      for (const [spr, ramp, n] of tally) {
+        blit(fb, spr, x, y0 + 4, ramp);
+        const s = String(n);
+        fb.text(s, x + 9, y0 + 4, n ? TEXT : UI2);
+        x += 11 + textWidth(s) + 6;
+      }
+      const gen = `GEN ${W.maxGen}`;
+      fb.text(gen, FB_W - 4 - textWidth(gen), y0 + 4, DIM);
+      const st = `${W.stalkers.length}`;
+      const sx = FB_W - 4 - textWidth(gen) - 12 - textWidth(st);
+      blit(fb, MINI_STALKER, sx - 13, y0 + 5, HUNT);
+      fb.text(st, sx, y0 + 4, W.stalkers.length ? HUNT[3] : UI2);
+    }
+
+    panel(x, y, w, h) {
+      this.fb.dither(0, 14, FB_W, 244, INK);
+      this.fb.bevel(x, y, w, h, UI0, UI2, UI1);
+    }
+    drawCard() {
+      const fb = this.fb, W = this.W, c = this.card;
+      const cx = FB_W >> 1;
+      if (c.kind === 'scenario') {
+        const n = W.def.stalkers.length + (W.def.winter ? 1 : 0) + (W.def.flood ? 1 : 0);
+        const h = 92 + n * 10;
+        this.panel(70, 80, 260, h);
+        fb.textCenter(this.scenario === 0 ? 'SELECTION' : `${this.scenario + 1}/${S.SCENARIOS.length}`, cx, 90, this.scenario === 0 ? YOU[3] : DIM);
+        fb.textCenter(W.def.name, cx, 106, TEXT);
+        fb.textCenter(this.goalText(), cx, 122, AMBER[3]);
+        this.drawForecast(96, 140);
+        fb.textCenter(this.touch ? 'TAP TO START' : 'CLICK OR ENTER TO START', cx, 80 + h - 18, DIM);
+        return;
+      }
+      if (c.kind === 'result') {
+        const ok = W.over === 'win';
+        this.panel(60, 82, 280, 136);
+        const head = ok ? 'THE LINE LIVES' : W.why === 'extinct' ? 'THE LINE IS GONE' : 'TOO FEW LEFT';
+        fb.textCenter(head, cx, 92, ok ? YOU[3] : HUNT[3]);
+        fb.textCenter(`${W.herd.length} ALIVE, ${W.def.target} NEEDED   GEN ${W.maxGen}`, cx, 108, TEXT);
+        // how the line changed: start -> end
+        const a = this.startTraits;
+        const legs = S.meanOf(W.herd, 'legs'), bulk = S.meanOf(W.herd, 'bulk');
+        const fmt = (v) => v.toFixed(1);
+        fb.text('LEGS', 96, 126, DIM); fb.text(`${fmt(a.legs)} → ${W.herd.length ? fmt(legs) : '-'}`, 128, 126, TEXT);
+        fb.text('BULK', 210, 126, DIM); fb.text(`${fmt(a.bulk)} → ${W.herd.length ? fmt(bulk) : '-'}`, 242, 126, TEXT);
+        // deaths by cause
+        const d = W.deaths;
+        let x = 92;
+        for (const [spr, ramp, n] of [[SKULL, GRAY, d.starved], [BONE, [HUNT[1], HUNT[2], HUNT[3], HUNT[3]], d.eaten], [BUBBLE, [WATER[2], WATER[2], WATER[3], WATER[3]], d.drowned], [FLAKE, [ICE, ICE, SNOW, SNOW], d.frozen]]) {
+          blit(fb, spr, x, 146, ramp);
+          fb.text(String(n), x + 8, 145, n ? TEXT : UI2);
+          x += 56;
+        }
+        const hover = this.touch ? null : this.mouse;
+        for (const b of this.resultButtons()) {
+          const on = hover && hover[0] >= b.x && hover[0] < b.x + b.w && hover[1] >= b.y && hover[1] < b.y + b.h;
+          fb.bevel(b.x, b.y, b.w, b.h, on ? UI2 : UI1, UI2, INK);
+          fb.text(b.label, b.x + ((b.w - textWidth(b.label)) >> 1), b.y + 4, TEXT);
+        }
+        return;
+      }
+      if (c.kind === 'end') {
+        this.panel(50, 62, 300, 192);
+        fb.textCenter('END OF THE DEMO', cx, 72, YOU[3]);
+        let y = 90;
+        for (const r of this.lastResults()) {
+          const name = S.SCENARIOS.find((s) => s.id === r.scenario).name;
+          fb.text(name, 70, y, TEXT);
+          fb.text(r.outcome === 'win' ? 'LIVED' : r.why === 'extinct' ? 'GONE' : 'TOO FEW', 174, y, r.outcome === 'win' ? YOU[3] : HUNT[3]);
+          fb.text(`L${r.legs.toFixed(1)} B${r.bulk.toFixed(1)}`, 250, y, DIM);
+          y += 11;
+        }
+        fb.textCenter('KEEP IT, CHANGE IT OR DROP IT?', cx, 188, DIM);
+        const hover = this.touch ? null : this.mouse;
+        for (const b of this.endButtons()) {
+          const on = hover && hover[0] >= b.x && hover[0] < b.x + b.w && hover[1] >= b.y && hover[1] < b.y + b.h;
+          fb.bevel(b.x, b.y, b.w, b.h, on ? UI2 : UI1, UI2, INK);
+          fb.text(b.label, b.x + ((b.w - textWidth(b.label)) >> 1), b.y + 4, TEXT);
+        }
+      }
+    }
+    lastResults() {
+      const by = new Map();
+      for (const r of this.results) by.set(r.scenario, r);
+      return Array.from(by.values());
+    }
+    drawBar() {
+      const fb = this.fb, f = this.feedback;
+      fb.bevel(40, 106, 320, 26, UI0, UI2, INK);
+      if (f.mode === 'menu') {
+        fb.text('FEEDBACK', 48, 115, DIM);
+        for (const b of this.barButtons()) {
+          fb.bevel(b.x, b.y, b.w, b.h, UI1, UI2, INK);
+          fb.text(b.label, b.x + 4, b.y + 3, TEXT);
+        }
+      } else if (f.mode === 'note') {
+        const shown = f.text.length > 44 ? f.text.slice(-44) : f.text;
+        fb.text('NOTE:', 48, 115, DIM);
+        fb.text(shown + ((this.frameNo >> 3) & 1 ? '_' : ' '), 84, 115, TEXT);
+        fb.text(this.touch ? '' : 'ENTER', 320, 123, DIM);
+      } else {
+        fb.text(f.failed ? 'NOT SAVED (KEPT IN THIS BROWSER)' : f.text, 48, 115, f.failed ? HUNT[3] : YOU[3]);
+      }
+    }
+  }
+
+  function create(seed) {
+    const g = new Game(seed >>> 0);
+    let out = null, outN = 0;
+    return {
+      game: g,
+      FB_W, FB_H,
+      move: (x, y) => g.push({ t: 'move', x, y }),
+      button: (b, down, x, y) => g.push({ t: down ? 'down' : 'up', b, x, y }),
+      key: (code) => g.push({ t: 'key', code }),
+      char: (code) => { if (code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)) g.push({ t: 'char', c: String.fromCodePoint(code) }); },
+      frame: () => g.frame(),
+      present: (n) => {
+        n = Math.max(1, n);
+        if (!out || outN !== n) { out = new Uint8ClampedArray(FB_W * n * FB_H * n * 4); outN = n; }
+        g.fb.present(new Uint32Array(out.buffer), n, g.scanlines);
+        return out;
+      },
+      cursor: (n) => {
+        const s = POINTER, w = s.w * n, h = s.h * n;
+        const p = new Uint8ClampedArray(w * h * 4);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          const c = s.px[Math.floor(y / n) * s.w + Math.floor(x / n)];
+          if (!c) continue;
+          const v = PAL[c === 1 ? INK : WHITE], o = (y * w + x) * 4;
+          p[o] = (v >> 16) & 255; p[o + 1] = (v >> 8) & 255; p[o + 2] = v & 255; p[o + 3] = 255;
+        }
+        return { px: p, w, h };
+      },
+      pause: () => { if (!g.card && !g.feedback) g.paused = true; },
+      typing: () => g.typing(),
+      setNote: (t) => g.setNote(t),
+      setTouch: (on) => { g.touch = !!on; },
+      takeSfx: () => { const s = g.sfx; g.sfx = 0; return s; },
+      takeOutbox: () => g.outbox.splice(0, g.outbox.length),
+      takeLog: () => g.log.splice(0, g.log.length),
+      noteFailed: () => { if (g.feedback && g.feedback.mode === 'sent') g.feedback.failed = true; },
+      state: () => g.stateLine(),
+    };
+  }
+
+  return { create, SFX, FB_W, FB_H };
+})();
+
+if (typeof module !== 'undefined') module.exports = Selection;
+
+</script>
+<script>
+{
+  // The page around Selection (after quiet-survey/web-js/shell.js):
+  //  - the 400x300 frame at the largest whole-number scale N in true physical pixels, centred
+  //    on black; on a phone held upright it is drawn turned a quarter, pixel for pixel, so it
+  //    fills the long side (turn the phone left to play),
+  //  - mouse, touch and key input latched in order and mapped back through the turn,
+  //  - a steady 15 FPS clock that stops when the page is hidden,
+  //  - a few quiet sound effects (no soundtrack in this page),
+  //  - feedback and the play log saved to this artifact's store (autopilot/kit/store.js).
+  const TICK_MS = 1000 / 15;
+  const canvas = document.getElementById('screen');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const noteBox = document.getElementById('note');
+  const noteForm = document.getElementById('noteform');
+  const coarse = matchMedia('(pointer: coarse)').matches;
+
+  const w = Selection.create((Math.random() * 0xffffffff) >>> 0);
+  const FB_W = w.FB_W, FB_H = w.FB_H;
+  if (coarse) w.setTouch(true);
+
+  const BUILD = 'selection 71aadce';
+  const store = ArcadeStore.create({ game: 'selection', build: BUILD, onFail: () => w.noteFailed() });
+
+  let N = 1, offX = 0, offY = 0, dpr = 1, turned = false, image = null, typingOnPhone = false, touchMode = coarse;
+
+  function screenPx() {
+    const d = window.devicePixelRatio || 1;
+    return [Math.max(1, Math.round(window.innerWidth * d)), Math.max(1, Math.round(window.innerHeight * d)), d];
+  }
+  function layout() {
+    if (typingOnPhone) return;
+    const [W, H, d] = screenPx();
+    dpr = d;
+    canvas.width = W;
+    canvas.height = H;
+    canvas.style.width = W / dpr + 'px';
+    canvas.style.height = H / dpr + 'px';
+    turned = touchMode && H > W;
+    const along = turned ? H : W, across = turned ? W : H;
+    N = Math.max(1, Math.min(Math.floor(along / FB_W), Math.floor(across / FB_H)));
+    const iw = turned ? FB_H * N : FB_W * N, ih = turned ? FB_W * N : FB_H * N;
+    offX = Math.floor((W - iw) / 2);
+    offY = Math.floor((H - ih) / 2);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    image = ctx.createImageData(iw, ih);
+    makeCursor();
+    draw();
+  }
+  function draw() {
+    const src = w.present(N);
+    if (!turned) {
+      image.data.set(src);
+    } else {
+      // a quarter turn clockwise, whole pixels: the frame's top runs down the right edge
+      const s = new Uint32Array(src.buffer), d = new Uint32Array(image.data.buffer);
+      const SW = FB_W * N, SH = FB_H * N;
+      for (let sy = 0; sy < SH; sy++) {
+        const dx = SH - 1 - sy;
+        let si = sy * SW;
+        for (let sx = 0; sx < SW; sx++) d[sx * SH + dx] = s[si++];
+      }
+    }
+    ctx.putImageData(image, offX, offY);
+  }
+  // The pointer is the OS cursor, made from the game's pointer sprite at scale N; it is never
+  // drawn into the frame. A turned frame keeps the plain arrow.
+  function makeCursor() {
+    canvas.style.cursor = '';
+    if (turned) return;
+    const { px, w: cw, h: ch } = w.cursor(N);
+    const c = document.createElement('canvas');
+    c.width = cw;
+    c.height = ch;
+    c.getContext('2d').putImageData(new ImageData(px, cw, ch), 0, 0);
+    const url = c.toDataURL('image/png');
+    canvas.style.cursor = `image-set(url("${url}") ${dpr}x) 0 0, auto`;
+    if (!canvas.style.cursor) canvas.style.cursor = `-webkit-image-set(url("${url}") ${dpr}x) 0 0, auto`;
+    if (!canvas.style.cursor) canvas.style.cursor = `url("${url}") 0 0, auto`;
+  }
+  window.addEventListener('resize', layout);
+  window.addEventListener('orientationchange', () => setTimeout(layout, 50));
+
+  // ---- input ----------------------------------------------------------------------------------
+  function logical(e) {
+    const px = e.clientX * dpr - offX, py = e.clientY * dpr - offY;
+    if (!turned) return [Math.floor(px / N), Math.floor(py / N)];
+    return [Math.floor(py / N), Math.floor((FB_H * N - 1 - px) / N)];
+  }
+  canvas.addEventListener('pointermove', (e) => { const [x, y] = logical(e); w.move(x, y); });
+  canvas.addEventListener('pointerdown', (e) => {
+    const t = e.pointerType === 'touch' || e.pointerType === 'pen';
+    if (t !== touchMode && (t || !coarse)) { touchMode = t; w.setTouch(t); layout(); }
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    if (!touchMode) canvas.focus();
+    const [x, y] = logical(e);
+    w.move(x, y);
+    w.button(e.button === 2 ? 2 : 0, 1, x, y);
+    noteKeyboard(true);
+    gesture();
+    e.preventDefault();
+  });
+  canvas.addEventListener('pointerup', (e) => { const [x, y] = logical(e); w.button(e.button === 2 ? 2 : 0, 0, x, y); noteKeyboard(true); });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  const SPECIAL = { Enter: 2, NumpadEnter: 2, Escape: 3, Backspace: 4, ArrowLeft: 5, ArrowRight: 6, ArrowUp: 7, ArrowDown: 8, F2: 9 };
+  window.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target === noteBox) {
+      if (e.key === 'Escape') { w.key(3); noteKeyboard(false); }
+      return;
+    }
+    const code = SPECIAL[e.code] ?? SPECIAL[e.key];
+    if (code) {
+      e.preventDefault();
+      if (!e.repeat || code === 4 || code === 5 || code === 6) w.key(code);
+    } else if (e.key.length === 1) {
+      e.preventDefault();
+      if (!e.repeat || w.typing()) w.char(e.key.codePointAt(0));
+    } else {
+      return;
+    }
+    gesture();
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) w.pause(); });
+
+  // A note on a phone: the hidden text box brings up the keyboard (focus only works in a tap).
+  function noteKeyboard(tapped) {
+    if (!touchMode) return;
+    if (w.typing()) {
+      if (!typingOnPhone) { typingOnPhone = true; noteBox.value = ''; }
+      if (tapped && document.activeElement !== noteBox) { try { noteBox.focus({ preventScroll: true }); } catch (_) { noteBox.focus(); } }
+    } else if (typingOnPhone) {
+      typingOnPhone = false;
+      noteBox.blur();
+      noteBox.value = '';
+      layout();
+    }
+  }
+  noteBox.addEventListener('input', () => w.setNote(noteBox.value));
+  noteForm.addEventListener('submit', (e) => { e.preventDefault(); w.setNote(noteBox.value); w.key(2); noteKeyboard(false); });
+
+  // ---- saving feedback and the play log -------------------------------------------------------
+  function save() {
+    for (const entry of w.takeOutbox()) {
+      entry.input = touchMode ? 'touch' : 'mouse';
+      entry.screen = `${window.innerWidth}x${window.innerHeight} @${dpr} N=${N}${turned ? ' turned' : ''}`;
+      store.feedback(entry);
+    }
+    const log = w.takeLog();
+    for (const ev of log) {
+      store.play(ev);
+      if (ev.what === 'result' || ev.what === 'end') store.flush();
+    }
+  }
+  window.addEventListener('pagehide', () => store.flush());
+
+  // ---- quiet sound effects: soft plucks and drips, like a glass tank in a quiet room ----------
+  let ac = null;
+  const VOL = 0.5;
+  function gesture() {
+    try {
+      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+    } catch (_) {}
+  }
+  function tone(freq, start, dur, vol, type = 'sine', to = freq) {
+    const t = ac.currentTime + start;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
+    g.gain.setValueAtTime(vol * VOL, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(ac.destination);
+    o.start(t);
+    o.stop(t + dur + 0.02);
+  }
+  function noise(start, dur, vol, cutoff) {
+    const t = ac.currentTime + start;
+    const len = Math.floor(ac.sampleRate * dur);
+    const buf = ac.createBuffer(1, len, ac.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    f.type = 'lowpass';
+    f.frequency.value = cutoff;
+    g.gain.value = vol * VOL;
+    s.buffer = buf;
+    s.connect(f).connect(g).connect(ac.destination);
+    s.start(t);
+  }
+  const X = Selection.SFX;
+  let lastBirth = 0;
+  function sfx(bits) {
+    if (!ac || ac.state !== 'running' || !bits) return;
+    const now = ac.currentTime;
+    if (bits & X.CLICK) tone(1800, 0, 0.02, 0.012, 'square');
+    if ((bits & X.BIRTH) && now - lastBirth > 0.18) { lastBirth = now; tone(1320 + Math.random() * 300, 0, 0.06, 0.008, 'triangle'); }
+    if (bits & X.SPOT) noise(0, 0.08, 0.012, 1800);
+    if (bits & X.EATEN) { tone(140, 0, 0.12, 0.04, 'square', 70); noise(0, 0.1, 0.02, 600); }
+    if (bits & X.BLOCK) { tone(900, 0, 0.04, 0.025, 'square', 700); tone(600, 0.04, 0.05, 0.02, 'square', 500); }
+    if (bits & X.REFUGE) tone(420, 0, 0.12, 0.02, 'sine', 300);
+    if (bits & X.DROWN) { tone(500, 0, 0.08, 0.02, 'sine', 900); tone(600, 0.09, 0.08, 0.015, 'sine', 1100); }
+    if (bits & X.FROZEN) tone(2200, 0, 0.18, 0.012, 'sine', 1600);
+    if (bits & X.WAVE) { tone(220, 0, 0.18, 0.03, 'triangle', 200); tone(165, 0.2, 0.25, 0.03, 'triangle', 150); }
+    if (bits & X.WINTER) noise(0, 1.2, 0.02, 900);
+    if (bits & X.FLOOD) noise(0, 1.4, 0.03, 400);
+    if (bits & X.WIN) { tone(523, 0, 0.12, 0.03, 'triangle'); tone(659, 0.12, 0.12, 0.03, 'triangle'); tone(784, 0.24, 0.24, 0.03, 'triangle'); }
+    if (bits & X.LOSE) tone(220, 0, 0.5, 0.04, 'triangle', 130);
+  }
+
+  // For tests: #debug exposes the game as window.sel, and window.selStep(n) runs n frames.
+  if (location.hash === '#debug') {
+    window.sel = w;
+    window.selStep = (n = 1) => { for (let i = 0; i < n; i++) { w.frame(); sfx(w.takeSfx()); save(); } draw(); };
+    window.selLayout = () => ({ N, turned, offX, offY, dpr });
+  }
+
+  // ---- the 15 FPS loop --------------------------------------------------------------------------
+  layout();
+  let last = performance.now(), acc = 0;
+  function loop(now) {
+    acc = Math.min(acc + (now - last), 250);
+    last = now;
+    let ran = false;
+    while (acc >= TICK_MS) {
+      acc -= TICK_MS;
+      w.frame();
+      sfx(w.takeSfx());
+      save();
+      noteKeyboard(false);
+      ran = true;
+    }
+    if (ran) draw();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+
+</script>
+</body>
+</html>

@@ -95,7 +95,7 @@ const SelSim = (() => {
       const bulk = h.bulk[0] + (r() % (h.bulk[1] - h.bulk[0] + 1));
       const x = h.x[0] + (r() % (h.x[1] - h.x[0]));
       const g = grazer(W, x, legs, bulk, 0);
-      g.e10 = (maxE(g) * 8) / 10 | 0;
+      g.e10 = maxE(g) - 10;
       g.age = r() % 300;
       W.herd.push(g);
     }
@@ -103,7 +103,7 @@ const SelSim = (() => {
   }
   function grazer(W, x, legs, bulk, gen) {
     return { id: W.nextId++, x: x * SUB, dir: W.rand() & 1 ? 1 : -1, legs, bulk, e10: 0, age: 0, gen,
-      tx: -1, scan: W.rand() % 6, drown: 0, flee: 0, blocked: 0, eating: 0, life: 640 + (W.rand() % 320) };
+      tx: -1, scan: W.rand() % 6, drown: 0, flee: 0, blocked: 0, eating: 0, balk: 0, life: 640 + (W.rand() % 320) };
   }
   function stalker(W, x, legs, jaw, gen) {
     return { id: W.nextId++, x: x * SUB, dir: -1, legs, jaw, e10: 6000, age: 0, gen, state: 'roam',
@@ -252,7 +252,7 @@ const SelSim = (() => {
   function stepGrazer(W, g) {
     g.age++;
     if (g.age > g.life) return kill(W, g, 'old');
-    const cold = W.winter && W.sw.cold ? Math.max(0, 4 - g.bulk) * 8 : 0;
+    const cold = W.winter && W.sw.cold ? Math.max(0, 4 - g.bulk) * 6 : 0;
     g.e10 -= 8 + g.legs * 2 + g.bulk * 2 + cold;
     if (g.e10 <= 0) return kill(W, g, W.winter && W.sw.cold && cold > 0 ? 'frozen' : 'starved');
     const x = px(g.x), reach = reachG(g), spd = speedG(g);
@@ -266,6 +266,7 @@ const SelSim = (() => {
     }
     g.drown = 0;
     if (g.blocked > 0) g.blocked--;
+    if (g.balk > 0) g.balk--;
     // danger: a stalker hunting nearby
     let threat = null, td = 1e9;
     const starving = g.e10 < (maxE(g) * 4) / 10;
@@ -331,9 +332,12 @@ const SelSim = (() => {
         g.eating = 4;
         return;
       }
-      if (g.tx >= 0) { if (moveToward(W, g, g.tx * SUB + 8, spd, reach)) g.e10 -= g.bulk * 2; return; }
+      if (g.tx >= 0) { if (moveToward(W, g, g.tx * SUB + 8, spd, reach)) g.e10 -= g.bulk * 2; else if (depthAt(W, x + g.dir * 2) > reach) g.balk = 12; return; }
       // nothing in sight: head for the light
-      if (Math.abs(W.lamp.x - x) < 130 && moveToward(W, g, W.lamp.x * SUB + (g.id % 9 - 4) * SUB * 3, spd, reach)) g.e10 -= g.bulk * 2;
+      if (Math.abs(W.lamp.x - x) < 160) {
+        if (moveToward(W, g, W.lamp.x * SUB + (g.id % 9 - 4) * SUB * 3, spd, reach)) g.e10 -= g.bulk * 2;
+        else if (depthAt(W, x + g.dir * 2) > reach) g.balk = 12;   // too deep to wade: it stops at the edge
+      }
       return;
     }
     if (g.eating > 0) g.eating--;
@@ -427,7 +431,7 @@ const SelSim = (() => {
   }
   function killS(W, s, cause) {
     s.dead = cause;
-    ev(W, { k: 'stalker-death', cause, x: px(s.x) });
+    ev(W, { k: 'stalker-death', cause, x: px(s.x), y: standY(W, s) });
   }
 
   // ---- what the panels show --------------------------------------------------------------------
@@ -440,8 +444,9 @@ const SelSim = (() => {
   }
   function meanOf(list, key) { return list.length ? list.reduce((a, c) => a + c[key], 0) / list.length : 0; }
 
+  const COLD_BULK = 4;  // from this bulk up, winter's cold costs nothing
   return {
-    SUB, DAY, STEPS, TICKS, LEFT, RIGHT, BANK, TOP, FLOOR, CELL, NC, PLANT_MAX, MAXT, LAMP_Y, WATER_LEVELS, FLOOD_Y,
+    COLD_BULK, SUB, DAY, STEPS, TICKS, LEFT, RIGHT, BANK, TOP, FLOOR, CELL, NC, PLANT_MAX, MAXT, LAMP_Y, WATER_LEVELS, FLOOD_Y,
     SCENARIOS, create, step, takeEvents, setLamp, setBeam, setWater, lightAt, depthAt, waterYFor, sightOf,
     reachG, reachS, speedG, speedS, maxE, traits, meanOf, px, standY,
   };
