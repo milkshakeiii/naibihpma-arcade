@@ -642,13 +642,13 @@ const Selection = (() => {
 
   // ---- the framebuffer ---------------------------------------------------------------------------
   class Fb {
-    constructor() { this.px = new Uint8Array(FB_W * FB_H); }
-    pset(x, y, c) { if (x >= 0 && y >= 0 && x < FB_W && y < FB_H) this.px[y * FB_W + x] = c; }
-    get(x, y) { return x >= 0 && y >= 0 && x < FB_W && y < FB_H ? this.px[y * FB_W + x] : 0; }
+    constructor(w = FB_W, h = FB_H) { this.w = w; this.h = h; this.px = new Uint8Array(w * h); }
+    pset(x, y, c) { if (x >= 0 && y >= 0 && x < this.w && y < this.h) this.px[y * this.w + x] = c; }
+    get(x, y) { return x >= 0 && y >= 0 && x < this.w && y < this.h ? this.px[y * this.w + x] : 0; }
     rect(x, y, w, h, c) {
-      const x0 = Math.max(x, 0), x1 = Math.min(x + w, FB_W);
+      const W_ = this.w, x0 = Math.max(x, 0), x1 = Math.min(x + w, W_);
       if (x1 <= x0) return;
-      for (let yy = Math.max(y, 0); yy < Math.min(y + h, FB_H); yy++) this.px.fill(c, yy * FB_W + x0, yy * FB_W + x1);
+      for (let yy = Math.max(y, 0); yy < Math.min(y + h, this.h); yy++) this.px.fill(c, yy * W_ + x0, yy * W_ + x1);
     }
     frame(x, y, w, h, c) { this.rect(x, y, w, 1, c); this.rect(x, y + h - 1, w, 1, c); this.rect(x, y, 1, h, c); this.rect(x + w - 1, y, 1, h, c); }
     bevel(x, y, w, h, fill, hi, lo) {
@@ -660,8 +660,8 @@ const Selection = (() => {
       this.rect(x + w - 2, y + 1, 1, h - 2, lo);
     }
     dither(x, y, w, h, c) {
-      for (let yy = Math.max(y, 0); yy < Math.min(y + h, FB_H); yy++) {
-        for (let xx = Math.max(x, 0); xx < Math.min(x + w, FB_W); xx++) if (((xx + yy) & 1) === 0) this.px[yy * FB_W + xx] = c;
+      for (let yy = Math.max(y, 0); yy < Math.min(y + h, this.h); yy++) {
+        for (let xx = Math.max(x, 0); xx < Math.min(x + w, this.w); xx++) if (((xx + yy) & 1) === 0) this.px[yy * this.w + xx] = c;
       }
     }
     text(s, x, y, c) {
@@ -673,9 +673,19 @@ const Selection = (() => {
       }
     }
     textShadow(s, x, y, c) { this.text(s, x + 1, y + 1, INK); this.text(s, x, y, c); }
+    // the font at twice the size: 2-pixel strokes, for icons on touch buttons
+    text2(s, x, y, c) {
+      let cx = x;
+      for (const ch of Array.from(s)) {
+        const g = glyph(ch);
+        for (let row = 0; row < 7; row++) for (let bit = 0; bit < 5; bit++) if (g[row] & (0x10 >> bit)) this.rect(cx + bit * 2, y + row * 2, 2, 2, c);
+        cx += 12;
+      }
+    }
     textCenter(s, cx, y, c) { this.textShadow(s, cx - (textWidth(s) >> 1), y, c); }
     present(out32, n, scanlines) {
-      const w = FB_W * n;
+      const FW = this.w, FH = this.h;
+      const w = FW * n;
       const lut = new Uint32Array(256), dim = new Uint32Array(256);
       const d = (v) => ((v * 200) >> 8) & 0xfc;
       for (let i = 0; i < 256; i++) {
@@ -684,14 +694,14 @@ const Selection = (() => {
         dim[i] = ((255 << 24) | (d(b) << 16) | (d(g) << 8) | d(r)) >>> 0;
       }
       const lines = scanlines && n >= 2;
-      for (let y = 0; y < FB_H; y++) {
-        const row0 = y * n * w, src = y * FB_W;
-        for (let x = 0; x < FB_W; x++) { const c = lut[this.px[src + x]], o = row0 + x * n; for (let k = 0; k < n; k++) out32[o + k] = c; }
+      for (let y = 0; y < FH; y++) {
+        const row0 = y * n * w, src = y * FW;
+        for (let x = 0; x < FW; x++) { const c = lut[this.px[src + x]], o = row0 + x * n; for (let k = 0; k < n; k++) out32[o + k] = c; }
         const full = lines ? n - 1 : n;
         for (let sub = 1; sub < full; sub++) out32.copyWithin(row0 + sub * w, row0, row0 + w);
         if (lines) {
           const last = row0 + (n - 1) * w;
-          for (let x = 0; x < FB_W; x++) { const c = dim[this.px[src + x]], o = last + x * n; for (let k = 0; k < n; k++) out32[o + k] = c; }
+          for (let x = 0; x < FW; x++) { const c = dim[this.px[src + x]], o = last + x * n; for (let k = 0; k < n; k++) out32[o + k] = c; }
         }
       }
     }
@@ -790,7 +800,86 @@ const Selection = (() => {
       this.results = [];
       this.teach = 0;
       this.fast = false;
+      this.phone = null;   // { fw, fh, cut, fb }: the phone's frame (AGENTS.md rule 7), or null for 400x300
+      this.cut = 0;        // rows of empty sky hidden at the top of the tank on a phone
       this.start(0, true);
+    }
+    get railY() { return RAIL_Y + this.cut; }
+
+    // A phone gets a frame of its own shape: the HUD and tank on the left (the sky cropped to fit),
+    // the trait panel under them, and a column of big buttons on the right.
+    setFrame(f) {
+      if (!f) { this.phone = null; this.cut = 0; return; }
+      const cut = clamp(280 - f.fh, 0, 124);
+      this.phone = { fw: f.fw, fh: f.fh, cut, fb: new Fb(f.fw, f.fh) };
+      this.cut = cut;
+    }
+    frameSize() { return this.phone ? [this.phone.fw, this.phone.fh] : [FB_W, FB_H]; }
+    // frame pixel -> world pixel (the 400x300 picture the game draws), or a column button
+    toWorld(x, y) {
+      const P = this.phone;
+      if (!P) return { x, y };
+      if (x >= FB_W) return { x: -1, y: -1, col: this.colButtonAt(x, y) };
+      if (y < 14) return { x, y };
+      const panelTop = 14 + 244 - P.cut;
+      if (y >= panelTop) return { x, y: 258 + (y - panelTop) };
+      return { x, y: y + P.cut };
+    }
+    colButtons() {
+      const P = this.phone;
+      const x0 = FB_W + 4, cw = P.fw - FB_W - 8, half = (cw - 4) >> 1;
+      const tall = P.fh >= 200;
+      const big = tall ? 36 : 30, small = 24;
+      const W = this.W;
+      const list = [];
+      let y = 16;
+      list.push({ id: 'left', icon: '\u2190', x: x0, y, w: half, h: big }, { id: 'right', icon: '\u2192', x: x0 + half + 4, y, w: half, h: big });
+      y += big + 5;
+      list.push({ id: 'beam', label: W.lamp.beam ? 'NARROW' : 'WIDE', x: x0, y, w: cw, h: small, on: !!W.lamp.beam });
+      y += small + 5;
+      if (tall) y += 10;
+      this.waterLabelY = y - 10;
+      list.push({ id: 'up', icon: '\u2191', x: x0, y, w: half, h: big }, { id: 'down', icon: '\u2193', x: x0 + half + 4, y, w: half, h: big });
+      y += big + 5;
+      list.push({ id: 'pause', label: this.paused ? 'GO' : 'PAUSE', x: x0, y, w: half, h: small, on: this.paused },
+        { id: 'fast', label: 'FAST', x: x0 + half + 4, y, w: half, h: small, on: this.fast });
+      y += small + 5;
+      list.push({ id: 'note', label: 'NOTE', x: x0, y, w: half, h: small },
+        { id: 'lines', label: 'LINES', x: x0 + half + 4, y, w: half, h: small, on: this.scanlines });
+      return list;
+    }
+    colButtonAt(x, y) {
+      // 4 px of slop around each touch button
+      for (const b of this.colButtons()) if (x >= b.x - 4 && x < b.x + b.w + 4 && y >= b.y - 4 && y < b.y + b.h + 4) return b.id;
+      return null;
+    }
+    compose() {
+      const P = this.phone;
+      if (!P) return this.fb;
+      const f = P.fb, src = this.fb.px, dst = f.px, FW = P.fw;
+      dst.fill(UI0);
+      const copyRow = (sy, dy) => { if (dy >= 0 && dy < P.fh) dst.set(src.subarray(sy * FB_W, sy * FB_W + FB_W), dy * FW); };
+      for (let y = 0; y < 14; y++) copyRow(y, y);
+      for (let y = 14 + P.cut; y <= TANK_BOT; y++) copyRow(y, y - P.cut);
+      const panelTop = 14 + 244 - P.cut;
+      for (let y = 258; y < 280; y++) copyRow(y, panelTop + (y - 258));
+      // the button column
+      f.rect(FB_W, 0, 1, P.fh, UI1);
+      const teachFlash = this.teach === 4 && ((this.frameNo >> 3) & 1) === 0;
+      for (const b of this.colButtons()) {
+        const fill = b.on ? UI3 : UI1;
+        f.bevel(b.x, b.y, b.w, b.h, fill, b.on ? 12 : UI2, INK);
+        if (teachFlash && ['beam', 'up', 'down'].includes(b.id)) f.frame(b.x - 1, b.y - 1, b.w + 2, b.h + 2, AMBER[3]);
+        if (b.icon) f.text2(b.icon, b.x + ((b.w - 10) >> 1), b.y + ((b.h - 14) >> 1), b.on ? WHITE : TEXT);
+        else f.text(b.label, b.x + ((b.w - textWidth(b.label)) >> 1), b.y + ((b.h - 7) >> 1), b.on ? WHITE : TEXT);
+      }
+      if (P.fh >= 200) {
+        const lab = 'WATER', x = FB_W + 4;
+        f.text(lab, x, this.waterLabelY, DIM);
+        for (let l = 0; l < S.WATER_LEVELS; l++) f.rect(x + textWidth(lab) + 4 + l * 4, this.waterLabelY + 2, 3, 4, l <= this.W.level ? WATER[3] : UI2);
+      }
+      f.text('LAMP', FB_W + 4, 5, DIM);
+      return f;
     }
 
     start(sc, card) {
@@ -846,6 +935,11 @@ const Selection = (() => {
         return;
       }
       if (ev.t === 'up') { this.drag = false; return; }
+      if (ev.col) {
+        if (ev.col === 'lines') { this.scanlines = !this.scanlines; return; }
+        if (!this.card && !this.feedback) this.press(ev.col);
+        return;
+      }
       if (this.feedback) return this.handleBar(ev);
       if (ev.t === 'key' && ev.code === 9) { this.scanlines = !this.scanlines; return; } // F2
       if (this.card) return this.handleCard(ev);
@@ -945,19 +1039,19 @@ const Selection = (() => {
       const ok = this.W.over === 'win';
       const last = this.scenario + 1 >= S.SCENARIOS.length;
       const list = [];
-      const y = 196;
-      if (!ok) list.push({ id: 'retry', label: 'R TRY AGAIN', x: 78, y, w: 100, h: 15 });
-      list.push({ id: 'next', label: last ? 'ENTER: END' : 'ENTER: NEXT', x: ok ? 140 : 188, y, w: 120, h: 15 });
+      const y = this.touch ? 190 : 196, h = this.touch ? 24 : 15;
+      if (!ok) list.push({ id: 'retry', label: this.touch ? 'TRY AGAIN' : 'R TRY AGAIN', x: 78, y, w: 100, h });
+      list.push({ id: 'next', label: this.touch ? (last ? 'END' : 'NEXT') : last ? 'ENTER: END' : 'ENTER: NEXT', x: ok ? 140 : 188, y, w: 120, h });
       return list;
     }
     endButtons() {
-      const y = 204;
+      const t = this.touch, y = t ? 198 : 204, h = t ? 24 : 15;
       return [
-        { id: 'keep', label: 'K KEEP', x: 66, y, w: 52, h: 15 },
-        { id: 'change', label: 'C CHANGE', x: 124, y, w: 64, h: 15 },
-        { id: 'drop', label: 'D DROP', x: 194, y, w: 52, h: 15 },
-        { id: 'note', label: 'N NOTE', x: 252, y, w: 52, h: 15 },
-        { id: 'again', label: 'PLAY AGAIN', x: 140, y: 230, w: 120, h: 15 },
+        { id: 'keep', label: t ? 'KEEP' : 'K KEEP', x: 66, y, w: 52, h },
+        { id: 'change', label: t ? 'CHANGE' : 'C CHANGE', x: 124, y, w: 64, h },
+        { id: 'drop', label: t ? 'DROP' : 'D DROP', x: 194, y, w: 52, h },
+        { id: 'note', label: t ? 'NOTE' : 'N NOTE', x: 252, y, w: 52, h },
+        { id: 'again', label: 'PLAY AGAIN', x: 140, y: y + h + 4, w: 120, h },
       ];
     }
 
@@ -990,13 +1084,13 @@ const Selection = (() => {
       else if (ev.t === 'key' && ev.code === 2) { if (f.text.trim()) this.sendFeedback('note', f.text.trim()); else this.feedback = null; }
     }
     barButtons() {
-      const y = 112;
+      const t = this.touch, y = 112, h = t ? 24 : 13;
       return [
-        { id: 'keep', label: 'K KEEP', x: 102, y, w: 44, h: 13 },
-        { id: 'change', label: 'C CHANGE', x: 150, y, w: 56, h: 13 },
-        { id: 'drop', label: 'D DROP', x: 210, y, w: 44, h: 13 },
-        { id: 'note', label: 'N NOTE', x: 258, y, w: 44, h: 13 },
-        { id: 'back', label: 'ESC', x: 306, y, w: 26, h: 13 },
+        { id: 'keep', label: t ? 'KEEP' : 'K KEEP', x: 102, y, w: 44, h },
+        { id: 'change', label: t ? 'CHANGE' : 'C CHANGE', x: 150, y, w: 56, h },
+        { id: 'drop', label: t ? 'DROP' : 'D DROP', x: 210, y, w: 44, h },
+        { id: 'note', label: 'NOTE', x: 258, y, w: 44, h },
+        { id: 'back', label: t ? 'BACK' : 'ESC', x: 306, y, w: t ? 34 : 26, h },
       ];
     }
     setNote(text) { if (this.feedback) { this.feedback.mode = 'note'; this.feedback.text = String(text).slice(0, 200); } }
@@ -1090,7 +1184,7 @@ const Selection = (() => {
 
     drawTank() {
       const fb = this.fb, W = this.W;
-      const lx = W.lamp.x, top = RAIL_Y + 9;
+      const RAIL = this.railY, lx = W.lamp.x, top = RAIL + 9;
       const g = W.ground;
       // the back wall, lit where the beam falls (dithered between shades; no blending)
       for (let x = 0; x < FB_W; x++) {
@@ -1173,13 +1267,13 @@ const Selection = (() => {
       }
       this.drawMarks();
       // the lamp and its rail
-      fb.rect(0, RAIL_Y, FB_W, 1, GLASS[0]);
-      fb.rect(0, RAIL_Y + 1, FB_W, 1, INK);
-      blit(fb, LAMP, lx - 7, RAIL_Y + 1, W.winter ? [GRAY[1], GRAY[2], AMBER[1], AMBER[2]] : [GRAY[1], GRAY[2], AMBER[2], AMBER[3]]);
-      if (W.lamp.beam) { fb.pset(lx - 1, RAIL_Y + 6, WHITE); fb.pset(lx, RAIL_Y + 6, WHITE); fb.pset(lx + 1, RAIL_Y + 6, WHITE); }
+      fb.rect(0, RAIL, FB_W, 1, GLASS[0]);
+      fb.rect(0, RAIL + 1, FB_W, 1, INK);
+      blit(fb, LAMP, lx - 7, RAIL + 1, W.winter ? [GRAY[1], GRAY[2], AMBER[1], AMBER[2]] : [GRAY[1], GRAY[2], AMBER[2], AMBER[3]]);
+      if (W.lamp.beam) { fb.pset(lx - 1, RAIL + 6, WHITE); fb.pset(lx, RAIL + 6, WHITE); fb.pset(lx + 1, RAIL + 6, WHITE); }
       if (W.lamp.target !== lx) {
         const tx = W.lamp.target;
-        for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [0, 0]]) fb.pset(tx + dx, RAIL_Y + dy, AMBER[3]);
+        for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [0, 0]]) fb.pset(tx + dx, RAIL + dy, AMBER[3]);
       }
       // the glass
       fb.rect(0, TANK_TOP, 1, TANK_BOT - TANK_TOP + 1, GLASS[1]);
@@ -1318,7 +1412,7 @@ const Selection = (() => {
       }
     }
 
-    drawForecast(x0 = 6, y0 = RAIL_Y + 12) {
+    drawForecast(x0 = 6, y0 = this.railY + 12) {
       const fb = this.fb, W = this.W, def = W.def;
       const items = [];
       def.stalkers.forEach((s, i) => { if (!W.spawned[i]) items.push({ day: s.day, kind: 'wave', s }); });
@@ -1369,8 +1463,8 @@ const Selection = (() => {
         const hx = Math.round(S.meanOf(W.herd, 'x') / S.SUB);
         label(this.touch ? 'TAP HERE' : 'CLICK HERE', hx, 150 + bob, AMBER[3]);
         for (let i = 0; i < 5; i++) { fb.pset(hx - 4 + i, 164 + bob + i, AMBER[3]); fb.pset(hx + 4 - i, 164 + bob + i, AMBER[3]); }
-        label(this.touch ? 'TAP THE TANK: MOVE THE LAMP' : 'CLICK THE TANK OR ← →: MOVE THE LAMP', 200, 60, TEXT);
-      } else if (this.teach === 4) {
+        label(this.touch ? 'TAP THE TANK: MOVE THE LAMP' : 'CLICK THE TANK OR ← →: MOVE THE LAMP', 200, this.railY + 44, TEXT);
+      } else if (this.teach === 4 && !this.phone) {
         label(this.touch ? 'B: BEAM   ↑ ↓: WATER' : 'B: BEAM   ↑ ↓: WATER', 120, 270 - bob, TEXT);
       }
     }
@@ -1411,7 +1505,7 @@ const Selection = (() => {
         const gx = up.x - 4;
         for (let l = 0; l < S.WATER_LEVELS; l++) fb.pset(gx, 295 - l * 2, l <= W.level ? WATER[3] : UI2);
       }
-      if (this.paused && !this.card) fb.textCenter('PAUSED', FB_W >> 1, 120, AMBER[3]);
+      if (this.paused && !this.card) fb.textCenter('PAUSED', FB_W >> 1, 120 + this.cut, AMBER[3]);
     }
 
     drawPanel() {
@@ -1503,7 +1597,7 @@ const Selection = (() => {
         for (const b of this.resultButtons()) {
           const on = hover && hover[0] >= b.x && hover[0] < b.x + b.w && hover[1] >= b.y && hover[1] < b.y + b.h;
           fb.bevel(b.x, b.y, b.w, b.h, on ? UI2 : UI1, UI2, INK);
-          fb.text(b.label, b.x + ((b.w - textWidth(b.label)) >> 1), b.y + 4, TEXT);
+          fb.text(b.label, b.x + ((b.w - textWidth(b.label)) >> 1), b.y + ((b.h - 7) >> 1), TEXT);
         }
         return;
       }
@@ -1523,7 +1617,7 @@ const Selection = (() => {
         for (const b of this.endButtons()) {
           const on = hover && hover[0] >= b.x && hover[0] < b.x + b.w && hover[1] >= b.y && hover[1] < b.y + b.h;
           fb.bevel(b.x, b.y, b.w, b.h, on ? UI2 : UI1, UI2, INK);
-          fb.text(b.label, b.x + ((b.w - textWidth(b.label)) >> 1), b.y + 4, TEXT);
+          fb.text(b.label, b.x + ((b.w - textWidth(b.label)) >> 1), b.y + ((b.h - 7) >> 1), TEXT);
         }
       }
     }
@@ -1534,12 +1628,12 @@ const Selection = (() => {
     }
     drawBar() {
       const fb = this.fb, f = this.feedback;
-      fb.bevel(40, 106, 320, 26, UI0, UI2, INK);
+      fb.bevel(40, 106, 320, this.touch ? 34 : 26, UI0, UI2, INK);
       if (f.mode === 'menu') {
         fb.text('FEEDBACK', 48, 115, DIM);
         for (const b of this.barButtons()) {
           fb.bevel(b.x, b.y, b.w, b.h, UI1, UI2, INK);
-          fb.text(b.label, b.x + 4, b.y + 3, TEXT);
+          fb.text(b.label, b.x + ((b.w - textWidth(b.label)) >> 1), b.y + ((b.h - 7) >> 1), TEXT);
         }
       } else if (f.mode === 'note') {
         const shown = f.text.length > 44 ? f.text.slice(-44) : f.text;
@@ -1558,15 +1652,19 @@ const Selection = (() => {
     return {
       game: g,
       FB_W, FB_H,
-      move: (x, y) => g.push({ t: 'move', x, y }),
-      button: (b, down, x, y) => g.push({ t: down ? 'down' : 'up', b, x, y }),
+      move: (x, y) => { const p = g.toWorld(x, y); g.push({ t: 'move', x: p.x, y: p.y }); },
+      button: (b, down, x, y) => { const p = g.toWorld(x, y); g.push({ t: down ? 'down' : 'up', b, x: p.x, y: p.y, col: down ? p.col : null }); },
+      setFrame: (f) => g.setFrame(f),
+      frameSize: () => g.frameSize(),
       key: (code) => g.push({ t: 'key', code }),
       char: (code) => { if (code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)) g.push({ t: 'char', c: String.fromCodePoint(code) }); },
       frame: () => g.frame(),
       present: (n) => {
         n = Math.max(1, n);
-        if (!out || outN !== n) { out = new Uint8ClampedArray(FB_W * n * FB_H * n * 4); outN = n; }
-        g.fb.present(new Uint32Array(out.buffer), n, g.scanlines);
+        const f = g.compose();
+        const len = f.w * n * f.h * n * 4;
+        if (!out || outN !== n || out.length !== len) { out = new Uint8ClampedArray(len); outN = n; }
+        f.present(new Uint32Array(out.buffer), n, g.scanlines);
         return out;
       },
       cursor: (n) => {
@@ -1616,10 +1714,10 @@ if (typeof module !== 'undefined') module.exports = Selection;
   const coarse = matchMedia('(pointer: coarse)').matches;
 
   const w = Selection.create((Math.random() * 0xffffffff) >>> 0);
-  const FB_W = w.FB_W, FB_H = w.FB_H;
+  let FW = w.FB_W, FH = w.FB_H;   // the frame's size: 400x300, or the phone's own shape
   if (coarse) w.setTouch(true);
 
-  const BUILD = 'selection 71aadce';
+  const BUILD = 'selection 5d2216d';
   const store = ArcadeStore.create({ game: 'selection', build: BUILD, onFail: () => w.noteFailed() });
 
   let N = 1, offX = 0, offY = 0, dpr = 1, turned = false, image = null, typingOnPhone = false, touchMode = coarse;
@@ -1638,8 +1736,23 @@ if (typeof module !== 'undefined') module.exports = Selection;
     canvas.style.height = H / dpr + 'px';
     turned = touchMode && H > W;
     const along = turned ? H : W, across = turned ? W : H;
-    N = Math.max(1, Math.min(Math.floor(along / FB_W), Math.floor(across / FB_H)));
-    const iw = turned ? FB_H * N : FB_W * N, ih = turned ? FB_W * N : FB_H * N;
+    if (touchMode) {
+      // AGENTS.md rule 7: scale first, then a frame of the screen's own shape, never taller than
+      // wide. Lower N while the frame is narrower than this game needs (the tank plus its buttons).
+      N = Math.max(1, Math.round(across / 235));
+      for (;;) {
+        FW = Math.min(640, Math.floor(along / N));
+        FH = Math.min(360, Math.floor(across / N), FW);
+        if ((FW >= 480 && FH >= 180) || N === 1) break;
+        N--;
+      }
+      w.setFrame({ fw: FW, fh: FH });
+    } else {
+      w.setFrame(null);
+      FW = w.FB_W; FH = w.FB_H;
+      N = Math.max(1, Math.min(Math.floor(along / FW), Math.floor(across / FH)));
+    }
+    const iw = turned ? FH * N : FW * N, ih = turned ? FW * N : FH * N;
     offX = Math.floor((W - iw) / 2);
     offY = Math.floor((H - ih) / 2);
     ctx.fillStyle = '#000';
@@ -1655,7 +1768,7 @@ if (typeof module !== 'undefined') module.exports = Selection;
     } else {
       // a quarter turn clockwise, whole pixels: the frame's top runs down the right edge
       const s = new Uint32Array(src.buffer), d = new Uint32Array(image.data.buffer);
-      const SW = FB_W * N, SH = FB_H * N;
+      const SW = FW * N, SH = FH * N;
       for (let sy = 0; sy < SH; sy++) {
         const dx = SH - 1 - sy;
         let si = sy * SW;
@@ -1668,7 +1781,7 @@ if (typeof module !== 'undefined') module.exports = Selection;
   // drawn into the frame. A turned frame keeps the plain arrow.
   function makeCursor() {
     canvas.style.cursor = '';
-    if (turned) return;
+    if (turned || touchMode) return;
     const { px, w: cw, h: ch } = w.cursor(N);
     const c = document.createElement('canvas');
     c.width = cw;
@@ -1686,7 +1799,7 @@ if (typeof module !== 'undefined') module.exports = Selection;
   function logical(e) {
     const px = e.clientX * dpr - offX, py = e.clientY * dpr - offY;
     if (!turned) return [Math.floor(px / N), Math.floor(py / N)];
-    return [Math.floor(py / N), Math.floor((FB_H * N - 1 - px) / N)];
+    return [Math.floor(py / N), Math.floor((FH * N - 1 - px) / N)];
   }
   canvas.addEventListener('pointermove', (e) => { const [x, y] = logical(e); w.move(x, y); });
   canvas.addEventListener('pointerdown', (e) => {
@@ -1815,7 +1928,7 @@ if (typeof module !== 'undefined') module.exports = Selection;
   if (location.hash === '#debug') {
     window.sel = w;
     window.selStep = (n = 1) => { for (let i = 0; i < n; i++) { w.frame(); sfx(w.takeSfx()); save(); } draw(); };
-    window.selLayout = () => ({ N, turned, offX, offY, dpr });
+    window.selLayout = () => ({ N, turned, offX, offY, dpr, fw: FW, fh: FH, cut: w.game.cut });
   }
 
   // ---- the 15 FPS loop --------------------------------------------------------------------------

@@ -15,7 +15,7 @@
   const coarse = matchMedia('(pointer: coarse)').matches;
 
   const w = Selection.create((Math.random() * 0xffffffff) >>> 0);
-  const FB_W = w.FB_W, FB_H = w.FB_H;
+  let FW = w.FB_W, FH = w.FB_H;   // the frame's size: 400x300, or the phone's own shape
   if (coarse) w.setTouch(true);
 
   const BUILD = 'selection __BUILD__';
@@ -37,8 +37,23 @@
     canvas.style.height = H / dpr + 'px';
     turned = touchMode && H > W;
     const along = turned ? H : W, across = turned ? W : H;
-    N = Math.max(1, Math.min(Math.floor(along / FB_W), Math.floor(across / FB_H)));
-    const iw = turned ? FB_H * N : FB_W * N, ih = turned ? FB_W * N : FB_H * N;
+    if (touchMode) {
+      // AGENTS.md rule 7: scale first, then a frame of the screen's own shape, never taller than
+      // wide. Lower N while the frame is narrower than this game needs (the tank plus its buttons).
+      N = Math.max(1, Math.round(across / 235));
+      for (;;) {
+        FW = Math.min(640, Math.floor(along / N));
+        FH = Math.min(360, Math.floor(across / N), FW);
+        if ((FW >= 480 && FH >= 180) || N === 1) break;
+        N--;
+      }
+      w.setFrame({ fw: FW, fh: FH });
+    } else {
+      w.setFrame(null);
+      FW = w.FB_W; FH = w.FB_H;
+      N = Math.max(1, Math.min(Math.floor(along / FW), Math.floor(across / FH)));
+    }
+    const iw = turned ? FH * N : FW * N, ih = turned ? FW * N : FH * N;
     offX = Math.floor((W - iw) / 2);
     offY = Math.floor((H - ih) / 2);
     ctx.fillStyle = '#000';
@@ -54,7 +69,7 @@
     } else {
       // a quarter turn clockwise, whole pixels: the frame's top runs down the right edge
       const s = new Uint32Array(src.buffer), d = new Uint32Array(image.data.buffer);
-      const SW = FB_W * N, SH = FB_H * N;
+      const SW = FW * N, SH = FH * N;
       for (let sy = 0; sy < SH; sy++) {
         const dx = SH - 1 - sy;
         let si = sy * SW;
@@ -67,7 +82,7 @@
   // drawn into the frame. A turned frame keeps the plain arrow.
   function makeCursor() {
     canvas.style.cursor = '';
-    if (turned) return;
+    if (turned || touchMode) return;
     const { px, w: cw, h: ch } = w.cursor(N);
     const c = document.createElement('canvas');
     c.width = cw;
@@ -85,7 +100,7 @@
   function logical(e) {
     const px = e.clientX * dpr - offX, py = e.clientY * dpr - offY;
     if (!turned) return [Math.floor(px / N), Math.floor(py / N)];
-    return [Math.floor(py / N), Math.floor((FB_H * N - 1 - px) / N)];
+    return [Math.floor(py / N), Math.floor((FH * N - 1 - px) / N)];
   }
   canvas.addEventListener('pointermove', (e) => { const [x, y] = logical(e); w.move(x, y); });
   canvas.addEventListener('pointerdown', (e) => {
@@ -214,7 +229,7 @@
   if (location.hash === '#debug') {
     window.sel = w;
     window.selStep = (n = 1) => { for (let i = 0; i < n; i++) { w.frame(); sfx(w.takeSfx()); save(); } draw(); };
-    window.selLayout = () => ({ N, turned, offX, offY, dpr });
+    window.selLayout = () => ({ N, turned, offX, offY, dpr, fw: FW, fh: FH, cut: w.game.cut });
   }
 
   // ---- the 15 FPS loop --------------------------------------------------------------------------
