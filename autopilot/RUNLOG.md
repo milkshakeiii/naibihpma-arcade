@@ -63,3 +63,4 @@ One entry per autopilot run, newest at the bottom: the date, the lane, the readi
   - Make the light rule visible: for example, a stalker walking past a grazer in the dark and not noticing it, with a guided moment in First Light where the herd hides in the dark. Or cut the rule and re-gate.
   - Then another fresh player, publish, and set `ready`.
   - Weak spots the players named: all four lost The Flood (leading the herd across in time is never shown); starvation comes with little warning; herds pile into an unreadable clump.
+- 2026-12-04, in the chat: Henry asked what to try on his phone. Published Selection as a preview (https://claude.ai/artifact/UrBcqYvgvSFdEdxFQ576TT, slug in `selection/ARTIFACT`, store declared) so its feedback and play log reach the next run. Its stage stays `building` until the light rule is explained back.
