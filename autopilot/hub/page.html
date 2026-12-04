@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arcade autopilot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a quiet DOS menu screen, plain words, no selling.
+   IDEA: the setup screen of an early-1990s DOS game: blue ground, grey dialog boxes with hard black shadows.
+   PICTURE: the pitch and game cards themselves, as DOS dialog boxes, under a starfield marquee.
+   COLOUR and TYPE: DOS blue #0000aa, dialog grey #aaaaaa, black, white, yellow #ffff55 accent; VT323 throughout.
+   LAYOUT: one column up to 960px; cards in a two-up grid above 700px, stacked below. */
+:root{color-scheme:dark;--blue:#0000aa;--deep:#000066;--grey:#aaaaaa;--lite:#e6e6e6;--ink:#000;--yel:#ffff55;--cyan:#55ffff;--red:#aa0000;--green:#00aa00}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--blue);color:#fff;font:21px/1.3 VT323,ui-monospace,Menlo,Consolas,monospace;overflow-x:clip}
+.wrap{max-width:960px;margin:0 auto;padding:0 max(4vw,14px) 48px}
+.marquee{position:relative;min-height:150px;background:var(--deep);border-bottom:4px solid var(--ink);overflow:hidden}
+.marquee svg{position:absolute;inset:0;width:100%;height:100%}
+.marquee .t{position:relative;max-width:960px;margin:0 auto;padding:30px max(4vw,14px) 24px}
+h1{margin:0;font-size:clamp(40px,7vw,58px);line-height:1;font-weight:400;color:var(--yel);text-shadow:4px 4px 0 var(--ink)}
+.sub{margin:6px 0 0;font-size:22px;color:var(--cyan)}
+h2{font-weight:400;font-size:30px;margin:34px 0 12px;color:#fff}
+h2 .n{color:var(--yel)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:22px}
+.box{background:var(--grey);color:var(--ink);border:2px solid var(--ink);box-shadow:8px 8px 0 var(--ink);padding:0 0 14px}
+.box .bar{background:var(--ink);color:var(--grey);padding:2px 12px;font-size:22px;display:flex;justify-content:space-between;gap:8px}
+.box .bar b{color:#fff;font-weight:400}
+.box p{margin:12px 14px 0;font-size:22px}
+.box .meta{color:#333;font-size:19px}
+.row{display:flex;flex-wrap:wrap;gap:12px;margin:14px 14px 0;align-items:center}
+button,.play{font:inherit;font-size:22px;min-height:44px;padding:4px 16px;border:2px solid var(--ink);background:var(--lite);color:var(--ink);box-shadow:4px 4px 0 var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+button:hover,.play:hover{background:#fff}
+button:active,.play:active{transform:translate(4px,4px);box-shadow:none}
+button:focus-visible,.play:focus-visible,textarea:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+button[disabled]{opacity:.55;cursor:not-allowed}
+button.on{background:var(--ink);color:var(--yel)}
+.play{background:var(--yel)}
+.k.on{background:var(--green);color:#fff}.c.on{background:#aa5500;color:#fff}.d.on{background:var(--red);color:#fff}
+textarea{display:block;width:calc(100% - 28px);margin:12px 14px 0;font:inherit;font-size:20px;min-height:66px;padding:6px 8px;border:2px solid var(--ink);background:#fff;color:var(--ink);resize:vertical}
+.saved{margin:10px 14px 0;font-size:19px;color:#222;min-height:1.3em}
+.empty{grid-column:1/-1;border:2px dashed var(--cyan);color:var(--cyan);padding:16px;font-size:22px}
+.status{margin:18px 0 0;padding:8px 12px;border:2px solid var(--yel);color:var(--yel);font-size:20px;display:none}
+.status.show{display:block}
+.list{margin:0;padding:0;list-style:none}
+.list li{padding:6px 0;border-bottom:1px dashed #5555ff;font-size:22px}
+.list .st{color:var(--yel)}
+footer{margin-top:40px;color:var(--cyan);font-size:19px}
+@media (prefers-reduced-motion:no-preference){.blink{animation:b 1.2s steps(1) infinite}@keyframes b{50%{opacity:0}}}
+</style>
+</head>
+<body>
+<header class="marquee">
+  <svg aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 960 150" id="stars"></svg>
+  <div class="t">
+    <h1>ARCADE AUTOPILOT</h1>
+    <p class="sub">Pick what gets built. Play what's ready. Keep, change or drop it.<span class="blink">_</span></p>
+  </div>
+</header>
+<main class="wrap">
+  <div class="status" id="status" role="status"></div>
+  <section aria-labelledby="h-play"><h2 id="h-play">Ready to play <span class="n" id="n-play"></span></h2><div class="grid" id="play"></div></section>
+  <section aria-labelledby="h-pick"><h2 id="h-pick">Pick one to build <span class="n" id="n-pick"></span></h2><div class="grid" id="pick"></div></section>
+  <section aria-labelledby="h-ask" id="ask-sec" hidden><h2 id="h-ask">Questions</h2><div class="grid" id="ask"></div></section>
+  <section aria-labelledby="h-work" id="work-sec" hidden><h2 id="h-work">In the works</h2><ul class="list" id="work"></ul></section>
+  <footer id="foot"></footer>
+</main>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+{
+  const D = JSON.parse(document.getElementById('data').textContent);
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const statusBox = $('status');
+  function say(msg) { statusBox.textContent = msg; statusBox.classList.toggle('show', !!msg); }
+
+  // A starfield for the marquee, fixed so it is the same on every visit.
+  {
+    let s = 7, out = '';
+    const r = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let i = 0; i < 90; i++) {
+      const x = Math.floor(r() * 960), y = Math.floor(r() * 150), big = r() > 0.85;
+      out += `<rect x="${x}" y="${y}" width="${big ? 3 : 2}" height="${big ? 3 : 2}" fill="${big ? '#ffff55' : r() > 0.5 ? '#55ffff' : '#ffffff'}"/>`;
+    }
+    $('stars').innerHTML = out;
+  }
+
+  const ready = D.games.filter((g) => ['ready', 'played', 'kept', 'deepening'].includes(g.stage));
+  const pitched = D.games.filter((g) => g.stage === 'pitched');
+  const working = D.games.filter((g) => ['picked', 'building', 'fresh-tested'].includes(g.stage));
+  const controls = [];  // buttons and boxes that need the store
+
+  // ---- ready to play ----------------------------------------------------------------------
+  $('n-play').textContent = ready.length ? `(${ready.length})` : '';
+  if (!ready.length) $('play').append(el('div', 'empty', pitched.length ? 'Nothing ready yet. A build starts on the next run after you pick a pitch below.' : 'Nothing ready yet.'));
+  const verdictUI = {};
+  for (const g of ready) {
+    const box = el('article', 'box');
+    const bar = el('div', 'bar'); bar.append(el('b', null, g.title), el('span', null, g.stage.toUpperCase()));
+    box.append(bar, el('p', null, g.line));
+    const row = el('div', 'row');
+    if (/^https:\/\//.test(g.link)) { const a = el('a', 'play', 'PLAY'); a.href = g.link; a.rel = 'noopener'; row.append(a); }
+    const btns = {};
+    for (const [kind, label] of [['keep', 'KEEP'], ['change', 'CHANGE'], ['drop', 'DROP']]) {
+      const b = el('button', kind[0], label); b.type = 'button'; b.disabled = true; btns[kind] = b; controls.push(b); row.append(b);
+    }
+    const note = el('textarea'); note.placeholder = 'Notes: what worked, what didn’t, what you’d change'; note.setAttribute('aria-label', `Notes on ${g.title}`); note.disabled = true; controls.push(note);
+    const send = el('button', null, 'SAVE NOTE'); send.type = 'button'; send.disabled = true; controls.push(send);
+    const saved = el('div', 'saved'); saved.setAttribute('aria-live', 'polite');
+    const r2 = el('div', 'row'); r2.append(send);
+    box.append(row, note, r2, saved);
+    $('play').append(box);
+    verdictUI[g.id] = { btns, note, send, saved };
+  }
+
+  // ---- pitches ------------------------------------------------------------------------------
+  $('n-pick').textContent = pitched.length ? `(${pitched.length})` : '';
+  if (!pitched.length) $('pick').append(el('div', 'empty', 'No open pitches. New ones come on the next run.'));
+  const pickUI = {};
+  for (const g of pitched) {
+    const box = el('article', 'box');
+    const bar = el('div', 'bar'); bar.append(el('b', null, g.title), el('span', null, 'PITCH'));
+    const b = el('button', null, 'BUILD THIS'); b.type = 'button'; b.disabled = true; controls.push(b);
+    const row = el('div', 'row'); row.append(b);
+    const saved = el('div', 'saved'); saved.setAttribute('aria-live', 'polite');
+    box.append(bar, el('p', null, g.line), row, saved);
+    $('pick').append(box);
+    pickUI[g.id] = { b, saved };
+  }
+
+  // ---- questions and work in progress -------------------------------------------------------
+  const askUI = {};
+  if (D.questions.length) {
+    $('ask-sec').hidden = false;
+    for (const q of D.questions) {
+      const box = el('article', 'box');
+      const bar = el('div', 'bar'); bar.append(el('b', null, 'QUESTION'), el('span', null, q.id));
+      const t = el('textarea'); t.setAttribute('aria-label', q.question); t.disabled = true; controls.push(t);
+      const b = el('button', null, 'ANSWER'); b.type = 'button'; b.disabled = true; controls.push(b);
+      const row = el('div', 'row'); row.append(b);
+      const saved = el('div', 'saved', q.meanwhile ? `Until you answer: ${q.meanwhile}` : '');
+      box.append(bar, el('p', null, q.question), t, row, saved);
+      $('ask').append(box);
+      askUI[q.id] = { t, b, saved };
+    }
+  }
+  if (working.length) {
+    $('work-sec').hidden = false;
+    for (const g of working) { const li = el('li'); li.append(el('span', 'st', g.stage.toUpperCase() + ' '), document.createTextNode(`${g.title}: ${g.line}`)); $('work').append(li); }
+  }
+  $('foot').textContent = `Updated ${D.updated}. The autopilot runs nightly; its notes are in the autopilot folder of naibihpma-arcade.`;
+
+  // ---- the store: picks, verdicts and answers, read by the next run -------------------------
+  const stamp = () => new Date().toISOString();
+  const when = (iso) => { try { return new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (_) { return iso; } };
+  async function guarded(fn, okMsg) {
+    try { await fn(); if (okMsg) say(''); }
+    catch (e) {
+      if (e && e.code === 'unavailable') { await new Promise((r) => setTimeout(r, 600 + Math.random() * 800)); try { await fn(); return; } catch (_) {} }
+      say('Couldn’t save that. Try again in a moment.');
+    }
+  }
+
+  const loadTimer = setTimeout(() => say('Still connecting to the store. Your picks will show once it answers.'), 10000);
+  const store = (window.claude && typeof window.claude.use === 'function') ? window.claude.use('db').catch(() => null) : Promise.resolve(null);
+  store.then((db) => {
+    if (!db) { clearTimeout(loadTimer); say('Saving works only when this page is opened in Claude. You can still read it here.'); return; }
+    for (const c of controls) c.disabled = false;
+
+    // Picks: one document per pitch.
+    for (const [id, ui] of Object.entries(pickUI)) {
+      let picked = false;
+      db.doc('picks/' + id).onSnapshot((snap) => {
+        clearTimeout(loadTimer); if (!snap.metadata.fromCache) say('');
+        const d = snap.exists ? snap.data() : null;
+        picked = !!(d && d.pick);
+        ui.b.classList.toggle('on', picked);
+        ui.b.textContent = picked ? 'PICKED ✓' : 'BUILD THIS';
+        ui.b.setAttribute('aria-pressed', String(picked));
+        ui.saved.textContent = picked ? `Picked ${when(d.at)}. It gets built on the next run.` : '';
+      }, () => say('Lost the connection to the store. Reload to try again.'));
+      ui.b.addEventListener('click', () => guarded(() => db.doc('picks/' + id).set({ pick: !picked, at: stamp() })));
+    }
+
+    // Verdicts and notes: one document per entry, newest shown.
+    db.collection('verdicts').onSnapshot((qs) => {
+      clearTimeout(loadTimer); if (!qs.metadata.fromCache) say('');
+      const latest = {};
+      for (const doc of qs.docs) {
+        const d = doc.data(); if (!d || !verdictUI[d.game]) continue;
+        const k = d.kind === 'note' ? 'note' : 'verdict';
+        latest[d.game] = latest[d.game] || {};
+        if (!latest[d.game][k] || latest[d.game][k].at < d.at) latest[d.game][k] = d;
+      }
+      for (const [id, ui] of Object.entries(verdictUI)) {
+        const v = latest[id] && latest[id].verdict, n = latest[id] && latest[id].note;
+        for (const [kind, b] of Object.entries(ui.btns)) { const on = !!(v && v.kind === kind); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+        const parts = [];
+        if (v) parts.push(`${v.kind.toUpperCase()} saved ${when(v.at)}`);
+        if (n) parts.push(`note saved ${when(n.at)}: “${n.text.length > 80 ? n.text.slice(0, 80) + '…' : n.text}”`);
+        ui.saved.textContent = parts.join(' · ');
+      }
+    }, () => say('Lost the connection to the store. Reload to try again.'));
+    for (const [id, ui] of Object.entries(verdictUI)) {
+      for (const [kind, b] of Object.entries(ui.btns)) b.addEventListener('click', () => guarded(() => db.collection('verdicts').add({ game: id, kind, at: stamp() })));
+      ui.send.addEventListener('click', () => {
+        const text = ui.note.value.trim(); if (!text) return;
+        guarded(async () => { await db.collection('verdicts').add({ game: id, kind: 'note', text: text.slice(0, 4000), at: stamp() }); ui.note.value = ''; });
+      });
+    }
+
+    // Answers: one document per question.
+    for (const [id, ui] of Object.entries(askUI)) {
+      db.doc('answers/' + id).onSnapshot((snap) => {
+        const d = snap.exists ? snap.data() : null;
+        if (d && d.text) ui.saved.textContent = `Answered ${when(d.at)}: “${d.text}”`;
+      });
+      ui.b.addEventListener('click', () => { const text = ui.t.value.trim(); if (text) guarded(async () => { await db.doc('answers/' + id).set({ text: text.slice(0, 4000), at: stamp() }); ui.t.value = ''; }); });
+    }
+  });
+}
+</script>
+</body>
+</html>

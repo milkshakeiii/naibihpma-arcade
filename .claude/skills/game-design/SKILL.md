@@ -1,14 +1,14 @@
 ---
 name: game-design
-description: Design games for Henry and show them to him, first as one-line pitches, then as playable demos. Use this whenever Henry asks for a game, a game idea, a game for his music or one of his albums, a new concept, a prototype or demo, a pivot, or a review of a game design or plan, or when he reacts to a demo he played (keep, change, drop, notes), even if he never says "design". Use it before building any new game in this repository too. It covers what to read first, generating and checking concepts, an outside review, pitching, building a demo he can judge in five minutes, a fresh-player test, and acting on his verdict.
+description: Design games for Henry and show them to him, first as one-line pitches, then as playable demos. Use this whenever Henry asks for a game, a game idea, a game for his music or one of his albums, a new concept, a prototype or demo, a pivot, or a review of a game design or plan, or when he reacts to a demo he played (keep, change, drop, notes), even if he never says "design". Use it before building any new game in this repository too, and for every autopilot run (a scheduled run, or Henry saying "run the autopilot"), which follows references/autopilot.md. It covers what to read first, generating and checking concepts, an outside review, pitching, building a demo he can judge in five minutes, a fresh-player test, and acting on his verdict.
 ---
 
 # Game design for Henry
 
-Henry is a musician. His collection *Many Worlds* is seven sci-fi albums, 43 tracks, and he wants games that use them. Games in this repository look like early-1990s DOS games (see `AGENTS.md`). He isn't a game designer or an artist, and he judges by playing.
+Henry is a musician. His collection *Many Worlds* is seven sci-fi albums, 43 tracks. Setting a game in one of them is a bonus, read loosely, and a demo without his music is fine (Henry, 2026-12-01). Games in this repository look like early-1990s DOS games (see `AGENTS.md`). He isn't a game designer or an artist, and he judges by playing.
 
 Two things make this hard for you. You can't hear the music, and you can't feel how a game plays. A design can read well on paper and fail in its first minute, and the reviews you write yourself share your blind spots. So the process below does four things:
-- It starts from what Henry loves, and takes each game's world and mood from his albums.
+- It starts from what Henry loves, and where an album fits, takes the game's world and mood from it.
 - It spreads wide before committing to anything.
 - It checks every concept against the known ways games go wrong, then gets an outside view.
 - It puts something finished-looking in his hands fast and learns from what he says.
@@ -27,13 +27,16 @@ These come from his own answers to a questionnaire. If project memory or `~/.cla
 - **Five minutes:** he decides in about five minutes, so the core has to show up in the first minute.
 - **Neutral:** describe, don't sell. No "you'll love this".
 - **Feedback:** keep / change / drop controls in the demo, notes while he plays, then talking it through.
-- **Input:** ask each session, and don't carry an old answer over as if he'd just said it. On 2026-11-26 he wanted keyboard-only.
+- **Input:** ask each session, and don't carry an old answer over as if he'd just said it. On 2026-11-26 he wanted keyboard-only. He plays on a desktop browser most days and a phone sometimes (2026-12-01).
+- **Music and albums** (Henry, 2026-12-01): "Music less is fine. Being set in an album is a bonus but feel free to interpret them loosely."
+- **What makes him stop playing** (2026-12-01): solving it, grind, shallowness, a slow start, and "unexplained game mechanics, especially when they additionally feel meaningless." Check 8 and `autopilot/gates/` test for each one.
+- **Games he didn't design:** the autopilot (`autopilot/`, `references/autopilot.md`) exists so he can play games he didn't design. Creature Fitter is the opposite: he designs it himself, and it is never touched by this skill.
 
 ## Step 1: Read before asking
 
 Most of what you need is already written down. Gather it first, so you only ask him what's missing.
 
-- **His taste:** the list of games he loves and dislikes is in `~/.claude/CLAUDE.md` (usually already in your context) and in project memory. Name which of his favourites each idea is close to; it keeps you honest about fit.
+- **His taste:** `autopilot/TASTE.md` holds his list of loved and disliked games, what he wants from play, what makes him stop, and his limits, each line with its source. `autopilot/VERDICTS.md` holds his verdicts. Newer words in `~/.claude/CLAUDE.md` or project memory win; copy them into `TASTE.md` with their source. Name which of his favourites each idea is close to; it keeps you honest about fit.
 - **The albums:** read `references/music.md`. Each album's world and mood come from Henry first. After him, use the thematic reads in `music_listening_notes.md` at the repo root, which covers five albums. It's AI-written and gets some track names wrong. The tracks are in the zip in `~/Downloads`.
 - **The request:** what is the game for (all 43 tracks, one album, one track, something unrelated to music)? How long is a sitting? What input mode?
 
@@ -70,6 +73,7 @@ Then run the checks in `references/checks.md`:
 5. taste fit
 6. demo scope
 7. stakes and signals: decisions that can lose, and their results visible
+8. his five deal-breakers, predicted on paper: solved, grind, shallow, slow start, unexplained or meaningless mechanics
 
 Give each check one line: pass or fail, and why. Fix or drop a concept that fails. Don't pitch it with a caveat, because Henry reads pitches, not caveats.
 
@@ -118,7 +122,7 @@ Compare that with what you intended. Fix the guided minute where they differ, an
 
 Give Henry one line: how to start it and the keys. Then wait.
 
-When he answers, read the feedback file and his words. Record the verdict and the reason in project memory, so the next design starts from it. Then act on it:
+When he answers, read the feedback file and his words. Record the verdict and the reason in `autopilot/VERDICTS.md` (and in project memory when you have one), so the next design starts from it. Then act on it:
 
 - **Keep:** deepen it. Now is the time for balance bots, more levels and more art. Bots tell you whether one strategy always wins; they never tell you whether it's fun. Include bots that play badly (idle, random, one lever removed): if they win too, decisions don't matter (check 7).
   - For genres that live on detail, he may want design documents first, as he did for Naibihpma Hold. Write them as a short series in the demo's `design/` folder. Send one at a time and wait for his review before the next. End each with the questions only he can answer.

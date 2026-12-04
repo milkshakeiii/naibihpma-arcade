@@ -1,6 +1,6 @@
 # Concept checks
 
-Run all seven on every concept page before you pitch it. Write one line per check: pass or fail, and why. A concept that fails gets fixed or dropped, not pitched with a caveat.
+Run all eight on every concept page before you pitch it. Write one line per check: pass or fail, and why. A concept that fails gets fixed or dropped, not pitched with a caveat.
 
 These checks aim at the ways a design goes wrong when the designer can't play it. Each one asks a question that is easy to skip on paper and obvious in the first minute of play.
 
@@ -18,6 +18,8 @@ Sort the main action:
 **Also check:** where does any pressure come from? It has to come from the world (a storm, a rival, a hungry colony). It must never come from an arbitrary timer, and never from the song's length.
 
 ## 2. Theme fit with the music
+
+Since 2026-12-01 an album is a bonus, read loosely ("Being set in an album is a bonus but feel free to interpret them loosely"). A concept with no album passes this check. A concept dressed in an album must still pass it: its world and mood belong to that album, and no rule needs hearing the music.
 
 **Question:** does this game's world, look and mood belong to the album it's dressed in, and does it play well with no help from the music?
 
@@ -79,6 +81,8 @@ Then check it against his limits:
 
 ## 6. Demo scope
 
+For the autopilot, the first demo is a five-minute slice of the game, not all of it. A simulation that grows over months ("something a little more simulation-y", Henry, 2026-12-02) passes when its first slice can be built in about a day and the rest can come in content drops.
+
 **Question:** can a five-minute demo at polish 4 out of 5 be built in about a day?
 
 Find the smallest slice that still shows the core in the first minute: one screen, one track, three rules. If even that is too big, the concept is too big for a first demo. Find its kernel, or drop it.
@@ -111,3 +115,17 @@ That smarter player must clearly beat the simple one. The gap between them is th
 Naibihpma Hold's `bin/probe --ten` (with `--idle`, `--random`, `--without=...`) is a worked example, and its README's "Stakes and signals" table shows what such a test finds.
 
 **Fails when:** nothing the player chooses can lose the game, or a loss can't be explained from what was on screen.
+
+## 8. His five deal-breakers
+
+**Question:** after five minutes, would he stop for any of the reasons he named on 2026-12-01?
+
+Predict each on the concept page, one line each, then measure them once built with `autopilot/gates/` (its README has the bars):
+- **Solved it:** is there one plan that beats every situation? Name the fixed plan a lazy player would use, and say what makes it fail in later scenarios. "Having a counter" is not enough; he wants to have to focus on one.
+- **Grind:** where does the player repeat something already solved, or wait with nothing to decide? Watching a plan play out is fine; waiting is not.
+- **Too shallow:** what are the two or three levers, and what does each change? Taking one away must hurt.
+- **Slow start:** first real decision within 20 seconds, the core within 60, at most three rules first.
+- **Unexplained or meaningless mechanics:** list every mechanic. For each, what does the player see that explains it? Which decision does it change? One that changes no decision is cut. Free feedback that lets a player fix things without understanding them also fails here: it explains nothing.
+
+**Fails when:** any of the five is a likely reason to stop and the page has no answer for it.
+

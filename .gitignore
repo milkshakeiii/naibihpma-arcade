@@ -55,3 +55,7 @@ worldspan/web-js/nb/raw/
 # Creature Fitter playtest screenshots
 creature-fitter/web/tests/shots/
 creature-fitter/web/nb/raw/
+
+# Autopilot: the built hub page (made from QUEUE.md and INBOX.md), and bot traces
+autopilot/hub/index.html
+**/traces/

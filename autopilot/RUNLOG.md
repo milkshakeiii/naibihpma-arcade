@@ -1,0 +1,90 @@
+# Run log
+
+One entry per autopilot run, newest at the bottom: the date, the lane, the reading taken where Henry couldn't be asked, what was done, and what the next run should pick up. Keep entries short; roll entries older than a month into one summary line each.
+
+---
+
+**2026-12-02, run 1 (set-up and pitch lane), by hand in a chat with Henry.**
+- Set up the autopilot: `TASTE.md` and `VERDICTS.md` from his list, his answers of 2026-12-01 and the design notes in the repo; the state files; the gates; the hub; the unattended mode of the game-design skill.
+- Pitch lane: eight seeds, four concept pages, checks, and an outside review. The review sank three of the four and proposed Echo Raid, which passed the checks. Pitched Echo Raid and a revised Five Seconds. Notes in `concepts/2026-12-02-run1-*.md`.
+- Published the hub: https://claude.ai/artifact/T2C4uVZ4kZpLkqYh7vfqi9 (slug in `hub/ARTIFACT`), with a store for picks, verdicts and answers.
+- Next: if he picks one, build lane. If not, the next run adds one pitch (three open is the target), then the learn lane.
+
+**2026-12-02, run 2 (pitch lane), in the same chat.**
+- Henry passed on both pitches: "Suggestion 1 was too run of the mill for me and I didn't understand the suggestion 2 description." Recorded in `VERDICTS.md`, and a "what reads as new to him" section in `TASTE.md`.
+- New pitch run drawing on his repositories too: eight seeds, four pages, checks, and an outside review that sank all four as written. Pitched Boss Rush (the review's proposal) and a revised Low Tide. Notes in `concepts/2026-12-02-run2-*.md`.
+- Next: if he picks one, build lane. If not, add one pitch, aiming at a core action he hasn't played and a plain one-sentence line.
+
+**2026-12-02, run 3 (pitch lane), in the same chat.**
+- Henry passed on Boss Rush and Low Tide: "Something seems to be driving you towards very self-contained 'indie gem' ideas. Maybe try something a little more simulation-y or connected to my existing game ideas?" Recorded; `TASTE.md` lists his ideas worth building on; check 6 now treats the first demo as a slice of a simulation that grows.
+- Read his public repositories for ideas. Four simulation concepts; the outside review kept two with fixes and proposed a third. Pitched Quiet Survey, Selection and Tomorrow's Grid. Notes in `concepts/2026-12-02-run3-*.md`.
+- Next: build whichever he picks. Three pitches are open, so with no pick the next run takes the learn lane, not the pitch lane.
+- He picked Quiet Survey and Selection in the chat ("No 1 and 2 look good"). Next run: build lane, Quiet Survey first; the run after: Selection.
+
+
+**2026-12-02, run 4 (build lane: Quiet Survey), the first scheduled run, in the cloud.**
+- Took in: nothing new since run 3. The hub's picks, verdicts and answers are empty, and there are no comments on pull request #1. `INGESTED` is unchanged.
+- Set-up: `add_repo` wasn't among this session's tools, but the checkout was already cloned with push access, so the run went ahead on it.
+- Built Quiet Survey as one JavaScript page (`quiet-survey/`). It has four shifts of rescue and delivery jobs. Your ring shows how far you can be heard: it swells on a burn or ping and cools after. Hunters go to where they heard you and ping there. Planets and the star cut hearing, and you can see the cut in every ring. The guided first minute holds the world still until the first ping, and that ping is always heard.
+- Gates: `gates.py` passes 25 of 25 over 1,100 bot games. Later shifts: the adapting bot wins 0.73 of games, the fixed plan 0.38. Taking a lever away costs 15 to 24 points of win rate.
+  - Getting there changed the design: patrolling hunters can now be heard from 100 px; your pings are heard at 150 px, and you hear theirs at 260 px; creep burns are quiet. Planets got bigger, because shadows made no difference until then.
+  - `shadow` passes at the bar exactly: its choice shift is 0.10.
+- Fresh players: two. The first got afterglow, search and deadlines and only half got shadows; the second explained shadows from the cut rings. Fixed after the first: hunter markers that read as noise, the charted counter (now "+*" where something is charted), a beacon dot that looked like the wreck, Space skipping the retry, the panel edges, and tap wording on phones.
+- Readings taken without asking: input is mouse plus keys on a desktop and taps on a phone, with every key also a button. Being caught still lets him move on to the next shift, so a five-minute look isn't blocked.
+- Published: https://claude.ai/artifact/MLWdfiG14XpiXs8EYcCeq4 (stage `ready`). The hub is republished.
+- Weak spots for his verdict to settle: cruise legs of 15 to 25 seconds of watching; small 9x9 ships; the good bot wins only half of LONG HAUL.
+- Next: build Selection (the build lane). Quiet Survey waits for his verdict.
+- Later the same day, in the chat: Henry dropped Quiet Survey ("I just flanked through everything", "a very trivial movement game"). Recorded in `VERDICTS.md` and `TASTE.md`. The solved gate now tries every simple plan, and its tests and README are updated; on the new check, Quiet Survey's traces fail. He confirmed Selection ("more like what I like making"). Next: build Selection, with a `fixed-<plan>` bot for every simple plan.
+
+**2026-12-03, run 5 (build lane: Selection), scheduled, in the cloud.**
+
+- **Took in:** nothing new since run 4. The hub's picks, verdicts and answers are empty, Quiet Survey's store has no feedback, and the only comments on pull request #1 are the autopilot's own logs. `INGESTED` is unchanged.
+- **Set-up:** `add_repo` wasn't among this session's tools. The checkout was already cloned with push access, so the run went ahead on it.
+- **Built Selection** (`selection/`) as one JavaScript page, on the same stack as Quiet Survey.
+  - The tank is a side view, with a pool in the middle and a shelf in the flood scenario.
+  - Your herd and a stalking line both breed with small changes, so both evolve.
+  - You never touch a creature. You move the lamp, which decides where food grows and where stalkers can see. You set the beam, wide and dim or narrow and bright. You raise or lower the water, which decides where long legs can stand and stalkers can't follow.
+  - There are five scenarios: First Light (guided), Stalkers, Winter, The Flood, Big Jaws. The goal is always to keep N alive to day M.
+  - Every death shows its cause where it happens (starved, eaten, drowned, frozen), and so does every stalker death.
+- **The design changed a lot under the gates.**
+  - In the first working version, switching off inheritance changed nothing. The good bot won by managing the ecology, so evolution was decoration.
+  - Now each later scenario needs a bred trait. A narrow beam breeds bulk (big mouths win rich patches), and winter's cold spares the bulky. Light across water only tall waders can reach breeds legs, and Big Jaws arrive from both sides, so only a tall herd standing in deep water survives them. The flood is survived by crossing to the shelf after starving out the stalkers there, or by being tall.
+  - Other changes: births need rich pasture, stalkers rest after eating, the pool walls stalkers off at the starting level, and big ones stand their ground against small jaws.
+- **Gates: 28 of 29 pass**, over 1,140 bot games.
+  - Idle wins 0 and random 0.10.
+  - The best fixed plan (narrow beam, dry pool) wins 0.25 of the later scenarios; the adapting bot wins 0.83.
+  - Taking away the lamp, the beam or the water costs 17 to 100% of score.
+  - All five mechanics change outcomes. Inheritance off costs 24% of score.
+- **Fresh players: four.**
+  - Fixed after the first two: a wave mark over grazers stopped at water too deep for them, pale grazers when hungry, creatures drawn darker in the dark, red-tinted bulk bars under the stalkers' jaw and ice-tinted ones under the cold line, stalker death marks, and fixed-width buttons.
+  - The later players explained the jaw, the cold, inheritance and the water wall back correctly.
+  - **Not one explained that stalkers see only in the light**, not even with a line of sight to the target and a gaze that stops at the dark. So `sight` fails "explained back", and Selection stays at `building`: it isn't published, and Henry isn't notified.
+- **Next run** (build lane, Selection):
+  - Make the light rule visible: for example, a stalker walking past a grazer in the dark and not noticing it, with a guided moment in First Light where the herd hides in the dark. Or cut the rule and re-gate.
+  - Then another fresh player, publish, and set `ready`.
+  - Weak spots the players named: all four lost The Flood (leading the herd across in time is never shown); starvation comes with little warning; herds pile into an unreadable clump.
+- 2026-12-04, in the chat: Henry asked what to try on his phone. Published Selection as a preview (https://claude.ai/artifact/UrBcqYvgvSFdEdxFQ576TT, slug in `selection/ARTIFACT`, store declared) so its feedback and play log reach the next run. Its stage stays `building` until the light rule is explained back.
+- 2026-12-04, in the chat: Henry said the size wasn't right on his phone ("too small", "buttons too small"). Selection now follows AGENTS.md rule 7 on touch screens: a frame of the screen's own shape at the largest whole-pixel scale, the tank's empty sky cropped to fit, and a column of 24 to 36 px buttons on the right (arrows in 2 px strokes, a LINES toggle for the scanlines). Desktop is unchanged. Republished to the same link.
+
+**2026-12-04, run 6 (build lane: Selection, the light rule), scheduled, in the cloud.**
+
+- **Took in:** one play-log batch from the Selection preview (2026-12-04 07:35 UTC, on his phone before the phone layout landed). It was First Light: the lamp went to the far left wall (x=8) at once and again at 7.7 s. The herd starved out on day 4 (23 starved, 1 eaten). No verdict or note, nothing on the hub, and no comments from him on pull request #1. `INGESTED` is now 2026-12-04T07:35:59Z.
+  - Reading taken: not a verdict. The tap may have landed off-target in the old phone frame, so nothing about his taste is drawn from it. With the lamp parked at the wall, First Light loses 19 of 20 seeds. With the lamp on the herd it wins 20 of 20.
+- **Set-up:** `add_repo` wasn't among this session's tools. The checkout was already cloned with push access, so the run went ahead on it.
+- **Changes to Selection:**
+  - **Stalkers look one way.** A stalker sees only the way it's looking: at its prey while hunting, otherwise mostly ahead, with a glance back every few seconds. Its head turns with it. Before this, it saw both ways, so a cone on one side would have lied.
+  - **Sight cones.** Each stalker draws a cone from its eye. Where the lamp lights the ground, the cone is solid within the stalker's sight range. Where it's dark, only a dotted edge shows. The old gaze dots are gone.
+  - **Losing prey in the dark.** When a hunted grazer slips out of the light, the stalker stops and a "?" shows over it.
+  - **Grazers in the dark** are drawn as dim silhouettes with a rim, so they still read as present.
+  - **Gates: 28 of 29 pass.** The best fixed plan (narrow beam, dry pool) wins 0.27 of later scenarios; the adapting bot wins 0.96. With sight off, the good bot's win rate drops by 0.15 and its score by 15%; in Big Jaws it falls from 14/16 wins to 4/16.
+- **Fresh players: two,** one on a desktop and one on a sideways phone. Both explained the jaw, refuge, cold and inheritance. Neither explained the light rule: one read the cones as "sight lines and pounce zones", the other as "a dotted red trail". So `sight` still fails "explained back", and Selection stays `building`.
+- **Republished:** the preview (same link) and the hub.
+- **Next run** (build lane, Selection):
+  - After six fresh players, the light rule isn't coming across. Its one use is luring stalkers with the lamp while the herd sits unseen, and a player rarely leaves the herd in the dark because it starves there.
+  - Next step: cut the rule. Stalkers would still drift toward the light and still look one way. Then re-gate, rebalance Big Jaws if it needs it, run one more fresh player, and publish as `ready`.
+- **Weak spots both players named:**
+  - Sudden starvation crashes. 17 of 20 died in seconds when the lamp was away, and his own play died the same way.
+  - The flood arrives with no lead-up, and nobody worked out how to survive it.
+  - The skull, X, wave and snowflake counters are unlabeled.
+  - The herd piles up at the walls.
+  - In `gates.py`, `cold` passes with a thin margin (score 3.3%).

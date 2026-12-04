@@ -1,0 +1,1936 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Quiet Survey</title>
+<style>
+/* The game alone, as the arcade's DOS rules have it: one exact-pixel 400x300 picture at the
+   largest whole-number scale, centred on black; turned a quarter on an upright phone. */
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+canvas {
+  display: block; position: fixed; left: 0; top: 0; width: 100vw; height: 100vh;
+  touch-action: none; outline: none; -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+#noteform { position: fixed; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; margin: 0; }
+#note { width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; background: transparent; color: transparent; caret-color: transparent; }
+</style>
+</head>
+<body>
+<canvas id="screen" tabindex="0" aria-label="Quiet Survey"></canvas>
+<form id="noteform" autocomplete="off"><input id="note" type="text" enterkeyhint="done" autocapitalize="sentences" aria-label="Note"></form>
+<script>
+// Where a demo page saves Henry's feedback and its play log, so the next autopilot run can read
+// them. Include it in a game's page before the game's shell (the page build inlines it).
+//
+//   const store = ArcadeStore.create({ game: 'echo-raid', build: 'echo-raid 3f2a1c0' });
+//   store.feedback({ kind: 'keep' });                    // keep | change | drop | note (+ text)
+//   store.play({ t: 12.4, what: 'run', run: 2, role: 'decoy' });  // one event of the play log
+//   store.flush();                                       // at a natural break (a level ends)
+//
+// It tries, in order:
+//   1. the artifact's store (when the page is published as an artifact that declares db):
+//      feedback/<id> one document per entry; plays/<session>-<n> one document per batch
+//   2. the local demo server (scripts/demo_server.py), which appends to <game>/feedback.jsonl
+//   3. the browser's own storage, so nothing is lost; the game shows NOT SAVED for feedback
+// The play log is what the deepen lane reads to aim new content at the plan Henry wins with:
+// log his decisions and outcomes (choices, builds, results), never keystrokes.
+(function (root) {
+  const BATCH = 200;  // play events per document; keeps the store well under its document cap
+
+  function create({ game, build, onFail } = {}) {
+    if (!game) throw new Error('ArcadeStore needs the game id');
+    const session = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14) + '-' + Math.random().toString(36).slice(2, 6);
+    let batchNo = 0;
+    let pending = [];
+    const db = (root.claude && typeof root.claude.use === 'function')
+      ? root.claude.use('db').catch(() => null)
+      : Promise.resolve(null);
+
+    async function toStore(path, body) {
+      const d = await db;
+      if (!d) return false;
+      try { await d.doc(path).set(body); return true; } catch (e) {
+        if (e && e.code === 'unavailable') {
+          await new Promise((r) => setTimeout(r, 500 + Math.random() * 800));
+          try { await d.doc(path).set(body); return true; } catch (_) {}
+        }
+        return false;
+      }
+    }
+    async function toServer(body) {
+      if (typeof fetch !== 'function' || !root.location || !/^https?:$/.test(root.location.protocol)) return false;
+      try { const r = await fetch('/feedback', { method: 'POST', body: JSON.stringify(body) }); return r.ok; } catch (_) { return false; }
+    }
+    function toBrowser(body) {
+      try {
+        const k = 'arcade-' + game;
+        const kept = JSON.parse(root.localStorage.getItem(k) || '[]');
+        kept.push(body);
+        root.localStorage.setItem(k, JSON.stringify(kept.slice(-500)));
+      } catch (_) {}
+    }
+    const id = () => new Date().toISOString().replace(/[^0-9]/g, '') + '-' + Math.random().toString(36).slice(2, 8);
+
+    async function save(path, body) {
+      if (await toStore(path, body)) return true;
+      if (await toServer(body)) return true;
+      toBrowser(body);
+      return false;
+    }
+
+    return {
+      session,
+      // Feedback from the in-game bar. Resolves true when it reached the store or the server.
+      async feedback(entry) {
+        if (!['keep', 'change', 'drop', 'note'].includes(entry.kind)) throw new Error('kind must be keep, change, drop or note');
+        const body = { ...entry, game, build, session, at: new Date().toISOString() };
+        const ok = await save('feedback/' + id(), body);
+        if (!ok && onFail) onFail(body);
+        return ok;
+      },
+      play(event) {
+        pending.push(event);
+        if (pending.length >= BATCH) this.flush();
+      },
+      async flush() {
+        if (!pending.length) return true;
+        const events = pending;
+        pending = [];
+        const body = { kind: 'play', game, build, session, batch: batchNo, at: new Date().toISOString(), events };
+        return save(`plays/${session}-${batchNo++}`, body);
+      },
+    };
+  }
+
+  const api = { create };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.ArcadeStore = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+</script>
+<script>
+// Quiet Survey: the simulation. Integer-only and deterministic, with no drawing, so the page
+// and the headless bots run exactly the same thing.
+//
+// Every ship (yours and the hunters) has a ring: how far away it can be heard. Coasting, the
+// ring is small. A burn swells it, and afterwards it cools back down. A ping swells it most and
+// sends out a wave that charts whatever it reaches. A ship inside another's ring hears it,
+// unless a planet or the star is in the way. Hunters go to where they last heard you and ping.
+(function (root) {
+  'use strict';
+
+  const SUB = 256;                       // sub-pixels per pixel
+  const FW = 400, FH = 300;              // the frame; the world is drawn 1:1 in it
+  const TOP = 16, BOTTOM = 276;          // the band ships can use (the HUD sits outside it)
+  const SPEED = [0, 128, 240, 416];      // sub-px per tick: creep, cruise, flank
+  const HUNTER_SPEED = [0, 110, 180, 260]; // hunters are heavier: you can outrun one at flank
+  const HUNTER_HULL_R = 100;             // px: hunters run warm
+  const ACCEL = [0, 16, 32, 48];
+  const BURN_R = [0, 30, 64, 110];       // px: how far each burn is heard
+  const HULL_R = 12;                     // px: a coasting hull
+  const COOL = 256;                      // sub-px a tick the ring cools after a burn
+  const PING_R = 72;                     // px: how far a ping's wave charts things
+  const PING_LOUD = 150;                 // px: how far hunters hear your ping
+  const EARS = 260;                      // px: how far you hear a hunter's ping (a survey ship has good ears)
+  const PING_SPEED = 8;                  // px a tick
+  const PING_COOLDOWN = 45;
+  const SIGHT = 18;                      // px: seen without any noise
+  const CATCH = 7;
+  const DOCK = 10;
+  const SAFE = 44;                       // hunters keep this far from the station
+  const LOCK = 20;                       // ticks a chasing hunter tracks you without hearing you
+  const TICKS = 15;                      // per second
+
+  // ---- small integer helpers -----------------------------------------------------------------
+  function isqrt(n) {
+    if (n <= 0) return 0;
+    let x = Math.floor(Math.sqrt(n));
+    while (x * x > n) x--;
+    while ((x + 1) * (x + 1) <= n) x++;
+    return x;
+  }
+  function rng(seed) {
+    let s = seed >>> 0;
+    return function () {
+      s = (s + 0x6d2b79f5) >>> 0;
+      let t = s;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0);
+    };
+  }
+  const SIN = new Int32Array(1024);
+  for (let i = 0; i < 1024; i++) SIN[i] = Math.round(Math.sin((i * 2 * Math.PI) / 1024) * 4096);
+  const sin = (a) => SIN[a & 1023];
+  const cos = (a) => SIN[(a + 256) & 1023];
+  const px = (v) => (v >= 0 ? v >> 8 : -((-v) >> 8));
+  function dist(ax, ay, bx, by) {
+    const dx = ax - bx, dy = ay - by;
+    return isqrt(dx * dx + dy * dy);
+  }
+
+  // Does the segment a-b (px) pass through a circle (px)? Not when a or b is inside it.
+  function cuts(ax, ay, bx, by, cx, cy, r) {
+    const r2 = r * r;
+    if ((ax - cx) ** 2 + (ay - cy) ** 2 <= r2 || (bx - cx) ** 2 + (by - cy) ** 2 <= r2) return false;
+    const dx = bx - ax, dy = by - ay;
+    const len2 = dx * dx + dy * dy;
+    if (len2 === 0) return false;
+    let t = (cx - ax) * dx + (cy - ay) * dy;
+    if (t <= 0 || t >= len2) return false;
+    // squared distance from c to the line, times len2
+    const cr = (cx - ax) * dy - (cy - ay) * dx;
+    return cr * cr <= r2 * len2;
+  }
+
+  // ---- the shifts ----------------------------------------------------------------------------
+  // Positions in px. A planet: orbit radius, body radius, start angle (1/1024 turn), ticks per
+  // orbit (negative: the other way). A hunter: patrol route, and which stops it pings at.
+  const STAR = { x: 214, y: 146, r: 13 };
+  const STATION = { x: 30, y: 146 };
+  const SHIFTS = [
+    {
+      id: 'first-watch', name: 'FIRST WATCH',
+      planets: [{ orbit: 58, r: 14, a: 700, period: 5400 }, { orbit: 112, r: 22, a: 380, period: -9000 }],
+      hunters: [{ route: [[226, 40], [292, 70], [304, 150], [262, 214], [250, 110]], ping: [2], look: 1, chase: 2, wait: 30 }],
+      jobs: [
+        { kind: 'rescue', beacon: [118, 62], spread: 30, air: 0 },
+        { kind: 'deliver', to: [368, 252], due: 70 },
+      ],
+      blips: 4, limit: 300,
+    },
+    {
+      id: 'long-haul', name: 'LONG HAUL',
+      planets: [{ orbit: 50, r: 14, a: 100, period: 4800 }, { orbit: 96, r: 20, a: 560, period: -7200 }, { orbit: 124, r: 16, a: 880, period: 10800 }],
+      hunters: [
+        { route: [[190, 40], [250, 60], [230, 110], [170, 70]], ping: [1], look: 2, chase: 3, wait: 20 },
+        { route: [[200, 250], [280, 210], [330, 250], [240, 270]], ping: [2], look: 2, chase: 3, wait: 20 },
+      ],
+      jobs: [
+        { kind: 'deliver', to: [372, 36], due: 34 },
+        { kind: 'deliver', to: [372, 258], due: 30 },
+        { kind: 'deliver', to: [40, 146], due: 40 },
+      ],
+      blips: 5, limit: 300,
+    },
+    {
+      id: 'deep-beacon', name: 'DEEP BEACON',
+      planets: [{ orbit: 54, r: 15, a: 300, period: -5400 }, { orbit: 104, r: 23, a: 100, period: 9000 }],
+      hunters: [
+        { route: [[296, 52], [368, 130], [340, 226], [250, 190]], ping: [0], look: 2, chase: 3, wait: 26 },
+        { route: [[120, 30], [180, 26], [160, 60]], ping: [1], look: 2, chase: 3, wait: 30 },
+      ],
+      jobs: [
+        { kind: 'rescue', beacon: [312, 160], spread: 30, air: 75 },
+        { kind: 'deliver', to: [150, 262], due: 40 },
+      ],
+      blips: 5, limit: 300,
+    },
+    {
+      id: 'crossfire', name: 'CROSSFIRE',
+      planets: [{ orbit: 48, r: 14, a: 512, period: 4200 }, { orbit: 90, r: 20, a: 0, period: -6600 }, { orbit: 122, r: 18, a: 300, period: 9600 }],
+      hunters: [
+        { route: [[196, 172], [250, 200], [232, 232], [176, 204]], ping: [0, 2], look: 2, chase: 3, wait: 22 },
+        { route: [[334, 36], [364, 100], [310, 104]], ping: [1], look: 2, chase: 3, wait: 22 },
+        { route: [[150, 232], [200, 258], [176, 206]], ping: [0], look: 2, chase: 3, wait: 22 },
+      ],
+      jobs: [
+        { kind: 'deliver', to: [360, 196], due: 36 },
+        { kind: 'rescue', beacon: [258, 54], spread: 26, air: 32 },
+        { kind: 'deliver', to: [96, 264], due: 40 },
+      ],
+      blips: 6, limit: 300,
+    },
+  ];
+
+  // Switches, so the gates can run the game with one mechanic off.
+  const DEFAULT_SWITCHES = { shadow: true, afterglow: true, search: true, deadline: true };
+
+  // ---- ships -----------------------------------------------------------------------------------
+  function makeShip(x, y) {
+    return {
+      x: x * SUB, y: y * SUB, vx: 0, vy: 0, dest: null, level: 2,
+      burning: false, ring: HULL_R * SUB, arrived: false, heading: 0, pingCool: 0, speeds: SPEED, hull: HULL_R,
+    };
+  }
+  function speedOf(s) { return isqrt(s.vx * s.vx + s.vy * s.vy); }
+
+  // One tick of flight: burn toward the plotted point at the chosen level, brake to a stop on
+  // it, and coast when the velocity is already right. Burning makes the ring big; when the burn
+  // stops, the ring cools back down (afterglow) unless that switch is off.
+  function fly(s, afterglow) {
+    let burning = false;
+    s.arrived = false;
+    if (s.dest) {
+      const dx = s.dest.x - s.x, dy = s.dest.y - s.y;
+      const d = isqrt(dx * dx + dy * dy);
+      const v = speedOf(s);
+      const a = ACCEL[s.level];
+      if (d <= SUB && v <= 2 * a + 32) {
+        if (v > 32) burning = true;
+        s.x = s.dest.x; s.y = s.dest.y; s.vx = 0; s.vy = 0; s.dest = null; s.arrived = true;
+      } else {
+        const want = Math.min(s.speeds[s.level], isqrt(2 * a * d));
+        const tvx = d ? Math.trunc((dx * want) / d) : 0, tvy = d ? Math.trunc((dy * want) / d) : 0;
+        const ex = tvx - s.vx, ey = tvy - s.vy;
+        const e = isqrt(ex * ex + ey * ey);
+        if (e > (s.burning ? 0 : 32)) {
+          if (e <= a) { s.vx = tvx; s.vy = tvy; } else { s.vx += Math.trunc((ex * a) / e); s.vy += Math.trunc((ey * a) / e); }
+          burning = true;
+        }
+      }
+    }
+    s.x += s.vx; s.y += s.vy;
+    const x0 = 6 * SUB, x1 = (FW - 6) * SUB, y0 = TOP * SUB, y1 = BOTTOM * SUB;
+    if (s.x < x0 || s.x > x1) { s.x = Math.max(x0, Math.min(x1, s.x)); s.vx = 0; }
+    if (s.y < y0 || s.y > y1) { s.y = Math.max(y0, Math.min(y1, s.y)); s.vy = 0; }
+    if (s.vx || s.vy) s.heading = headingOf(s.vx, s.vy);
+    s.burning = burning;
+    const target = (burning ? BURN_R[s.level] : s.hull) * SUB;
+    if (target >= s.ring) s.ring = target;
+    else s.ring = afterglow ? Math.max(target, s.ring - COOL) : target;
+    if (s.pingCool > 0) s.pingCool--;
+  }
+  // Eight headings, 0 = east, counting clockwise (screen y grows down).
+  function headingOf(vx, vy) {
+    const ax = Math.abs(vx), ay = Math.abs(vy);
+    if (ay * 5 < ax * 2) return vx > 0 ? 0 : 4;
+    if (ax * 5 < ay * 2) return vy > 0 ? 2 : 6;
+    if (vx > 0) return vy > 0 ? 1 : 7;
+    return vy > 0 ? 3 : 5;
+  }
+
+  // ---- the world -------------------------------------------------------------------------------
+  function create(shiftIndex, seed, switches) {
+    const sw = { ...DEFAULT_SWITCHES, ...(switches || {}) };
+    const def = SHIFTS[shiftIndex];
+    const r = rng((seed * 7919 + shiftIndex * 104729 + 17) >>> 0);
+    const W = {
+      def, shiftIndex, seed, sw, t: 0, events: [],
+      planets: def.planets.map((p) => ({ ...p, a: (p.a + (r() % 60) - 30) & 1023, acc: 0, x: 0, y: 0 })),
+      you: makeShip(STATION.x, STATION.y),
+      docked: true,
+      hunters: [],
+      known: [],          // what you know of each hunter: {x, y, t, now, ring, mode}
+      waves: [],          // pings travelling out: {x, y, r, owner}
+      blips: [],
+      jobIndex: -1, job: null, done: 0, failed: 0, charted: 0, score: 0,
+      over: null,         // 'win' | 'loss' | 'timeout'
+      caughtBy: -1,
+      heardBy: [],        // per hunter: did it hear you this tick
+      lastHeardAt: null,  // where a hunter last heard you (shown as a mark)
+    };
+    W.you.level = 1;
+    placePlanets(W);
+    def.hunters.forEach((h, i) => {
+      const start = shiftIndex === 0 ? 0 : r() % h.route.length;
+      const [x, y] = h.route[start];
+      const s = makeShip(x, y);
+      s.level = 1;
+      s.speeds = HUNTER_SPEED;
+      s.hull = HUNTER_HULL_R;
+      s.ring = HUNTER_HULL_R * SUB;
+      W.hunters.push({ ...s, i, route: h.route, pingAt: h.ping, look: h.look, chase: h.chase, waitTicks: h.wait,
+        mode: 'patrol', wp: (start + 1) % h.route.length, wait: 10 + (r() % 30), target: null, search: [], lock: 0,
+        lastYou: null, pinged: false });
+      // The station's last word on each hunter: where it was when the shift began.
+      W.known.push({ x: x * SUB, y: y * SUB, t: 0, now: false, ring: 0, mode: 'patrol', ever: false });
+      W.heardBy.push(false);
+    });
+    // Blips: uncharted things (rocks, old probes) scattered in the dark, away from the station.
+    for (let i = 0; i < def.blips; i++) {
+      for (let tries = 0; tries < 50; tries++) {
+        const x = 70 + (r() % 310), y = TOP + 14 + (r() % (BOTTOM - TOP - 28));
+        if (dist(x, y, STAR.x, STAR.y) < 30) continue;
+        if (W.blips.some((b) => dist(b.x, b.y, x, y) < 40)) continue;
+        W.blips.push({ x, y, kind: r() % 3, charted: false });
+        break;
+      }
+    }
+    W.rand = r;
+    nextJob(W);
+    return W;
+  }
+
+  function placePlanets(W) {
+    for (const p of W.planets) {
+      p.x = STAR.x + ((p.orbit * cos(p.a)) >> 12);
+      p.y = STAR.y + ((p.orbit * sin(p.a)) >> 12);
+    }
+  }
+  function movePlanets(W) {
+    for (const p of W.planets) {
+      p.acc += 1024;
+      const per = Math.abs(p.period);
+      while (p.acc >= per) { p.acc -= per; p.a = (p.a + (p.period > 0 ? 1 : -1)) & 1023; }
+    }
+    placePlanets(W);
+  }
+
+  // Is the line between two points (sub-px) hidden by a planet or the star?
+  function hidden(W, ax, ay, bx, by) {
+    if (!W.sw.shadow) return false;
+    const x0 = px(ax), y0 = px(ay), x1 = px(bx), y1 = px(by);
+    if (cuts(x0, y0, x1, y1, STAR.x, STAR.y, STAR.r + 3)) return true;
+    for (const p of W.planets) if (cuts(x0, y0, x1, y1, p.x, p.y, p.r + 2)) return true;
+    return false;
+  }
+  // The same, for drawing: is the pixel (x, y) shadowed from (sx, sy)? (px)
+  function shadowedPx(W, sx, sy, x, y) {
+    if (!W.sw.shadow) return false;
+    if (cuts(sx, sy, x, y, STAR.x, STAR.y, STAR.r + 3)) return true;
+    for (const p of W.planets) if (cuts(sx, sy, x, y, p.x, p.y, p.r + 2)) return true;
+    return false;
+  }
+
+  function nextJob(W) {
+    W.jobIndex++;
+    const j = W.def.jobs[W.jobIndex];
+    if (!j) {
+      W.job = null;
+      W.over = W.failed === 0 ? 'win' : 'loss';
+      W.events.push({ k: 'shift-over', outcome: W.over });
+      return;
+    }
+    const job = { ...j, index: W.jobIndex, left: 0, found: false, crew: false, wreck: null };
+    if (j.kind === 'rescue') {
+      const r = W.rand;
+      // (the first wreck of all lies on the far side of its beacon, so the first lesson is a ping)
+      const ang = W.shiftIndex === 0 && W.jobIndex === 0 ? (832 + (r() % 128)) & 1023 : r() % 1024;
+      const rad = SIGHT + 4 + (r() % Math.max(1, j.spread - SIGHT - 3));
+      job.wreck = [j.beacon[0] + ((rad * cos(ang)) >> 12), j.beacon[1] + ((rad * sin(ang)) >> 12)];
+      job.left = j.air && W.sw.deadline ? j.air * TICKS : 0;
+    } else {
+      job.left = W.sw.deadline ? j.due * TICKS : 0;
+    }
+    W.job = job;
+    W.events.push({ k: 'job', job });
+  }
+
+  // ---- commands ------------------------------------------------------------------------------
+  function plot(W, x, y, level) {
+    if (W.over) return;
+    x = Math.max(6, Math.min(FW - 6, x));
+    y = Math.max(TOP, Math.min(BOTTOM, y));
+    W.you.dest = { x: x * SUB, y: y * SUB };
+    if (level) W.you.level = level;
+    W.docked = false;
+    W.events.push({ k: 'plot', x, y, level: W.you.level });
+  }
+  function setLevel(W, level) { W.you.level = level; }
+  function drift(W) {
+    if (W.over || !W.you.dest) return;
+    W.you.dest = null;
+    W.events.push({ k: 'drift' });
+  }
+  function ping(W) {
+    const y = W.you;
+    if (W.over || y.pingCool > 0) return false;
+    y.pingCool = PING_COOLDOWN;
+    y.ring = Math.max(y.ring, BURN_R[2] * SUB);
+    W.waves.push({ x: px(y.x), y: px(y.y), r: 0, owner: -1, hit: new Set() });
+    W.events.push({ k: 'ping', x: px(y.x), y: px(y.y) });
+    return true;
+  }
+
+  // ---- hunters -------------------------------------------------------------------------------
+  function keepOut(x, y) {
+    const d = dist(x, y, STATION.x, STATION.y);
+    if (d >= SAFE) return [x, y];
+    if (d === 0) return [STATION.x + SAFE, y];
+    return [STATION.x + Math.trunc(((x - STATION.x) * SAFE) / d), STATION.y + Math.trunc(((y - STATION.y) * SAFE) / d)];
+  }
+  function goTo(h, x, y, level) {
+    [x, y] = keepOut(x, y);
+    x = Math.max(6, Math.min(FW - 6, x));
+    y = Math.max(TOP, Math.min(BOTTOM, y));
+    h.dest = { x: x * SUB, y: y * SUB };
+    h.level = level;
+  }
+
+  function hunterHears(W, h, x, y, vx, vy, how) {
+    const youPx = [px(x), px(y)];
+    if (h.mode === 'chase') { h.lock = LOCK; h.lastYou = { x: youPx[0], y: youPx[1], vx, vy }; return; }
+    if (!W.sw.search && how !== 'ping-hit') {
+      // With search off, a hunter only reacts when you're right next to it.
+      if (dist(px(h.x), px(h.y), youPx[0], youPx[1]) > SIGHT) return;
+    }
+    if (how === 'ping-hit' || dist(px(h.x), px(h.y), youPx[0], youPx[1]) <= SIGHT) {
+      h.mode = 'chase';
+      h.lock = LOCK;
+      h.lastYou = { x: youPx[0], y: youPx[1], vx, vy };
+      W.events.push({ k: 'chase', h: h.i });
+      return;
+    }
+    const fresh = h.mode !== 'investigate' || !h.target || dist(h.target[0], h.target[1], youPx[0], youPx[1]) > 12;
+    h.mode = 'investigate';
+    h.target = youPx;
+    h.lastYou = { x: youPx[0], y: youPx[1], vx, vy };
+    h.search = [];
+    h.pinged = false;
+    h.wait = 0;
+    W.lastHeardAt = { x: youPx[0], y: youPx[1], t: W.t, h: h.i };
+    if (fresh) W.events.push({ k: 'search', h: h.i, x: youPx[0], y: youPx[1] });
+  }
+
+  function hunterPing(W, h) {
+    if (h.pingCool > 0) return;
+    h.pingCool = PING_COOLDOWN;
+    h.ring = Math.max(h.ring, BURN_R[2] * SUB);
+    W.waves.push({ x: px(h.x), y: px(h.y), r: 0, owner: h.i, hit: new Set() });
+    W.events.push({ k: 'hunter-ping', h: h.i });
+  }
+
+  function think(W, h) {
+    const you = W.you;
+    if (h.mode === 'chase') {
+      if (h.lock > 0) {
+        h.lock--;
+        // It heads for where you'll be, going by what it last heard.
+        const ly = h.lastYou;
+        goTo(h, ly.x + px(ly.vx * 8), ly.y + px(ly.vy * 8), h.chase);
+      } else {
+        h.mode = 'investigate';
+        h.target = [h.lastYou.x, h.lastYou.y];
+        h.search = [];
+        h.pinged = false;
+        h.wait = 0;
+      }
+      return;
+    }
+    if (h.mode === 'investigate' || h.mode === 'search') {
+      const [tx, ty] = h.target;
+      if (!h.pinged) {
+        goTo(h, tx, ty, h.mode === 'investigate' ? h.look : 1);
+        if (!h.dest || dist(px(h.x), px(h.y), ...keepOut(tx, ty)) <= 2) {
+          h.wait++;
+          if (h.wait >= 8) { hunterPing(W, h); h.pinged = true; h.wait = 0; }
+        }
+        return;
+      }
+      h.wait++;
+      if (h.wait < 20) return;  // let the wave go out
+      if (h.mode === 'investigate') {
+        // Fan out along the way you were last heard going.
+        const ly = h.lastYou || { x: tx, y: ty, vx: 0, vy: 0 };
+        let ang;
+        if (ly.vx || ly.vy) ang = Math.round((Math.atan2(ly.vy, ly.vx) * 512) / Math.PI) & 1023;
+        else ang = W.rand() % 1024;
+        h.search = [ang + 100, ang - 100].map((a) => [tx + ((64 * cos(a)) >> 12), ty + ((64 * sin(a)) >> 12)]);
+        if (h.i % 2) h.search.reverse();
+      }
+      if (h.search.length) {
+        h.mode = 'search';
+        h.target = h.search.shift();
+        h.pinged = false;
+        h.wait = 0;
+        return;
+      }
+      h.mode = 'patrol';
+      h.wait = 0;
+      // back to the nearest stop of its route
+      let best = 0, bd = 1e9;
+      h.route.forEach(([x, y], k) => { const d = dist(x, y, px(h.x), px(h.y)); if (d < bd) { bd = d; best = k; } });
+      h.wp = best;
+      return;
+    }
+    // patrol
+    const [x, y] = h.route[h.wp];
+    if (h.wait > 0) {
+      h.wait--;
+      if (h.wait === Math.floor(h.waitTicks / 2) && h.pingAt.includes(h.wp)) hunterPing(W, h);
+      if (h.wait === 0) h.wp = (h.wp + 1) % h.route.length;
+      return;
+    }
+    goTo(h, x, y, 1);
+    if (h.arrived || (!h.dest && dist(px(h.x), px(h.y), ...keepOut(x, y)) <= 2)) h.wait = h.waitTicks;
+  }
+
+  // ---- one tick --------------------------------------------------------------------------------
+  function step(W) {
+    if (W.over) return;
+    // While held (the guided minute waits for the player), only your ship moves.
+    const hold = !!W.hold;
+    if (!hold) { W.t++; movePlanets(W); }
+    const you = W.you;
+    fly(you, W.sw.afterglow);
+    if (W.you.burning && W.t % 2 === 0) W.events.push({ k: 'burn' });
+    if (!hold) {
+      for (const h of W.hunters) {
+        think(W, h);
+        fly(h, W.sw.afterglow);
+      }
+    }
+    const yx = px(you.x), yy = px(you.y);
+
+    // Docking and safety.
+    const atStation = dist(yx, yy, STATION.x, STATION.y) <= DOCK && speedOf(you) <= 64 && !you.dest;
+    if (atStation && !W.docked) { W.docked = true; W.events.push({ k: 'dock' }); }
+
+    // Hearing, both ways.
+    W.known.forEach((k) => { k.now = false; });
+    for (const h of W.hunters) {
+      const hx = px(h.x), hy = px(h.y);
+      const d = dist(yx, yy, hx, hy);
+      const blocked = hidden(W, you.x, you.y, h.x, h.y);
+      W.heardBy[h.i] = false;
+      if (d <= px(you.ring) && !W.docked) {
+        if (!blocked) {
+          W.heardBy[h.i] = true;
+          if (!you.burning && you.ring > HULL_R * SUB) W.events.push({ k: 'afterglow', h: h.i });
+          hunterHears(W, h, you.x, you.y, you.vx, you.vy, 'ring');
+        } else if (W.t % 15 === 0) {
+          W.events.push({ k: 'shadow', h: h.i });
+        }
+      }
+      if ((d <= px(h.ring) && !blocked) || d <= SIGHT) {
+        const k = W.known[h.i];
+        if (!k.ever) W.events.push({ k: 'first-heard', h: h.i });
+        Object.assign(k, { x: h.x, y: h.y, t: W.t, now: true, ring: h.ring, mode: h.mode, ever: true });
+      }
+    }
+
+    // Pings travel out.
+    for (const w of W.waves) {
+      const r0 = w.r;
+      w.r += PING_SPEED;
+      const reach = (x, y, lim) => {
+        const d = dist(w.x, w.y, x, y);
+        return d > r0 - 1 && d <= w.r && d <= lim && !shadowedPx(W, w.x, w.y, x, y);
+      };
+      if (w.owner < 0) {
+        W.blips.forEach((b, i) => {
+          if (!b.charted && reach(b.x, b.y, PING_R)) { b.charted = true; W.charted++; W.events.push({ k: 'charted', i }); }
+        });
+        const j = W.job;
+        if (j && j.kind === 'rescue' && !j.found && reach(j.wreck[0], j.wreck[1], PING_R)) {
+          j.found = true;
+          W.events.push({ k: 'wreck', x: j.wreck[0], y: j.wreck[1] });
+        }
+        for (const h of W.hunters) {
+          // a ping is heard much farther than it charts
+          const hx = px(h.x), hy = px(h.y);
+          if (!w.hit.has(h.i) && reach(hx, hy, PING_LOUD)) {
+            w.hit.add(h.i);
+            hunterHears(W, h, w.x * SUB, w.y * SUB, you.vx, you.vy, 'ping');
+            if (dist(w.x, w.y, hx, hy) <= PING_R) {
+              const k = W.known[h.i];
+              Object.assign(k, { x: h.x, y: h.y, t: W.t, now: true, ring: h.ring, mode: h.mode, ever: true });
+            }
+          }
+        }
+      } else {
+        const h = W.hunters[w.owner];
+        if (!w.hit.has('you') && !W.docked && reach(yx, yy, PING_R)) {
+          w.hit.add('you');
+          W.events.push({ k: 'found', h: h.i });
+          hunterHears(W, h, you.x, you.y, you.vx, you.vy, 'ping-hit');
+        }
+        if (!w.hit.has('heard') && reach(yx, yy, EARS)) {
+          w.hit.add('heard');
+          const k = W.known[h.i];
+          Object.assign(k, { x: h.x, y: h.y, t: W.t, now: true, ring: h.ring, mode: h.mode, ever: true });
+        }
+      }
+    }
+    W.waves = W.waves.filter((w) => w.r <= (w.owner < 0 ? PING_LOUD : EARS));
+
+    // Seeing things nearby, quietly.
+    W.blips.forEach((b, i) => {
+      if (!b.charted && dist(yx, yy, b.x, b.y) <= SIGHT) { b.charted = true; W.charted++; W.events.push({ k: 'charted', i }); }
+    });
+
+    // The job.
+    const j = W.job;
+    if (j) {
+      if (j.kind === 'rescue') {
+        if (!j.found && dist(yx, yy, j.wreck[0], j.wreck[1]) <= SIGHT) { j.found = true; W.events.push({ k: 'wreck', x: j.wreck[0], y: j.wreck[1] }); }
+        if (j.found && !j.crew && dist(yx, yy, j.wreck[0], j.wreck[1]) <= 8 && speedOf(you) <= 96) {
+          j.crew = true;
+          W.events.push({ k: 'crew' });
+        }
+        if (j.crew && W.docked) finishJob(W, j);
+      } else if (dist(yx, yy, j.to[0], j.to[1]) <= DOCK && speedOf(you) <= 96) {
+        finishJob(W, j);
+      }
+      if (W.job === j && j.left > 0 && !hold) {
+        j.left--;
+        if (j.left === 0) {
+          W.failed++;
+          W.events.push({ k: 'failed', job: j });
+          nextJob(W);
+        }
+      }
+    }
+
+    // Caught?
+    if (!W.over && !W.docked) {
+      for (const h of W.hunters) {
+        if (dist(yx, yy, px(h.x), px(h.y)) <= CATCH) {
+          W.over = 'loss';
+          W.caughtBy = h.i;
+          W.events.push({ k: 'caught', h: h.i });
+          break;
+        }
+      }
+    }
+    if (!W.over && W.t >= W.def.limit * TICKS) {
+      W.over = 'timeout';
+      W.events.push({ k: 'shift-over', outcome: 'timeout' });
+    }
+    W.score = W.done * 100 + W.charted * 10 + (W.bonus || 0);
+  }
+
+  function finishJob(W, j) {
+    W.done++;
+    W.bonus = (W.bonus || 0) + Math.floor(j.left / TICKS);
+    W.events.push({ k: 'done', job: j });
+    nextJob(W);
+  }
+
+  function takeEvents(W) { return W.events.splice(0, W.events.length); }
+
+  const api = {
+    SUB, FW, FH, TOP, BOTTOM, SPEED, ACCEL, BURN_R, HULL_R, PING_R, PING_LOUD, EARS, SIGHT, CATCH, SAFE, DOCK, TICKS,
+    STAR, STATION, SHIFTS, isqrt, dist, px, sin, cos, rng,
+    create, step, plot, setLevel, drift, ping, takeEvents, hidden, shadowedPx, speedOf,
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.QSim = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+</script>
+<script>
+// Quiet Survey: the game around the simulation. It draws the 400x300 indexed frame, takes the
+// player's input, runs the guided first minute, the shift cards and the feedback bar, and keeps
+// the play log. The page (shell.js) does the screen, the clock, sounds and saving.
+const QuietSurvey = (() => {
+  'use strict';
+  const S = (typeof QSim !== 'undefined') ? QSim : require('./sim.js');
+  const FB_W = 400, FB_H = 300;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const px = S.px;
+
+  // ---- the palette (6-bit DAC precision) -------------------------------------------------------
+  const PAL = new Uint32Array(256);
+  const COLORS = {
+    1: 0x080810, 2: 0x04060c, 3: 0xffffff, 4: 0xe0e8f0, 5: 0x7c88a0, 6: 0x0c1018, 7: 0x1c2434, 8: 0x34405c, 9: 0x5c6c8c,
+    10: 0x1c2234, 11: 0x3c4864, 12: 0x8494b8,
+    16: 0x5c2c08, 17: 0xa85c10, 18: 0xf0a030, 19: 0xffd870, 20: 0xfff4c8,
+    24: 0x2c1410, 25: 0x5c2c1c, 26: 0x9c5434, 27: 0xd08c5c,
+    28: 0x101c2c, 29: 0x24405c, 30: 0x4c7ca0, 31: 0x94c4e0,
+    32: 0x141c10, 33: 0x2c4024, 34: 0x50703c, 35: 0x90b068,
+    40: 0x0c3040, 41: 0x1c6c88, 42: 0x40b0d0, 43: 0xa0f0ff,
+    44: 0x3c0c0c, 45: 0x801c18, 46: 0xd04030, 47: 0xff9070,
+    48: 0x402808, 49: 0xa06810, 50: 0xf0b030, 51: 0xffe090,
+    52: 0x0c2c14, 53: 0x1c6830, 54: 0x40b058, 55: 0xa0f0a0,
+    56: 0x202830, 57: 0x485868, 58: 0x8090a8, 59: 0xc8d4e4,
+    60: 0x101826,
+  };
+  for (const [i, c] of Object.entries(COLORS)) PAL[i] = c & 0xfcfcfc;
+  const INK = 1, SPACE = 2, WHITE = 3, TEXT = 4, DIM = 5, UI0 = 6, UI1 = 7, UI2 = 8, UI3 = 9;
+  const STARS = [10, 11, 12];
+  const SUN = [16, 17, 18, 19, 20];
+  const PLANET_RAMPS = [[24, 25, 26, 27], [28, 29, 30, 31], [32, 33, 34, 35]];
+  const YOU = [40, 41, 42, 43], HUNT = [44, 45, 46, 47], AMBER = [48, 49, 50, 51], GREEN = [52, 53, 54, 55], GRAY = [56, 57, 58, 59];
+  const ORBIT = 60;
+
+  // ---- sprites, as text grids --------------------------------------------------------------------
+  // k ink; a b c d a ramp, dark to light (which ramp is chosen when drawn); w white.
+  function grid(rows) {
+    const h = rows.length, w = rows[0].length;
+    const px_ = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const ch = rows[y][x];
+        px_[y * w + x] = ch === 'k' ? 1 : ch === 'a' ? 2 : ch === 'b' ? 3 : ch === 'c' ? 4 : ch === 'd' ? 5 : ch === 'w' ? 6 : 0;
+      }
+    }
+    return { w, h, px: px_ };
+  }
+  const rot = (s) => { // a quarter turn clockwise, whole pixels
+    const o = new Uint8Array(s.w * s.h);
+    for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) o[x * s.h + (s.h - 1 - y)] = s.px[y * s.w + x];
+    return { w: s.h, h: s.w, px: o };
+  };
+  const flipX = (s) => {
+    const o = new Uint8Array(s.w * s.h);
+    for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) o[y * s.w + (s.w - 1 - x)] = s.px[y * s.w + x];
+    return { w: s.w, h: s.h, px: o };
+  };
+  const flipY = (s) => {
+    const o = new Uint8Array(s.w * s.h);
+    for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) o[(s.h - 1 - y) * s.w + x] = s.px[y * s.w + x];
+    return { w: s.w, h: s.h, px: o };
+  };
+  // Eight headings from two drawings: east and north-east. 0 = east, clockwise.
+  function eight(e, ne) {
+    const se = flipY(ne), s = rot(e), sw = flipX(se), w = flipX(e), nw = flipX(ne), n = flipY(s);
+    return [e, se, s, sw, w, nw, n, ne];
+  }
+  const SHIP = eight(grid([
+    '.........',
+    '.kk......',
+    '.kakk....',
+    '.kabbck..',
+    '.kaabcddk',
+    '.kabbck..',
+    '.kakk....',
+    '.kk......',
+    '.........',
+  ]), grid([
+    '.........',
+    '.....kkk.',
+    '....kcdk.',
+    '...kbcdk.',
+    '.kkbbck..',
+    '.kaabk...',
+    '..kak....',
+    '..kk.....',
+    '.........',
+  ]));
+  const HUNTER = eight(grid([
+    '.........',
+    'kk.......',
+    'kakk.....',
+    '.kabbkk..',
+    '.kabcdddk',
+    '.kabbkk..',
+    'kakk.....',
+    'kk.......',
+    '.........',
+  ]), grid([
+    '....kkkkk',
+    '....kcddk',
+    '.kk.kbcdk',
+    'kakkbbck.',
+    '.kabbck..',
+    '..kabk...',
+    '..kak....',
+    '..kk.....',
+    '.........',
+  ]));
+  const OUTPOST = grid([
+    '...k...',
+    '..kdk..',
+    '.kcdck.',
+    'kbcccbk',
+    '.kbbbk.',
+    '..kbk..',
+    '...k...',
+  ]);
+  const WRECK = grid([
+    '.kk....',
+    'kbck.k.',
+    '.kccdk.',
+    '..kcck.',
+    '.kdcbk.',
+    '.kk.kk.',
+    '.......',
+  ]);
+  const ROCK = grid(['.kkk.', 'kbcck', 'kabck', 'kaabk', '.kkk.']);
+  const PROBE = grid(['k...k', '.kdk.', '.kck.', '.kbk.', 'k...k']);
+  const HULK = grid(['kk.kk', 'kcbdk', '.kbk.', 'kabck', 'kk.kk']);
+  const CREW = grid(['.kkk.', 'kdddk', 'kcwck', 'kbbbk', '.kkk.']);
+  const POINTER = grid([
+    'k.......',
+    'kk......',
+    'kwk.....',
+    'kwwk....',
+    'kwwwk...',
+    'kwwwwk..',
+    'kwwwwwk.',
+    'kwwwkkkk',
+    'kwkwk...',
+    'kk.kwk..',
+    '....kk..',
+  ]);
+  function blit(fb, s, x, y, ramp, ghost) {
+    const map = [0, INK, ramp[0], ramp[1], ramp[2], ramp[3], WHITE];
+    for (let sy = 0; sy < s.h; sy++) {
+      for (let sx = 0; sx < s.w; sx++) {
+        const c = s.px[sy * s.w + sx];
+        if (c && (!ghost || ((x + sx + y + sy) & 1) === 0)) fb.pset(x + sx, y + sy, map[c]);
+      }
+    }
+  }
+
+  // ---- the 5x7 font ------------------------------------------------------------------------------
+  const GLYPHS = {
+    A: [0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11], B: [0x1e, 0x11, 0x11, 0x1e, 0x11, 0x11, 0x1e],
+    C: [0x0e, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0e], D: [0x1c, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1c],
+    E: [0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f], F: [0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x10],
+    G: [0x0e, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0e], H: [0x11, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
+    I: [0x0e, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0e], J: [0x07, 0x02, 0x02, 0x02, 0x12, 0x12, 0x0c],
+    K: [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11], L: [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1f],
+    M: [0x11, 0x1b, 0x15, 0x15, 0x11, 0x11, 0x11], N: [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
+    O: [0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e], P: [0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10],
+    Q: [0x0e, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0d], R: [0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11],
+    S: [0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e], T: [0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+    U: [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e], V: [0x11, 0x11, 0x11, 0x11, 0x0a, 0x0a, 0x04],
+    W: [0x11, 0x11, 0x11, 0x15, 0x15, 0x1b, 0x11], X: [0x11, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0x11],
+    Y: [0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04], Z: [0x1f, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1f],
+    0: [0x0e, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0e], 1: [0x04, 0x0c, 0x04, 0x04, 0x04, 0x04, 0x0e],
+    2: [0x0e, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1f], 3: [0x0e, 0x11, 0x01, 0x06, 0x01, 0x11, 0x0e],
+    4: [0x02, 0x06, 0x0a, 0x12, 0x1f, 0x02, 0x02], 5: [0x1f, 0x10, 0x1e, 0x01, 0x01, 0x11, 0x0e],
+    6: [0x07, 0x08, 0x10, 0x1e, 0x11, 0x11, 0x0e], 7: [0x1f, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+    8: [0x0e, 0x11, 0x11, 0x0e, 0x11, 0x11, 0x0e], 9: [0x0e, 0x11, 0x11, 0x0f, 0x01, 0x02, 0x1c],
+    ':': [0x00, 0x0c, 0x0c, 0x00, 0x0c, 0x0c, 0x00], '.': [0x00, 0x00, 0x00, 0x00, 0x00, 0x0c, 0x0c],
+    ',': [0x00, 0x00, 0x00, 0x00, 0x0c, 0x04, 0x08], '!': [0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04],
+    '-': [0x00, 0x00, 0x00, 0x1f, 0x00, 0x00, 0x00], '+': [0x00, 0x04, 0x04, 0x1f, 0x04, 0x04, 0x00],
+    '/': [0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10], "'": [0x04, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00],
+    '?': [0x0e, 0x11, 0x01, 0x06, 0x04, 0x00, 0x04], '(': [0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02],
+    ')': [0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08], '>': [0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08],
+    '<': [0x02, 0x04, 0x08, 0x10, 0x08, 0x04, 0x02], '=': [0x00, 0x00, 0x1f, 0x00, 0x1f, 0x00, 0x00],
+    '%': [0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03], '"': [0x0a, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00],
+    ';': [0x00, 0x0c, 0x0c, 0x00, 0x0c, 0x04, 0x08], '*': [0x00, 0x04, 0x15, 0x0e, 0x15, 0x04, 0x00],
+    '_': [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1f],
+  };
+  const glyph = (c) => GLYPHS[c.toUpperCase()] || [0, 0, 0, 0, 0, 0, 0];
+  const textWidth = (s) => Math.max(0, Array.from(s).length * 6 - 1);
+
+  // ---- the framebuffer ---------------------------------------------------------------------------
+  class Fb {
+    constructor() { this.px = new Uint8Array(FB_W * FB_H); }
+    pset(x, y, c) { if (x >= 0 && y >= 0 && x < FB_W && y < FB_H) this.px[y * FB_W + x] = c; }
+    get(x, y) { return x >= 0 && y >= 0 && x < FB_W && y < FB_H ? this.px[y * FB_W + x] : 0; }
+    rect(x, y, w, h, c) {
+      const x0 = Math.max(x, 0), x1 = Math.min(x + w, FB_W);
+      if (x1 <= x0) return;
+      for (let yy = Math.max(y, 0); yy < Math.min(y + h, FB_H); yy++) this.px.fill(c, yy * FB_W + x0, yy * FB_W + x1);
+    }
+    frame(x, y, w, h, c) { this.rect(x, y, w, 1, c); this.rect(x, y + h - 1, w, 1, c); this.rect(x, y, 1, h, c); this.rect(x + w - 1, y, 1, h, c); }
+    bevel(x, y, w, h, fill, hi, lo) {
+      this.rect(x, y, w, h, INK);
+      this.rect(x + 1, y + 1, w - 2, h - 2, fill);
+      this.rect(x + 1, y + 1, w - 2, 1, hi);
+      this.rect(x + 1, y + 1, 1, h - 2, hi);
+      this.rect(x + 1, y + h - 2, w - 2, 1, lo);
+      this.rect(x + w - 2, y + 1, 1, h - 2, lo);
+    }
+    // A 50% checkerboard of one colour: a dim panel without blending.
+    dither(x, y, w, h, c) {
+      for (let yy = Math.max(y, 0); yy < Math.min(y + h, FB_H); yy++) {
+        for (let xx = Math.max(x, 0); xx < Math.min(x + w, FB_W); xx++) if (((xx + yy) & 1) === 0) this.px[yy * FB_W + xx] = c;
+      }
+    }
+    line(x0, y0, x1, y1, c, gap = 1, phase = 0) {
+      const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0);
+      const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+      let x = x0, y = y0, err = dx + dy, k = phase;
+      for (;;) {
+        if (k % gap === 0) this.pset(x, y, c);
+        k++;
+        if (x === x1 && y === y1) break;
+        const e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x += sx; }
+        if (e2 <= dx) { err += dx; y += sy; }
+      }
+    }
+    text(s, x, y, c) {
+      let cx = x;
+      for (const ch of Array.from(s)) {
+        const g = glyph(ch);
+        for (let row = 0; row < 7; row++) for (let bit = 0; bit < 5; bit++) if (g[row] & (0x10 >> bit)) this.pset(cx + bit, y + row, c);
+        cx += 6;
+      }
+    }
+    textShadow(s, x, y, c) { this.text(s, x + 1, y + 1, INK); this.text(s, x, y, c); }
+    textCenter(s, cx, y, c) { this.textShadow(s, cx - (textWidth(s) >> 1), y, c); }
+    // Expand to (400 n) x (300 n) RGBA words, every pixel an n x n block; with scanlines
+    // (n >= 2) the bottom row of each block is about 22% darker.
+    present(out32, n, scanlines) {
+      const w = FB_W * n;
+      const lut = new Uint32Array(256), dim = new Uint32Array(256);
+      const d = (v) => ((v * 200) >> 8) & 0xfc;
+      for (let i = 0; i < 256; i++) {
+        const c = PAL[i], r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        lut[i] = ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+        dim[i] = ((255 << 24) | (d(b) << 16) | (d(g) << 8) | d(r)) >>> 0;
+      }
+      const lines = scanlines && n >= 2;
+      for (let y = 0; y < FB_H; y++) {
+        const row0 = y * n * w, src = y * FB_W;
+        for (let x = 0; x < FB_W; x++) { const c = lut[this.px[src + x]], o = row0 + x * n; for (let k = 0; k < n; k++) out32[o + k] = c; }
+        const full = lines ? n - 1 : n;
+        for (let sub = 1; sub < full; sub++) out32.copyWithin(row0 + sub * w, row0, row0 + w);
+        if (lines) {
+          const last = row0 + (n - 1) * w;
+          for (let x = 0; x < FB_W; x++) { const c = dim[this.px[src + x]], o = last + x * n; for (let k = 0; k < n; k++) out32[o + k] = c; }
+        }
+      }
+    }
+  }
+
+  // Integer circle points (midpoint), in order around, for rings that a planet can cut.
+  const circleCache = new Map();
+  function circlePts(r) {
+    if (circleCache.has(r)) return circleCache.get(r);
+    const oct = [];
+    let x = r, y = 0, err = 1 - r;
+    while (x >= y) { oct.push([x, y]); y++; if (err < 0) err += 2 * y + 1; else { x--; err += 2 * (y - x) + 1; } }
+    const pts = [];
+    const add = (a, b) => pts.push([a, b]);
+    for (const [a, b] of oct) add(a, b);
+    for (let i = oct.length - 1; i >= 0; i--) add(oct[i][1], oct[i][0]);
+    const q = pts.slice();
+    for (const [a, b] of q) pts.push([-b, a]);
+    for (const [a, b] of q) pts.push([-a, -b]);
+    for (const [a, b] of q) pts.push([b, -a]);
+    if (circleCache.size > 400) circleCache.clear();
+    circleCache.set(r, pts);
+    return pts;
+  }
+
+  // ---- the backdrop: stars, painted once ---------------------------------------------------------
+  function hash(x, y, s) {
+    let h = (x * 374761393 + y * 668265263 + s * 2147483647) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+    return (h ^ (h >>> 16)) >>> 0;
+  }
+  function backdrop(seed) {
+    const b = new Uint8Array(FB_W * FB_H).fill(SPACE);
+    for (let y = 0; y < FB_H; y++) {
+      for (let x = 0; x < FB_W; x++) {
+        const h = hash(x, y, seed) % 1000;
+        if (h < 6) b[y * FB_W + x] = STARS[0];
+        else if (h < 8) b[y * FB_W + x] = STARS[1];
+        else if (h < 9 && (x + y) % 3 === 0) b[y * FB_W + x] = STARS[2];
+      }
+    }
+    return b;
+  }
+
+  const SFX = { CLICK: 1, BURN: 2, PING: 4, HEARD: 8, FOUND: 16, CHART: 32, CREW: 64, DONE: 128, CAUGHT: 256, THEIR_PING: 512, FAIL: 1024 };
+  const LEVEL_NAMES = ['', 'CREEP', 'CRUISE', 'FLANK'];
+
+  // ---- the game -----------------------------------------------------------------------------------
+  class Game {
+    constructor(seed) {
+      this.seed = seed >>> 0;
+      this.fb = new Fb();
+      this.back = backdrop(7);
+      this.queue = [];
+      this.mouse = [-1, -1];
+      this.scanlines = true;
+      this.touch = false;
+      this.sfx = 0;
+      this.outbox = [];     // feedback entries for the page to save
+      this.log = [];        // play log events for the page to save
+      this.feedback = null; // the bar: null, or { mode: 'menu' | 'note' | 'sent', text }
+      this.frameNo = 0;
+      this.shift = 0;
+      this.results = [];
+      this.level = 1;
+      this.teach = 0;       // the guided first minute's step
+      this.marks = [];      // short-lived marks on the map: {x, y, kind, t}
+      this.start(0, true);
+    }
+
+    start(shift, card) {
+      this.shift = shift;
+      this.W = S.create(shift, (this.seed + shift * 31 + this.results.length * 7) >>> 0);
+      S.takeEvents(this.W);
+      this.level = shift === 0 ? 2 : this.level;
+      this.paused = false;
+      this.card = card ? { kind: 'shift' } : null;
+      this.marks = [];
+      this.failedJobs = [];
+      this.dest = null;
+      this.flash = 0;
+      if (shift === 0 && this.teach < 6) this.teach = 1;
+      this.logEvent({ what: 'shift', shift: this.W.def.id });
+    }
+
+    logEvent(e) { this.log.push({ t: Math.round(this.W ? this.W.t / 1.5 : 0) / 10, ...e }); }
+
+    push(ev) { this.queue.push(ev); }
+    typing() { return !!(this.feedback && this.feedback.mode === 'note'); }
+
+    // The guided first minute holds the world still until its step is done.
+    holding() {
+      return this.shift === 0 && this.teach >= 1 && this.teach <= 2 && !this.card;
+    }
+
+    // ---- buttons along the bottom -----------------------------------------------------------------
+    buttons() {
+      const list = [];
+      let x = 4;
+      const y = 284, h = 13;
+      const add = (id, label, key) => {
+        const w = textWidth(label) + 8;
+        list.push({ id, label, key, x, y, w, h });
+        x += w + 3;
+      };
+      add('l1', '1 CREEP', '1');
+      add('l2', '2 CRUISE', '2');
+      add('l3', '3 FLANK', '3');
+      x += 4;
+      add('ping', 'S PING', 's');
+      add('cut', 'X CUT', 'x');
+      x += 4;
+      add('pause', this.paused ? 'SPC GO' : 'SPC PAUSE', ' ');
+      add('note', 'F NOTE', 'f');
+      return list;
+    }
+    buttonAt(x, y) {
+      for (const b of this.buttons()) if (x >= b.x - 1 && x < b.x + b.w + 1 && y >= b.y - 2 && y < b.y + b.h + 2) return b;
+      return null;
+    }
+
+    // ---- input ----------------------------------------------------------------------------------
+    handle(ev) {
+      if (ev.t === 'move') { this.mouse = [ev.x, ev.y]; return; }
+      if (this.feedback) return this.handleBar(ev);
+      if (ev.t === 'key' && ev.code === 9) { this.scanlines = !this.scanlines; return; } // F2
+      if (this.card) return this.handleCard(ev);
+      if (ev.t === 'down' && ev.b === 0) {
+        const b = this.buttonAt(ev.x, ev.y);
+        if (b) return this.press(b.id);
+        if (ev.y >= S.TOP - 4 && ev.y <= S.BOTTOM + 4) return this.plotTo(ev.x, ev.y);
+      }
+      if (ev.t === 'down' && ev.b === 2) return this.press('cut');
+      if (ev.t === 'char') {
+        const c = ev.c.toLowerCase();
+        const map = { 1: 'l1', 2: 'l2', 3: 'l3', s: 'ping', x: 'cut', ' ': 'pause', f: 'note', p: 'pause' };
+        if (map[c]) this.press(map[c]);
+      }
+    }
+    press(id) {
+      this.sfx |= SFX.CLICK;
+      const W = this.W;
+      if (id === 'l1' || id === 'l2' || id === 'l3') {
+        this.level = +id[1];
+        if (W.you.dest) S.setLevel(W, this.level);
+        this.logEvent({ what: 'speed', level: this.level, moving: !!W.you.dest });
+      } else if (id === 'ping') {
+        if (this.holding() && this.teach === 1) return;
+        if (S.ping(W)) {
+          this.sfx |= SFX.PING;
+          this.logEvent({ what: 'ping', job: W.job ? W.job.kind : '-' });
+          if (this.teach === 2) this.teach = 3;
+        }
+      } else if (id === 'cut') {
+        if (W.you.dest) { S.drift(W); this.dest = null; this.logEvent({ what: 'cut' }); }
+      } else if (id === 'pause') {
+        this.paused = !this.paused;
+      } else if (id === 'note') {
+        this.feedback = { mode: 'menu', text: '' };
+      }
+    }
+    plotTo(x, y) {
+      const W = this.W;
+      if (W.over) return;
+      if (this.teach === 2) return; // the lesson here is the ping
+      x = clamp(x, 6, FB_W - 6);
+      y = clamp(y, S.TOP, S.BOTTOM);
+      S.plot(W, x, y, this.level);
+      this.dest = [x, y];
+      this.sfx |= SFX.CLICK;
+      this.logEvent({ what: 'plot', x, y, level: this.level, job: W.job ? W.job.kind : '-' });
+      if (this.teach === 1) this.teach = 1.5;
+    }
+    handleCard(ev) {
+      const go = (ev.t === 'down' && ev.b === 0) || (ev.t === 'key' && ev.code === 2) || (ev.t === 'char' && ev.c === ' ');
+      const retry = ev.t === 'char' && ev.c.toLowerCase() === 'r';
+      if (ev.t === 'char' && ev.c.toLowerCase() === 'f') { this.feedback = { mode: 'menu', text: '' }; return; }
+      const c = this.card;
+      if (c.kind === 'end') {
+        if (ev.t === 'char') {
+          const k = ev.c.toLowerCase();
+          if (k === 'k' || k === 'c' || k === 'd') this.sendFeedback({ k: 'keep', c: 'change', d: 'drop' }[k], '');
+          if (k === 'n') this.feedback = { mode: 'note', text: '' };
+        }
+        if (ev.t === 'down' && ev.b === 0) {
+          for (const b of this.endButtons()) {
+            if (ev.x >= b.x && ev.x < b.x + b.w && ev.y >= b.y && ev.y < b.y + b.h) {
+              if (b.id === 'note') this.feedback = { mode: 'note', text: '' };
+              else if (b.id === 'again') { this.results = []; this.start(0, true); }
+              else this.sendFeedback(b.id, '');
+            }
+          }
+        }
+        return;
+      }
+      if (c.kind === 'shift') {
+        if (go) { this.card = null; this.sfx |= SFX.CLICK; }
+        return;
+      }
+      if (c.kind === 'result') {
+        if (ev.t === 'down' && ev.b === 0) {
+          for (const b of this.resultButtons()) {
+            if (ev.x >= b.x && ev.x < b.x + b.w && ev.y >= b.y && ev.y < b.y + b.h) return this.resultChoice(b.id);
+          }
+          return;
+        }
+        if (retry) return this.resultChoice('retry');
+        if ((ev.t === 'key' && ev.code === 2)) return this.resultChoice('next');
+      }
+    }
+    resultChoice(id) {
+      this.sfx |= SFX.CLICK;
+      if (id === 'retry') return this.start(this.shift, true);
+      const next = this.shift + 1;
+      if (next >= S.SHIFTS.length) { this.card = { kind: 'end' }; this.logEvent({ what: 'end' }); return; }
+      this.start(next, true);
+    }
+    resultButtons() {
+      const ok = this.W.over === 'win';
+      const last = this.shift + 1 >= S.SHIFTS.length;
+      const list = [];
+      const y = 176;
+      if (!ok) list.push({ id: 'retry', label: 'R TRY AGAIN', x: 84, y, w: 96, h: 15 });
+      list.push({ id: 'next', label: last ? 'ENTER: END' : 'ENTER: NEXT SHIFT', x: ok ? 136 : 188, y, w: 128, h: 15 });
+      return list;
+    }
+    endButtons() {
+      const y = 196;
+      return [
+        { id: 'keep', label: 'K KEEP', x: 66, y, w: 52, h: 15 },
+        { id: 'change', label: 'C CHANGE', x: 124, y, w: 64, h: 15 },
+        { id: 'drop', label: 'D DROP', x: 194, y, w: 52, h: 15 },
+        { id: 'note', label: 'N NOTE', x: 252, y, w: 52, h: 15 },
+        { id: 'again', label: 'PLAY AGAIN', x: 140, y: 222, w: 120, h: 15 },
+      ];
+    }
+
+    // ---- the feedback bar ---------------------------------------------------------------------------
+    handleBar(ev) {
+      const f = this.feedback;
+      if (ev.t === 'key' && ev.code === 3) { this.feedback = null; return; }
+      if (f.mode === 'sent') { if (ev.t === 'key' || ev.t === 'char' || ev.t === 'down') this.feedback = null; return; }
+      if (f.mode === 'menu') {
+        if (ev.t === 'char') {
+          const k = ev.c.toLowerCase();
+          if (k === 'k') this.sendFeedback('keep', '');
+          else if (k === 'c') this.sendFeedback('change', '');
+          else if (k === 'd') this.sendFeedback('drop', '');
+          else if (k === 'n') f.mode = 'note';
+        }
+        if (ev.t === 'down' && ev.b === 0) {
+          for (const b of this.barButtons()) {
+            if (ev.x >= b.x && ev.x < b.x + b.w && ev.y >= b.y && ev.y < b.y + b.h) {
+              if (b.id === 'note') f.mode = 'note';
+              else if (b.id === 'back') this.feedback = null;
+              else this.sendFeedback(b.id, '');
+            }
+          }
+        }
+        return;
+      }
+      // typing a note
+      if (ev.t === 'char') { if (f.text.length < 200) f.text += ev.c; }
+      else if (ev.t === 'key' && ev.code === 4) f.text = f.text.slice(0, -1);
+      else if (ev.t === 'key' && ev.code === 2) { if (f.text.trim()) this.sendFeedback('note', f.text.trim()); else this.feedback = null; }
+    }
+    barButtons() {
+      const y = 22;
+      return [
+        { id: 'keep', label: 'K KEEP', x: 102, y, w: 44, h: 13 },
+        { id: 'change', label: 'C CHANGE', x: 150, y, w: 56, h: 13 },
+        { id: 'drop', label: 'D DROP', x: 210, y, w: 44, h: 13 },
+        { id: 'note', label: 'N NOTE', x: 258, y, w: 44, h: 13 },
+        { id: 'back', label: 'ESC', x: 306, y, w: 26, h: 13 },
+      ];
+    }
+    setNote(text) { if (this.feedback) { this.feedback.mode = 'note'; this.feedback.text = String(text).slice(0, 200); } }
+    sendFeedback(kind, text) {
+      const W = this.W;
+      this.outbox.push({ kind, text, shift: W.def.id, state: this.stateLine() });
+      this.feedback = { mode: 'sent', text: kind === 'note' ? 'NOTE SAVED' : kind.toUpperCase() + ' SAVED', failed: false };
+      this.sfx |= SFX.CLICK;
+    }
+    stateLine() {
+      const W = this.W;
+      return `${W.def.id} t${Math.round(W.t / 15)} job${W.jobIndex}${W.job ? ':' + W.job.kind : ''} done${W.done} failed${W.failed} charted${W.charted}${W.over ? ' ' + W.over : ''}`;
+    }
+
+    // ---- one 15 FPS frame ---------------------------------------------------------------------------
+    frame() {
+      this.frameNo++;
+      for (const ev of this.queue.splice(0, this.queue.length)) this.handle(ev);
+      const W = this.W;
+      const run = !this.paused && !this.card && !this.feedback && !W.over;
+      if (run) {
+        W.hold = this.holding();
+        S.step(W);
+        this.react(S.takeEvents(W));
+      }
+      if (this.flash > 0) this.flash--;
+      this.marks = this.marks.filter((m) => this.frameNo - m.t < m.life);
+      this.draw();
+    }
+
+    react(events) {
+      const W = this.W;
+      for (const e of events) {
+        switch (e.k) {
+          case 'burn': if (this.frameNo % 4 === 0) this.sfx |= SFX.BURN; break;
+          case 'search':
+            this.marks.push({ x: e.x, y: e.y, kind: 'heard', t: this.frameNo, life: 120 });
+            this.sfx |= SFX.HEARD;
+            this.logEvent({ what: 'heard', by: e.h });
+            break;
+          case 'chase': this.sfx |= SFX.FOUND; this.logEvent({ what: 'found', by: e.h }); break;
+          case 'found': this.marks.push({ x: px(W.you.x), y: px(W.you.y), kind: 'found', t: this.frameNo, life: 30 }); break;
+          case 'hunter-ping': this.sfx |= SFX.THEIR_PING; break;
+          case 'charted': this.sfx |= SFX.CHART; this.marks.push({ x: W.blips[e.i].x, y: W.blips[e.i].y, kind: 'charted', star: true, t: this.frameNo, life: 24 }); break;
+          case 'wreck': this.sfx |= SFX.CHART; this.marks.push({ x: e.x, y: e.y, kind: 'charted', t: this.frameNo, life: 30 }); if (this.teach >= 1 && this.teach < 4) this.teach = 4; break;
+          case 'crew': this.sfx |= SFX.CREW; this.logEvent({ what: 'crew' }); if (this.teach === 4) this.teach = 5; break;
+          case 'done': this.sfx |= SFX.DONE; this.flash = 20; this.logEvent({ what: 'job-done', job: e.job.kind, left: Math.round(e.job.left / 15) }); if (this.teach === 5) this.teach = 6; break;
+          case 'failed': this.sfx |= SFX.FAIL; this.failedJobs.push(e.job.index); this.logEvent({ what: 'job-failed', job: e.job.kind }); break;
+          case 'dock': this.dest = null; break;
+          case 'caught': this.sfx |= SFX.CAUGHT; break;
+          default: break;
+        }
+      }
+      if (W.you.arrived) {
+        this.dest = null;
+        if (this.teach === 1.5 && W.job && W.job.kind === 'rescue' && !W.job.found) this.teach = 2;
+      }
+      if (this.teach === 1.5 && !W.you.dest && W.job && !W.job.found
+        && Math.hypot(W.job.beacon[0] - px(W.you.x), W.job.beacon[1] - px(W.you.y)) < W.job.spread) this.teach = 2;
+      if (this.teach === 1.5 && !W.you.dest) this.teach = 1;
+      if (W.over && !this.card) {
+        const r = { shift: W.def.id, outcome: W.over, done: W.done, failed: W.failed, charted: W.charted, caught: W.caughtBy >= 0, t: Math.round(W.t / 15) };
+        this.results.push(r);
+        this.logEvent({ what: 'result', ...r });
+        this.card = { kind: 'result', at: this.frameNo };
+        if (this.teach < 6 && W.over === 'win') this.teach = 6;
+      }
+    }
+
+    // ---- drawing --------------------------------------------------------------------------------------
+    ring(cx, cy, r, color, every, phase, shadowFrom) {
+      if (r <= 0) return;
+      const pts = circlePts(r);
+      const W = this.W;
+      for (let i = 0; i < pts.length; i++) {
+        if (every > 1 && (i + phase) % every !== 0) continue;
+        const x = cx + pts[i][0], y = cy + pts[i][1];
+        if (y < S.TOP - 4 || y > S.BOTTOM + 6) continue;
+        if (shadowFrom && S.shadowedPx(W, cx, cy, x, y)) continue;
+        this.fb.pset(x, y, color);
+      }
+    }
+    disc(cx, cy, r, ramp, lx, ly) {
+      // a lit sphere: shade by how much each point faces the light (lx, ly), integer math
+      const fb = this.fb;
+      const ll = Math.max(1, Math.round(Math.hypot(lx, ly)));
+      for (let y = -r; y <= r; y++) {
+        for (let x = -r; x <= r; x++) {
+          const d2 = x * x + y * y;
+          if (d2 > r * r) continue;
+          const edge = d2 > (r - 1) * (r - 1);
+          if (edge) { fb.pset(cx + x, cy + y, INK); continue; }
+          // how much this point faces the light, -100..100, then a 2x2 Bayer dither between shades
+          const dot = Math.round(((x * lx + y * ly) * 100) / (ll * r));
+          const t4 = ((dot + 100) * 3 * 4) / 200 + (d2 * 2 > r * r ? -1 : 0);
+          const bayer = [0, 2, 3, 1][((cx + x) & 1) + 2 * ((cy + y) & 1)];
+          const k = clamp(Math.floor((t4 + bayer) / 4), 0, 3);
+          fb.pset(cx + x, cy + y, ramp[k]);
+        }
+      }
+    }
+
+    draw() {
+      const fb = this.fb, W = this.W;
+      fb.px.set(this.back);
+      // orbits
+      for (const p of W.planets) this.ring(S.STAR.x, S.STAR.y, p.orbit, ORBIT, 3, 0, false);
+      // the star and its corona
+      const st = S.STAR;
+      for (let r = st.r + 4; r > st.r; r--) this.ring(st.x, st.y, r, r > st.r + 2 ? SUN[1] : SUN[2], r > st.r + 2 ? 2 : 1, r, false);
+      for (let y = -st.r; y <= st.r; y++) {
+        for (let x = -st.r; x <= st.r; x++) {
+          const d2 = x * x + y * y;
+          if (d2 > st.r * st.r) continue;
+          const k = d2 < 16 ? 4 : d2 < 49 ? 3 : d2 < 110 ? 2 : 1;
+          fb.pset(st.x + x, st.y + y, SUN[k]);
+        }
+      }
+      // planets, lit from the star
+      W.planets.forEach((p, i) => this.disc(p.x, p.y, p.r, PLANET_RAMPS[i % 3], st.x - p.x, st.y - p.y));
+      this.drawStation();
+      this.drawJob();
+      // blips
+      for (const b of W.blips) {
+        if (!b.charted) {
+          fb.pset(b.x, b.y, TEXT); fb.pset(b.x - 1, b.y, UI3); fb.pset(b.x + 1, b.y, UI3); fb.pset(b.x, b.y - 1, UI3); fb.pset(b.x, b.y + 1, UI3);
+        } else {
+          const spr = [ROCK, PROBE, HULK][b.kind], ramp = [GRAY, YOU, GRAY][b.kind];
+          blit(fb, spr, b.x - 2, b.y - 2, ramp);
+        }
+      }
+      // waves
+      for (const w of W.waves) {
+        const mine = w.owner < 0;
+        const far = w.r > S.PING_R;
+        const col = mine ? (far ? YOU[1] : YOU[3]) : (far ? HUNT[1] : HUNT[3]);
+        this.ring(w.x, w.y, w.r, col, far ? 3 : 1, 0, true);
+        if (!far && w.r > 3) this.ring(w.x, w.y, w.r - 2, mine ? YOU[1] : HUNT[1], 2, 1, true);
+      }
+      this.drawHunters();
+      this.drawMarks();
+      this.drawYou();
+      this.drawTeach();
+      this.drawHud();
+      if (this.card) this.drawCard();
+      if (this.feedback) this.drawBar();
+    }
+
+    drawStation() {
+      const fb = this.fb, { x, y } = S.STATION;
+      const W = this.W;
+      const home = W.job && W.job.kind === 'rescue' && W.job.crew;
+      // the safe zone hunters keep out of
+      this.ring(x, y, S.SAFE, home ? GREEN[1] : UI1, 4, 0, false);
+      this.ring(x, y, 6, GRAY[1], 1, 0, false);
+      this.ring(x, y, 5, GRAY[2], 1, 0, false);
+      this.ring(x, y, 7, INK, 1, 0, false);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        for (let k = 7; k <= 10; k++) fb.pset(x + dx * k, y + dy * k, k === 10 ? GRAY[3] : GRAY[1]);
+      }
+      fb.rect(x - 1, y - 1, 3, 3, home ? GREEN[3] : GRAY[3]);
+      fb.pset(x, y, YOU[3]);
+    }
+
+    drawJob() {
+      const fb = this.fb, W = this.W, j = W.job;
+      // outposts: every delivery stop of the shift, the current one lit
+      W.def.jobs.forEach((jj, i) => {
+        if (jj.kind !== 'deliver') return;
+        const cur = j && j.index === i;
+        blit(fb, OUTPOST, jj.to[0] - 3, jj.to[1] - 3, cur ? GREEN : GRAY, !cur && i < W.jobIndex);
+        if (cur) this.ring(jj.to[0], jj.to[1], 7 + ((this.frameNo >> 3) & 1), GREEN[2], 2, this.frameNo >> 2, false);
+      });
+      if (!j || j.kind !== 'rescue') return;
+      if (!j.found) {
+        const [bx, by] = j.beacon;
+        this.ring(bx, by, j.spread, AMBER[1], 3, this.frameNo >> 2, false);
+        // the beacon's call: a small cross at its middle (the wreck is somewhere in the circle)
+        const on = ((this.frameNo >> 3) & 3) === 0;
+        for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) fb.pset(bx + dx, by + dy, on ? AMBER[2] : AMBER[1]);
+      } else if (!j.crew) {
+        blit(fb, WRECK, j.wreck[0] - 3, j.wreck[1] - 3, AMBER);
+        this.ring(j.wreck[0], j.wreck[1], 6, AMBER[2], 2, this.frameNo >> 2, false);
+      }
+    }
+
+    drawHunters() {
+      const fb = this.fb, W = this.W;
+      W.known.forEach((k, i) => {
+        const h = W.hunters[i];
+        if (k.now) {
+          const x = px(h.x), y = px(h.y);
+          this.ring(x, y, px(h.ring), h.burning ? HUNT[2] : HUNT[1], h.burning ? 2 : 4, this.frameNo, true);
+          blit(fb, HUNTER[h.heading], x - 4, y - 4, HUNT);
+          if (h.mode === 'chase') {
+            // after you: a line to you
+            fb.line(x, y, px(W.you.x), px(W.you.y), HUNT[2], 3, this.frameNo);
+            fb.text('!', x - 2, y - 13, HUNT[3]);
+          } else if (h.mode === 'investigate' || h.mode === 'search') {
+            fb.text('?', x - 2, y - 13, HUNT[2]);
+          }
+        } else if (k.ever || k.t === 0) {
+          // where it was last heard, and how far it could have gone since
+          const x = px(k.x), y = px(k.y);
+          const age = (W.t - k.t) / 15;
+          const r = Math.min(90, 4 + Math.floor(age * 5));
+          this.ring(x, y, r, HUNT[1], 6, 0, false);
+          blit(fb, HUNTER[px(k.x) < S.STAR.x ? 0 : 4], x - 4, y - 4, [HUNT[0], HUNT[1], HUNT[1], HUNT[2]]);
+        }
+      });
+    }
+
+    drawMarks() {
+      const fb = this.fb;
+      for (const m of this.marks) {
+        const age = this.frameNo - m.t;
+        if (m.kind === 'heard') {
+          const c = age < 30 ? HUNT[3] : age < 70 ? HUNT[2] : HUNT[1];
+          for (let k = -3; k <= 3; k++) { fb.pset(m.x + k, m.y + k, c); fb.pset(m.x + k, m.y - k, c); }
+        } else if (m.kind === 'found') {
+          this.ring(m.x, m.y, 4 + age, HUNT[3], 1, 0, false);
+        } else if (m.kind === 'charted') {
+          this.ring(m.x, m.y, 3 + (age >> 1), age < 10 ? YOU[3] : YOU[2], 2, 0, false);
+          if (m.star) fb.textShadow('+*', m.x - 5, m.y - 12 - (age >> 2), YOU[3]);
+        }
+      }
+    }
+
+    drawYou() {
+      const fb = this.fb, W = this.W, y_ = W.you;
+      const x = px(y_.x), y = px(y_.y);
+      const r = px(y_.ring);
+      const cool = !y_.burning && r > S.HULL_R;
+      this.ring(x, y, r, y_.burning ? YOU[3] : cool ? YOU[2] : YOU[1], y_.burning ? 1 : cool ? 2 : 3, 0, true);
+      // the plotted course
+      if (y_.dest) {
+        const dx = px(y_.dest.x), dy = px(y_.dest.y);
+        fb.line(x, y, dx, dy, YOU[1], 3, this.frameNo >> 1);
+        fb.pset(dx, dy, YOU[3]);
+        fb.pset(dx - 2, dy, YOU[2]); fb.pset(dx + 2, dy, YOU[2]); fb.pset(dx, dy - 2, YOU[2]); fb.pset(dx, dy + 2, YOU[2]);
+      }
+      // the engine
+      if (y_.burning) {
+        const v = S.speedOf(y_) || 1;
+        // flame opposite the thrust: use the velocity change toward the goal; behind the hull
+        const hx = [1, 1, 0, -1, -1, -1, 0, 1][y_.heading], hy = [0, 1, 1, 1, 0, -1, -1, -1][y_.heading];
+        const flick = this.frameNo & 1;
+        fb.pset(x - hx * 5, y - hy * 5, flick ? SUN[4] : SUN[3]);
+        fb.pset(x - hx * 6, y - hy * 6, flick ? SUN[2] : SUN[3]);
+        if (y_.level >= 2) fb.pset(x - hx * 7, y - hy * 7, SUN[1]);
+        if (y_.level >= 3) fb.pset(x - hx * 8, y - hy * 8, flick ? SUN[1] : SUN[0]);
+        void v;
+      }
+      blit(fb, SHIP[y_.heading], x - 4, y - 4, [YOU[1], YOU[2], YOU[3], WHITE]);
+      if (W.job && W.job.crew) blit(fb, CREW, x + 5, y - 9, AMBER);
+    }
+
+    // The guided first minute: words for the goal and the controls only.
+    drawTeach() {
+      if (this.shift !== 0 || this.card) return;
+      const fb = this.fb, W = this.W, j = W.job;
+      const bob = (this.frameNo >> 3) & 1;
+      const label = (s, x, y, c) => {
+        const w = textWidth(s) + 6;
+        const lx = clamp(x - (w >> 1), 2, FB_W - w - 2);
+        fb.rect(lx, y - 2, w, 11, UI0);
+        fb.frame(lx, y - 2, w, 11, c === AMBER[3] ? AMBER[1] : YOU[1]);
+        fb.text(s, lx + 3, y, c);
+      };
+      if (this.teach === 1 && j && j.kind === 'rescue') {
+        label(this.touch ? 'TAP HERE' : 'CLICK HERE', j.beacon[0], j.beacon[1] - j.spread - 14 - bob, AMBER[3]);
+      } else if (this.teach === 2) {
+        label(this.touch ? 'TAP PING' : 'S: PING', px(W.you.x), px(W.you.y) + 12 + bob, YOU[3]);
+      } else if (this.teach === 4 && j && j.found && !j.crew) {
+        label(this.touch ? 'TAP THE WRECK' : 'CLICK THE WRECK', j.wreck[0], j.wreck[1] - 18 - bob, AMBER[3]);
+      } else if (this.teach === 5 && j && j.crew && !W.you.dest && !W.docked) {
+        label(this.touch ? 'TAP THE STATION' : 'CLICK THE STATION', S.STATION.x + 30, S.STATION.y - 22 - bob, YOU[3]);
+      }
+    }
+
+    goalText() {
+      const W = this.W, j = W.job;
+      if (!j) return W.over === 'win' ? 'SHIFT DONE' : '';
+      if (j.kind === 'deliver') return 'DELIVER TO THE LIT OUTPOST';
+      if (j.crew) return 'BRING THE CREW HOME';
+      if (j.found) return 'PICK UP THE CREW';
+      return 'FIND THE WRECK';
+    }
+
+    drawHud() {
+      const fb = this.fb, W = this.W;
+      fb.rect(0, 0, FB_W, 13, UI0);
+      fb.rect(0, 13, FB_W, 1, UI1);
+      const n = W.def.jobs.length;
+      const ji = Math.min(W.jobIndex + 1, n);
+      fb.textShadow(`${this.shift + 1}/${S.SHIFTS.length} ${W.def.name}`, 4, 3, DIM);
+      // job pips: done green, failed red, current lit
+      let x = 4 + textWidth(`${this.shift + 1}/${S.SHIFTS.length} ${W.def.name}`) + 8;
+      for (let i = 0; i < n; i++) {
+        const c = i < W.jobIndex ? (this.jobFailed(i) ? HUNT[2] : GREEN[2]) : i === W.jobIndex ? (this.flash & 2 ? WHITE : AMBER[2]) : UI2;
+        fb.rect(x, 4, 5, 5, INK);
+        fb.rect(x + 1, 5, 3, 3, c);
+        x += 7;
+      }
+      x += 4;
+      const goal = this.goalText();
+      fb.textShadow(goal, x, 3, ji && W.job ? TEXT : GREEN[3]);
+      // time left on the job, counting game time
+      const j = W.job;
+      let rx = FB_W - 4;
+      const star = `*${W.charted}`;
+      rx -= textWidth(star);
+      fb.textShadow(star, rx, 3, YOU[2]);
+      if (j && j.left > 0) {
+        const s = Math.ceil(j.left / 15);
+        const t = `${j.kind === 'rescue' ? 'AIR' : 'DUE'} ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+        rx -= textWidth(t) + 10;
+        fb.textShadow(t, rx, 3, s <= 10 ? HUNT[3] : s <= 20 ? AMBER[3] : TEXT);
+      }
+      // the bottom bar
+      fb.rect(0, 280, FB_W, 20, UI0);
+      fb.rect(0, 280, FB_W, 1, UI1);
+      const hover = this.touch ? null : this.buttonAt(this.mouse[0], this.mouse[1]);
+      for (const b of this.buttons()) {
+        const on = (b.id === 'l1' && this.level === 1) || (b.id === 'l2' && this.level === 2) || (b.id === 'l3' && this.level === 3)
+          || (b.id === 'pause' && this.paused);
+        const hint = (this.teach === 2 && b.id === 'ping' && ((this.frameNo >> 4) & 1) === 0);
+        const cool = b.id === 'ping' && W.you.pingCool > 0;
+        const fill = on ? UI3 : hint ? AMBER[1] : hover && hover.id === b.id ? UI2 : UI1;
+        fb.bevel(b.x, b.y, b.w, b.h, fill, on ? 12 : UI2, INK);
+        fb.text(b.label, b.x + 4, b.y + 3, cool ? DIM : on ? WHITE : TEXT);
+      }
+      if (this.paused) fb.textCenter('PAUSED', FB_W >> 1, 270, AMBER[3]);
+    }
+    jobFailed(i) { return this.failedJobs.includes(i); }
+
+    panel(x, y, w, h) {
+      this.fb.dither(0, 14, FB_W, 266, INK);
+      this.fb.bevel(x, y, w, h, UI0, UI2, UI1);
+    }
+    drawCard() {
+      const fb = this.fb, W = this.W, c = this.card;
+      const cx = FB_W >> 1;
+      if (c.kind === 'shift') {
+        this.panel(90, 92, 220, 92);
+        fb.textCenter(this.shift === 0 ? 'QUIET SURVEY' : `SHIFT ${this.shift + 1}`, cx, 102, this.shift === 0 ? YOU[3] : DIM);
+        fb.textCenter(W.def.name, cx, 118, TEXT);
+        const jobs = W.def.jobs.map((j) => (j.kind === 'rescue' ? 'RESCUE' : 'DELIVERY')).join(' + ');
+        fb.textCenter(jobs, cx, 136, AMBER[3]);
+        fb.textCenter(this.touch ? 'TAP TO START' : 'CLICK OR ENTER TO START', cx, 162, DIM);
+        return;
+      }
+      if (c.kind === 'result') {
+        const ok = W.over === 'win';
+        this.panel(64, 96, 272, 102);
+        const head = ok ? 'SHIFT DONE' : W.caughtBy >= 0 ? 'CAUGHT' : W.over === 'timeout' ? 'SHIFT OVER' : 'A JOB FAILED';
+        fb.textCenter(head, cx, 108, ok ? GREEN[3] : HUNT[3]);
+        fb.textCenter(`JOBS ${W.done}/${W.def.jobs.length}   CHARTED ${W.charted}`, cx, 128, TEXT);
+        if (W.caughtBy >= 0) { blit(fb, HUNTER[4], cx - 12, 144, HUNT); blit(fb, SHIP[0], cx + 4, 144, YOU); }
+        else blit(fb, SHIP[0], cx - 4, 144, YOU);
+        const hover = this.touch ? null : this.mouse;
+        for (const b of this.resultButtons()) {
+          const on = hover && hover[0] >= b.x && hover[0] < b.x + b.w && hover[1] >= b.y && hover[1] < b.y + b.h;
+          fb.bevel(b.x, b.y, b.w, b.h, on ? UI2 : UI1, UI2, INK);
+          fb.text(b.label, b.x + ((b.w - textWidth(b.label)) >> 1), b.y + 4, TEXT);
+        }
+        return;
+      }
+      if (c.kind === 'end') {
+        this.panel(50, 70, 300, 178);
+        fb.textCenter('END OF THE DEMO', cx, 80, YOU[3]);
+        let y = 98;
+        for (const r of this.lastResults()) {
+          const name = S.SHIFTS.find((s) => s.id === r.shift).name;
+          const res = r.outcome === 'win' ? 'DONE' : r.caught ? 'CAUGHT' : 'FAILED';
+          fb.text(name, 80, y, TEXT);
+          fb.text(res, 220, y, r.outcome === 'win' ? GREEN[3] : HUNT[3]);
+          fb.text(`*${r.charted}`, 290, y, YOU[2]);
+          y += 11;
+        }
+        fb.textCenter('KEEP IT, CHANGE IT OR DROP IT?', cx, 180, DIM);
+        const hover = this.touch ? null : this.mouse;
+        for (const b of this.endButtons()) {
+          const on = hover && hover[0] >= b.x && hover[0] < b.x + b.w && hover[1] >= b.y && hover[1] < b.y + b.h;
+          fb.bevel(b.x, b.y, b.w, b.h, on ? UI2 : UI1, UI2, INK);
+          fb.text(b.label, b.x + ((b.w - textWidth(b.label)) >> 1), b.y + 4, TEXT);
+        }
+      }
+    }
+    lastResults() {
+      const by = new Map();
+      for (const r of this.results) by.set(r.shift, r);
+      return Array.from(by.values());
+    }
+    drawBar() {
+      const fb = this.fb, f = this.feedback;
+      fb.bevel(40, 16, 320, 26, UI0, UI2, INK);
+      if (f.mode === 'menu') {
+        fb.text('FEEDBACK', 48, 25, DIM);
+        for (const b of this.barButtons()) {
+          fb.bevel(b.x, b.y, b.w, b.h, UI1, UI2, INK);
+          fb.text(b.label, b.x + 4, b.y + 3, TEXT);
+        }
+      } else if (f.mode === 'note') {
+        const shown = f.text.length > 44 ? f.text.slice(-44) : f.text;
+        fb.text('NOTE:', 48, 25, DIM);
+        fb.text(shown + ((this.frameNo >> 3) & 1 ? '_' : ' '), 84, 25, TEXT);
+        fb.text(this.touch ? '' : 'ENTER', 320, 33, DIM);
+      } else {
+        fb.text(f.failed ? 'NOT SAVED (KEPT IN THIS BROWSER)' : f.text, 48, 25, f.failed ? HUNT[3] : GREEN[3]);
+      }
+    }
+  }
+  function create(seed) {
+    const g = new Game(seed >>> 0);
+    let out = null, outN = 0;
+    return {
+      game: g,
+      FB_W, FB_H,
+      move: (x, y) => g.push({ t: 'move', x, y }),
+      button: (b, down, x, y) => g.push({ t: down ? 'down' : 'up', b, x, y }),
+      key: (code) => g.push({ t: 'key', code }),
+      char: (code) => { if (code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)) g.push({ t: 'char', c: String.fromCodePoint(code) }); },
+      frame: () => g.frame(),
+      present: (n) => {
+        n = Math.max(1, n);
+        if (!out || outN !== n) { out = new Uint8ClampedArray(FB_W * n * FB_H * n * 4); outN = n; }
+        g.fb.present(new Uint32Array(out.buffer), n, g.scanlines);
+        return out;
+      },
+      cursor: (n) => {
+        const s = POINTER, w = s.w * n, h = s.h * n;
+        const px_ = new Uint8ClampedArray(w * h * 4);
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const c = s.px[Math.floor(y / n) * s.w + Math.floor(x / n)];
+            if (!c) continue;
+            const v = PAL[c === 1 ? INK : WHITE], o = (y * w + x) * 4;
+            px_[o] = (v >> 16) & 255; px_[o + 1] = (v >> 8) & 255; px_[o + 2] = v & 255; px_[o + 3] = 255;
+          }
+        }
+        return { px: px_, w, h };
+      },
+      pause: () => { if (!g.card && !g.feedback) g.paused = true; },
+      typing: () => g.typing(),
+      setNote: (t) => g.setNote(t),
+      setTouch: (on) => { g.touch = !!on; },
+      takeSfx: () => { const s = g.sfx; g.sfx = 0; return s; },
+      takeOutbox: () => g.outbox.splice(0, g.outbox.length),
+      takeLog: () => g.log.splice(0, g.log.length),
+      noteFailed: () => { if (g.feedback && g.feedback.mode === 'sent') g.feedback.failed = true; },
+      state: () => g.stateLine(),
+    };
+  }
+
+  return { create, SFX, FB_W, FB_H };
+})();
+
+if (typeof module !== 'undefined') module.exports = QuietSurvey;
+
+</script>
+<script>
+{
+  // The page around the game (after worldspan/web-js/shell.js):
+  //  - the 400x300 frame at the largest whole-number scale N in true physical pixels, centred
+  //    on black; on a phone held upright it is drawn turned a quarter, pixel for pixel, so it
+  //    fills the long side (turn the phone left to play),
+  //  - mouse, touch and key input latched in order and mapped back through the turn,
+  //  - a steady 15 FPS clock that stops when the page is hidden,
+  //  - a few quiet sound effects (no soundtrack in this page),
+  //  - feedback and the play log saved to this artifact's store (autopilot/kit/store.js).
+  const TICK_MS = 1000 / 15;
+  const canvas = document.getElementById('screen');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const noteBox = document.getElementById('note');
+  const noteForm = document.getElementById('noteform');
+  const coarse = matchMedia('(pointer: coarse)').matches;
+
+  const w = QuietSurvey.create((Math.random() * 0xffffffff) >>> 0);
+  const FB_W = w.FB_W, FB_H = w.FB_H;
+  if (coarse) w.setTouch(true);
+
+  const BUILD = 'quiet-survey a49abc4';
+  const store = ArcadeStore.create({ game: 'quiet-survey', build: BUILD, onFail: () => w.noteFailed() });
+
+  let N = 1, offX = 0, offY = 0, dpr = 1, turned = false, image = null, typingOnPhone = false, touchMode = coarse;
+
+  function screenPx() {
+    const d = window.devicePixelRatio || 1;
+    return [Math.max(1, Math.round(window.innerWidth * d)), Math.max(1, Math.round(window.innerHeight * d)), d];
+  }
+  function layout() {
+    if (typingOnPhone) return;
+    const [W, H, d] = screenPx();
+    dpr = d;
+    canvas.width = W;
+    canvas.height = H;
+    canvas.style.width = W / dpr + 'px';
+    canvas.style.height = H / dpr + 'px';
+    turned = touchMode && H > W;
+    const along = turned ? H : W, across = turned ? W : H;
+    N = Math.max(1, Math.min(Math.floor(along / FB_W), Math.floor(across / FB_H)));
+    const iw = turned ? FB_H * N : FB_W * N, ih = turned ? FB_W * N : FB_H * N;
+    offX = Math.floor((W - iw) / 2);
+    offY = Math.floor((H - ih) / 2);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    image = ctx.createImageData(iw, ih);
+    makeCursor();
+    draw();
+  }
+  function draw() {
+    const src = w.present(N);
+    if (!turned) {
+      image.data.set(src);
+    } else {
+      // a quarter turn clockwise, whole pixels: the frame's top runs down the right edge
+      const s = new Uint32Array(src.buffer), d = new Uint32Array(image.data.buffer);
+      const SW = FB_W * N, SH = FB_H * N;
+      for (let sy = 0; sy < SH; sy++) {
+        const dx = SH - 1 - sy;
+        let si = sy * SW;
+        for (let sx = 0; sx < SW; sx++) d[sx * SH + dx] = s[si++];
+      }
+    }
+    ctx.putImageData(image, offX, offY);
+  }
+  // The pointer is the OS cursor, made from the game's pointer sprite at scale N; it is never
+  // drawn into the frame. A turned frame keeps the plain arrow.
+  function makeCursor() {
+    canvas.style.cursor = '';
+    if (turned) return;
+    const { px, w: cw, h: ch } = w.cursor(N);
+    const c = document.createElement('canvas');
+    c.width = cw;
+    c.height = ch;
+    c.getContext('2d').putImageData(new ImageData(px, cw, ch), 0, 0);
+    const url = c.toDataURL('image/png');
+    canvas.style.cursor = `image-set(url("${url}") ${dpr}x) 0 0, auto`;
+    if (!canvas.style.cursor) canvas.style.cursor = `-webkit-image-set(url("${url}") ${dpr}x) 0 0, auto`;
+    if (!canvas.style.cursor) canvas.style.cursor = `url("${url}") 0 0, auto`;
+  }
+  window.addEventListener('resize', layout);
+  window.addEventListener('orientationchange', () => setTimeout(layout, 50));
+
+  // ---- input ----------------------------------------------------------------------------------
+  function logical(e) {
+    const px = e.clientX * dpr - offX, py = e.clientY * dpr - offY;
+    if (!turned) return [Math.floor(px / N), Math.floor(py / N)];
+    return [Math.floor(py / N), Math.floor((FB_H * N - 1 - px) / N)];
+  }
+  canvas.addEventListener('pointermove', (e) => { const [x, y] = logical(e); w.move(x, y); });
+  canvas.addEventListener('pointerdown', (e) => {
+    const t = e.pointerType === 'touch' || e.pointerType === 'pen';
+    if (t !== touchMode && (t || !coarse)) { touchMode = t; w.setTouch(t); layout(); }
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    if (!touchMode) canvas.focus();
+    const [x, y] = logical(e);
+    w.move(x, y);
+    w.button(e.button === 2 ? 2 : 0, 1, x, y);
+    noteKeyboard(true);
+    gesture();
+    e.preventDefault();
+  });
+  canvas.addEventListener('pointerup', (e) => { const [x, y] = logical(e); w.button(e.button === 2 ? 2 : 0, 0, x, y); noteKeyboard(true); });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  const SPECIAL = { Enter: 2, NumpadEnter: 2, Escape: 3, Backspace: 4, F2: 9 };
+  window.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target === noteBox) {
+      if (e.key === 'Escape') { w.key(3); noteKeyboard(false); }
+      return;
+    }
+    const code = SPECIAL[e.code] ?? SPECIAL[e.key];
+    if (code) {
+      e.preventDefault();
+      if (!e.repeat || code === 4) w.key(code);
+    } else if (e.key.length === 1) {
+      e.preventDefault();
+      if (!e.repeat || w.typing()) w.char(e.key.codePointAt(0));
+    } else {
+      return;
+    }
+    gesture();
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) w.pause(); });
+
+  // A note on a phone: the hidden text box brings up the keyboard (focus only works in a tap).
+  function noteKeyboard(tapped) {
+    if (!touchMode) return;
+    if (w.typing()) {
+      if (!typingOnPhone) { typingOnPhone = true; noteBox.value = ''; }
+      if (tapped && document.activeElement !== noteBox) { try { noteBox.focus({ preventScroll: true }); } catch (_) { noteBox.focus(); } }
+    } else if (typingOnPhone) {
+      typingOnPhone = false;
+      noteBox.blur();
+      noteBox.value = '';
+      layout();
+    }
+  }
+  noteBox.addEventListener('input', () => w.setNote(noteBox.value));
+  noteForm.addEventListener('submit', (e) => { e.preventDefault(); w.setNote(noteBox.value); w.key(2); noteKeyboard(false); });
+
+  // ---- saving feedback and the play log -------------------------------------------------------
+  function save() {
+    for (const entry of w.takeOutbox()) {
+      entry.input = touchMode ? 'touch' : 'mouse';
+      entry.screen = `${window.innerWidth}x${window.innerHeight} @${dpr} N=${N}${turned ? ' turned' : ''}`;
+      store.feedback(entry);
+    }
+    const log = w.takeLog();
+    for (const ev of log) {
+      store.play(ev);
+      if (ev.what === 'result' || ev.what === 'end') store.flush();
+    }
+  }
+  window.addEventListener('pagehide', () => store.flush());
+
+  // ---- quiet sound effects: dry clicks and sweeps ---------------------------------------------
+  let ac = null;
+  const VOL = 0.5;
+  function gesture() {
+    try {
+      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+    } catch (_) {}
+  }
+  function tone(freq, start, dur, vol, type = 'sine', to = freq) {
+    const t = ac.currentTime + start;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
+    g.gain.setValueAtTime(vol * VOL, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(ac.destination);
+    o.start(t);
+    o.stop(t + dur + 0.02);
+  }
+  function noise(start, dur, vol, cutoff) {
+    const t = ac.currentTime + start;
+    const len = Math.floor(ac.sampleRate * dur);
+    const buf = ac.createBuffer(1, len, ac.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    f.type = 'lowpass';
+    f.frequency.value = cutoff;
+    g.gain.value = vol * VOL;
+    s.buffer = buf;
+    s.connect(f).connect(g).connect(ac.destination);
+    s.start(t);
+  }
+  const X = QuietSurvey.SFX;
+  function sfx(bits) {
+    if (!ac || ac.state !== 'running' || !bits) return;
+    if (bits & X.CLICK) tone(1800, 0, 0.02, 0.012, 'square');
+    if (bits & X.BURN) noise(0, 0.22, 0.025, 260);
+    if (bits & X.PING) { tone(1400, 0, 0.5, 0.035, 'sine', 700); tone(1400, 0.18, 0.4, 0.012, 'sine', 700); }
+    if (bits & X.THEIR_PING) tone(520, 0, 0.45, 0.02, 'sine', 300);
+    if (bits & X.HEARD) { tone(180, 0, 0.12, 0.04, 'triangle'); tone(150, 0.14, 0.16, 0.04, 'triangle'); }
+    if (bits & X.FOUND) { tone(300, 0, 0.1, 0.035, 'square', 280); tone(300, 0.16, 0.1, 0.035, 'square', 280); }
+    if (bits & X.CHART) tone(2400, 0, 0.04, 0.015, 'triangle');
+    if (bits & X.CREW) { tone(660, 0, 0.1, 0.025, 'triangle'); tone(990, 0.1, 0.16, 0.025, 'triangle'); }
+    if (bits & X.DONE) { tone(523, 0, 0.12, 0.03, 'triangle'); tone(784, 0.12, 0.2, 0.03, 'triangle'); }
+    if (bits & X.FAIL) tone(220, 0, 0.4, 0.04, 'triangle', 140);
+    if (bits & X.CAUGHT) { noise(0, 0.4, 0.06, 500); tone(110, 0, 0.5, 0.05, 'square', 55); }
+  }
+
+  // For tests: #debug exposes the game as window.qs, and window.qsStep(n) runs n frames.
+  if (location.hash === '#debug') {
+    window.qs = w;
+    window.qsStep = (n = 1) => { for (let i = 0; i < n; i++) { w.frame(); sfx(w.takeSfx()); save(); } draw(); };
+    window.qsLayout = () => ({ N, turned, offX, offY, dpr });
+  }
+
+  // ---- the 15 FPS loop --------------------------------------------------------------------------
+  layout();
+  let last = performance.now(), acc = 0;
+  function loop(now) {
+    acc = Math.min(acc + (now - last), 250);
+    last = now;
+    let ran = false;
+    while (acc >= TICK_MS) {
+      acc -= TICK_MS;
+      w.frame();
+      sfx(w.takeSfx());
+      save();
+      noteKeyboard(false);
+      ran = true;
+    }
+    if (ran) draw();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+
+</script>
+</body>
+</html>

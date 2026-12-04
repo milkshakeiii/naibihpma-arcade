@@ -5,7 +5,7 @@
 He set polish at 4 out of 5: placeholder graphics don't let him judge, and the last gray box was rejected partly for having no immersion. That makes demos more expensive, so build fewer and finish them.
 
 A demo has:
-- **His real track as the soundtrack,** from the first second of play. Failure never cuts or restarts it, and nothing in play depends on hearing it.
+- **His real track as the soundtrack** when the build has his music (on his desktop, from the zip), from the first second of play. Failure never cuts or restarts it, and nothing in play depends on hearing it. A demo without music is fine (Henry, 2026-12-01); autopilot runs in the cloud build without it.
 - **Pixel art in the repo's style** (`AGENTS.md`): 400×300, indexed palette at 6-bit precision, crisp 1-pixel dark outlines on foreground sprites against darker, recessed backgrounds, and no alpha blending. The art carries the album's world.
 - **Sound effects:** a few quiet synthesized effects, with timbres that suit the album's world.
 - **A guided first minute** inside the game, with the core idea showing up in that minute.
@@ -14,6 +14,8 @@ A demo has:
 - **Input as he asked:** keyboard-only on 2026-11-26. Show the keys on screen.
 
 ## Reuse the stack
+
+Two stacks are proven here. Autopilot runs use the JavaScript one (`references/autopilot.md`, "Building in a run"): `worldspan/web-js/` is one self-contained page that plays on a desktop and a phone and is published as a Claude artifact, with `autopilot/kit/store.js` for feedback and the play log. The Rust and WebAssembly stack below needs the wasm target and, for music, the album zip on Henry's desktop.
 
 Naibihpma Hold (`hold/`) has already solved the platform. Copy from it:
 
