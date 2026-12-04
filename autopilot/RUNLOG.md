@@ -65,3 +65,26 @@ One entry per autopilot run, newest at the bottom: the date, the lane, the readi
   - Weak spots the players named: all four lost The Flood (leading the herd across in time is never shown); starvation comes with little warning; herds pile into an unreadable clump.
 - 2026-12-04, in the chat: Henry asked what to try on his phone. Published Selection as a preview (https://claude.ai/artifact/UrBcqYvgvSFdEdxFQ576TT, slug in `selection/ARTIFACT`, store declared) so its feedback and play log reach the next run. Its stage stays `building` until the light rule is explained back.
 - 2026-12-04, in the chat: Henry said the size wasn't right on his phone ("too small", "buttons too small"). Selection now follows AGENTS.md rule 7 on touch screens: a frame of the screen's own shape at the largest whole-pixel scale, the tank's empty sky cropped to fit, and a column of 24 to 36 px buttons on the right (arrows in 2 px strokes, a LINES toggle for the scanlines). Desktop is unchanged. Republished to the same link.
+
+**2026-12-04, run 6 (build lane: Selection, the light rule), scheduled, in the cloud.**
+
+- **Took in:** one play-log batch from the Selection preview (2026-12-04 07:35 UTC, on his phone before the phone layout landed). It was First Light: the lamp went to the far left wall (x=8) at once and again at 7.7 s. The herd starved out on day 4 (23 starved, 1 eaten). No verdict or note, nothing on the hub, and no comments from him on pull request #1. `INGESTED` is now 2026-12-04T07:35:59Z.
+  - Reading taken: not a verdict. The tap may have landed off-target in the old phone frame, so nothing about his taste is drawn from it. With the lamp parked at the wall, First Light loses 19 of 20 seeds. With the lamp on the herd it wins 20 of 20.
+- **Set-up:** `add_repo` wasn't among this session's tools. The checkout was already cloned with push access, so the run went ahead on it.
+- **Changes to Selection:**
+  - **Stalkers look one way.** A stalker sees only the way it's looking: at its prey while hunting, otherwise mostly ahead, with a glance back every few seconds. Its head turns with it. Before this, it saw both ways, so a cone on one side would have lied.
+  - **Sight cones.** Each stalker draws a cone from its eye. Where the lamp lights the ground, the cone is solid within the stalker's sight range. Where it's dark, only a dotted edge shows. The old gaze dots are gone.
+  - **Losing prey in the dark.** When a hunted grazer slips out of the light, the stalker stops and a "?" shows over it.
+  - **Grazers in the dark** are drawn as dim silhouettes with a rim, so they still read as present.
+  - **Gates: 28 of 29 pass.** The best fixed plan (narrow beam, dry pool) wins 0.27 of later scenarios; the adapting bot wins 0.96. With sight off, the good bot's win rate drops by 0.15 and its score by 15%; in Big Jaws it falls from 14/16 wins to 4/16.
+- **Fresh players: two,** one on a desktop and one on a sideways phone. Both explained the jaw, refuge, cold and inheritance. Neither explained the light rule: one read the cones as "sight lines and pounce zones", the other as "a dotted red trail". So `sight` still fails "explained back", and Selection stays `building`.
+- **Republished:** the preview (same link) and the hub.
+- **Next run** (build lane, Selection):
+  - After six fresh players, the light rule isn't coming across. Its one use is luring stalkers with the lamp while the herd sits unseen, and a player rarely leaves the herd in the dark because it starves there.
+  - Next step: cut the rule. Stalkers would still drift toward the light and still look one way. Then re-gate, rebalance Big Jaws if it needs it, run one more fresh player, and publish as `ready`.
+- **Weak spots both players named:**
+  - Sudden starvation crashes. 17 of 20 died in seconds when the lamp was away, and his own play died the same way.
+  - The flood arrives with no lead-up, and nobody worked out how to survive it.
+  - The skull, X, wave and snowflake counters are unlabeled.
+  - The herd piles up at the walls.
+  - In `gates.py`, `cold` passes with a thin margin (score 3.3%).

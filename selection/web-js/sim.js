@@ -372,22 +372,34 @@ const SelSim = (() => {
       s.birth = child;
       ev(W, { k: 'stalker-born', x });
     }
-    // look for prey it can see and reach
+    // look for prey it can see and reach: ahead of it, as far as the light on the prey allows
     if (++s.scan >= 4) {
       s.scan = 0;
       let best = null, bd = 1e9;
+      const canSee = (g) => {
+        const gx = px(g.x), dd = Math.abs(gx - x);
+        if (dd > 4 && (gx - x) * lookOf(s) < 0) return false;   // behind where it's looking
+        return dd <= sightOf(W, g);
+      };
       for (const g of W.herd) {
         if (g.dead) continue;
         const gx = px(g.x), dd = Math.abs(gx - x);
         if (dd > 100) continue;
         if (g.blockedBy === s.id && g.blocked > 0) continue;
         if (W.sw.refuge && depthAt(W, gx) > reach) continue;
-        if (dd > sightOf(W, g)) continue;
+        if (!canSee(g)) continue;
         if (dd < bd) { bd = dd; best = g; }
       }
       if (best && (!s.target || s.target.dead || s.target !== best)) {
         if (s.state !== 'hunt') ev(W, { k: 'spot', x, y: W.ground[x], to: px(best.x) });
         if (!W.first.spot) { W.first.spot = true; ev(W, { k: 'first', what: 'spot' }); }
+      }
+      // the one it was chasing slipped out of the light: it stops and looks about
+      const was = s.target;
+      if (!best && s.state === 'hunt' && was && !was.dead && W.sw.sight && !canSee(was)
+          && !(W.sw.refuge && depthAt(W, px(was.x)) > reach)) {
+        ev(W, { k: 'lost', id: s.id, x, to: px(was.x) });
+        if (!W.first.lost) { W.first.lost = true; ev(W, { k: 'first', what: 'lost' }); }
       }
       s.target = best;
       s.state = best ? 'hunt' : 'roam';
@@ -429,6 +441,13 @@ const SelSim = (() => {
     }
     moveToward(W, s, s.roamX * SUB, (spd * 2) / 3 | 0, W.sw.refuge ? reach : 99);
   }
+  // Which way a stalker is looking: at its prey while hunting; otherwise mostly the way it walks,
+  // with a glance back now and then.
+  const LOOK_CYCLE = 80, LOOK_BACK = 34;
+  function lookOf(s) {
+    if (s.state === 'hunt') return s.dir;
+    return ((s.age + s.id * 7) % LOOK_CYCLE) < LOOK_CYCLE - LOOK_BACK ? s.dir : -s.dir;
+  }
   function killS(W, s, cause) {
     s.dead = cause;
     ev(W, { k: 'stalker-death', cause, x: px(s.x), y: standY(W, s) });
@@ -448,7 +467,7 @@ const SelSim = (() => {
   return {
     COLD_BULK, SUB, DAY, STEPS, TICKS, LEFT, RIGHT, BANK, TOP, FLOOR, CELL, NC, PLANT_MAX, MAXT, LAMP_Y, WATER_LEVELS, FLOOD_Y,
     SCENARIOS, create, step, takeEvents, setLamp, setBeam, setWater, lightAt, depthAt, waterYFor, sightOf,
-    reachG, reachS, speedG, speedS, maxE, traits, meanOf, px, standY,
+    reachG, reachS, speedG, speedS, lookOf, maxE, traits, meanOf, px, standY,
   };
 })();
 

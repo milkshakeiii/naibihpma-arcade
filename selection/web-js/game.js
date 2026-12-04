@@ -319,6 +319,7 @@ const Selection = (() => {
       this.card = card ? { kind: 'scenario' } : null;
       this.marks = [];
       this.lastX = new Map();
+      this.lost = new Map();
       this.startTraits = { legs: S.meanOf(this.W.herd, 'legs'), bulk: S.meanOf(this.W.herd, 'bulk') };
       this.decor = paintDecor(this.W.ground, sc);
       this.lastLampLog = -99;
@@ -574,6 +575,7 @@ const Selection = (() => {
             break;
           }
           case 'spot': this.sfx |= SFX.SPOT; break;
+          case 'lost': this.lost.set(e.id, this.frameNo); break;
           case 'refuge': this.sfx |= SFX.REFUGE; this.marks.push({ kind: 'refuge', x: e.x, y: e.y, to: e.to, t: this.frameNo, life: 24 }); break;
           case 'arrive':
             this.sfx |= SFX.WAVE;
@@ -664,6 +666,8 @@ const Selection = (() => {
         if (g[x] <= wy) continue;
         for (let y = wy + 1; y < g[x]; y++) fb.px[y * FB_W + x] = (y - wy) > 12 && ((x + y) & 1) ? WATER[0] : WATER[1];
       }
+      // what each stalker can see, drawn under the creatures
+      for (const s of W.stalkers) this.drawGaze(s);
       // creatures
       for (const gz of W.herd) this.drawGrazer(gz);
       for (const s of W.stalkers) this.drawStalker(s);
@@ -727,7 +731,8 @@ const Selection = (() => {
       const hungry = gz.e10 * 4 < S.maxE(gz);
       const lit = S.lightAt(W, px(gz.x)) > 0;
       let ramp = hungry ? [GRAY[0], GRAY[1], GRAY[2], GRAY[3]] : YOU;
-      if (!lit) ramp = [ramp[0], ramp[0], ramp[1], ramp[2]];
+      // out of the light it is a shadow with a glint of eye: nothing hunting can see it there
+      if (!lit) ramp = [ramp[0], ramp[1], ramp[0], ramp[1]];
       for (const [lx, lift] of [[x0 + 2, walk ? 1 : 0], [x0 + bw - 3, walk ? 0 : 1]]) {
         for (let y = by; y < foot - (lift ? 1 : 0); y++) { fb.pset(lx, y, ramp[1]); fb.pset(lx + 1, y, INK); }
         fb.pset(lx, foot - 1 - (lift ? 1 : 0), ramp[2]);
@@ -776,8 +781,9 @@ const Selection = (() => {
       }
       // a ridge of spines
       for (let xx = 2; xx < bw - 2; xx += 3) fb.pset(x0 + xx, by - bh - 1, INK);
-      // the head and its jaw: the jaw grows with the trait, and opens while hunting
-      const f = s.dir > 0 ? 1 : -1;
+      // the head and its jaw: the jaw grows with the trait, and opens while hunting; the head
+      // turns the way it is looking
+      const f = S.lookOf(s) > 0 ? 1 : -1;
       const hx = f > 0 ? x0 + bw - 1 : x0 - 4;
       const hy = by - bh - 2;
       fb.rect(hx, hy, 5, 5, INK);
@@ -791,18 +797,6 @@ const Selection = (() => {
         fb.pset(jx, hy + 4 + open, i & 1 ? WHITE : HUNT[1]);
         if (i >= 3) fb.pset(jx, hy + 4, INK);
       }
-      // its gaze along the ground ahead: it reaches as far as the light lets it see, and no further
-      if (s.state === 'roam' || s.state === 'hunt') {
-        const gy = foot - 1;
-        for (let i = 3; i < 92; i++) {
-          const gx = x + f * i;
-          if (gx < 2 || gx > FB_W - 3) break;
-          const L = S.lightAt(W, gx);
-          if (i > (L > 0 ? 10 + L * 16 : 4)) break;
-          if (((i + (this.frameNo >> 1)) % 3) === 0) { const c = L > 0 ? HUNT[3] : HUNT[2]; fb.pset(gx, W.ground[gx] - 2, c); fb.pset(gx, W.ground[gx] - 3, c); }
-        }
-        void gy;
-      }
       if (s.state === 'hunt' && s.target && !s.target.dead) {
         // its line of sight to the one it has picked out
         const tx = px(s.target.x), ty = W.ground[clamp(tx, 0, 399)] - 6 - s.target.legs * 3;
@@ -814,7 +808,39 @@ const Selection = (() => {
       }
       if (s.state === 'hunt') fb.textShadow('!', x - 2, hy - 11, HUNT[3]);
       else if (s.state === 'stun') fb.textShadow('*', x - 2, hy - 11, WHITE);
-      else if (s.state === 'roam' && s.scan < 0) fb.textShadow('?', x - 2, hy - 11, HUNT[2]);
+      else if (s.state === 'roam' && (s.scan < 0 || this.frameNo - (this.lost.get(s.id) ?? -99) < 24)) fb.textShadow('?', x - 2, hy - 11, HUNT[2]);
+    }
+
+    // A stalker's sight: a cone from its eye along the way it is looking. It reaches only as far
+    // as the light on the ground lets it see (in the dark, barely past its nose), so the cone is
+    // cut where the lamp's light ends and picks up again on any lit ground within reach.
+    drawGaze(s) {
+      if (s.state !== 'roam' && s.state !== 'hunt') return;
+      const fb = this.fb, W = this.W;
+      const x = px(s.x), foot = W.ground[clamp(x, 0, 399)];
+      const eyeY = foot - (2 + s.legs * 2) - 5;
+      const f = S.lookOf(s) > 0 ? 1 : -1;
+      const see = (i) => { const L = S.lightAt(W, x + f * i); return i <= (L > 0 ? 10 + L * 16 : 4); };
+      // how far it could see if everything ahead were lit as brightly as the lamp's middle
+      const far = 10 + S.lightAt(W, W.lamp.x) * 16;
+      for (let i = 5; i <= far; i++) {
+        const gx = x + f * i;
+        if (gx < 2 || gx > FB_W - 3) break;
+        const top = eyeY - 2 - (i >> 2);
+        if (!see(i)) {
+          // in the dark it looks but sees nothing: only the faint edge of its gaze
+          if (i % 3 === 0) fb.pset(gx, top, HUNT[1]);
+          continue;
+        }
+        const bot = Math.min(W.ground[gx], W.waterY + 1) - 1;
+        const edge = !see(i + 1) || !see(i - 1) || i === far;
+        for (let y = top; y <= bot; y++) {
+          const b = BAYER[(gx & 1) + 2 * (y & 1)];
+          if (y === top) fb.pset(gx, y, HUNT[2]);
+          else if (edge) { if (b < 2) fb.pset(gx, y, HUNT[2]); }
+          else if (b === 0) fb.pset(gx, y, HUNT[1]);
+        }
+      }
     }
 
     drawMarks() {
