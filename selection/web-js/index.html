@@ -1762,7 +1762,7 @@ if (typeof module !== 'undefined') module.exports = Selection;
   let FW = w.FB_W, FH = w.FB_H;   // the frame's size: 400x300, or the phone's own shape
   if (coarse) w.setTouch(true);
 
-  const BUILD = 'selection 82ee159';
+  const BUILD = 'selection a11fa56';
   const store = ArcadeStore.create({ game: 'selection', build: BUILD, onFail: () => w.noteFailed() });
 
   let N = 1, offX = 0, offY = 0, dpr = 1, turned = false, image = null, typingOnPhone = false, touchMode = coarse;
