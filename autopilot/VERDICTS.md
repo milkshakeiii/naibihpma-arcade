@@ -70,3 +70,20 @@ The entries before 2026-12-02 were collected from the repository's design notes 
 - His words, after: "Also you can fly around the enemies with flank." And on Selection: "Yes, a terrarium game is more like what I like making."
 - Acted on (2026-12-02): stage `dropped`; `TASTE.md` updated. The solved gate now runs a `fixed-<plan>` bot for every simple plan and holds the best one to the bar. Two new gate tests cover this. With the new check, Quiet Survey's own traces fail: `fixed-flank` wins 0.48 of the later games. `autopilot.md` now says every failure shows its cause. Selection stays next to build.
 
+
+**2026-12-04. Selection (preview, build a11fa56).** Change.
+- His words, in the chat after run 6: "I played Selection. As always, I'm pretty happy with the DOS look. But I could hardly see any gameplay. The only thing was getting them to high ground on one level. Other than that it was just shine the light and that's it." He chose "Change it" when asked whether to drop, change or set it aside.
+- His play log (2026-12-04, 16:30 to 16:36 UTC) shows the same thing:
+  - He won First Light, Stalkers and Winter by moving the lamp alone.
+  - In Big Jaws he set the lamp at 2.8 s, never touched anything again, and won with 40 alive.
+  - He lost The Flood once (24 drowned), then won it by draining the pool and leading the herd to the shelf.
+- Lesson (Claude): the solved gate passed a game that a parked lamp beats.
+  - The fixed bots all followed the herd with the lamp. None set the lamp once and left it, which is the plan he used.
+  - Parked on the herd, the lamp wins 0.53 of Stalkers to Big Jaws, and Big Jaws 12 of 16.
+  - Fix: the fixed plans include "set it once and wait". The solved bar also covers every scenario after the guided one, not only the last three.
+- Lesson (Claude): births outran every pressure, so leaving it alone kept the herd alive. A sim the player only nudges has to fall apart when left alone, or there is nothing to decide.
+- Lesson (Claude): his one moment of play was moving the herd somewhere in time (to high ground before the flood). Moving the herd under a threat is the decision this game has. A lamp sitting on the herd is not.
+- Acted on (2026-12-04, in the chat): change round 1.
+  - Tried pasture that wears out under grazing and recovers in the dark. Parking then lost everywhere. But following the herd with a narrow beam still won 0.48 of later scenarios, and the grind gate flagged the pasture moves as a repeated chore (0.75 against a bar of 0.5).
+  - Asked Henry. He chose to rework the core into "layout, then watch" over more tuning of the lamp. Stage `picked`, with notes in `concepts/2026-12-04-selection-layout.md`.
+  - Gates: Selection's fixed plans now include setting the lamp once and leaving it, and the solved bar covers Stalkers too. On the lamp build, the parked lamp wins 0.59 of later scenarios, so the gate now agrees with his verdict.

@@ -48,9 +48,10 @@ function randomBot(W, mem, tr) {
   else { S.setWater(W, r() % S.WATER_LEVELS); tr.decision(T(W), { choice: `water-${W.level}`, lever: 'water', situation: 'random' }); }
 }
 
-// One plan, the same in every scenario: keep the lamp on the herd, with one beam and one water
-// level. One bot for each simple plan the three controls allow; the gate holds the best of them.
-function fixedPlan(beam, water) {
+// One plan, the same in every scenario, with one beam and one water level: the lamp either
+// follows the herd or is set once on it and left there (Henry won Big Jaws that way, 2026-12-04).
+// One bot for each simple plan the three controls allow; the gate holds the best of them.
+function fixedPlan(beam, water, park = false) {
   return function fixedBot(W, mem, tr) {
     if (!mem.set) {
       mem.set = true;
@@ -58,7 +59,9 @@ function fixedPlan(beam, water) {
       if (water !== null) S.setWater(W, water);
       tr.decision(T(W), { choice: `plan-b${beam}-w${water}`, lever: 'beam', situation: 'start' });
     }
-    if (W.t % 15 === 0) {
+    if (park) {
+      if (!mem.parked && W.t >= 30) { mem.parked = true; S.setLamp(W, look(W).hx); }
+    } else if (W.t % 15 === 0) {
       const { hx } = look(W);
       S.setLamp(W, hx);
     }
@@ -183,6 +186,9 @@ const FIXED = {
   'fixed-wide': fixedPlan(0, null), 'fixed-narrow': fixedPlan(1, null),
   'fixed-wide-deep': fixedPlan(0, 6), 'fixed-narrow-deep': fixedPlan(1, 6),
   'fixed-wide-dry': fixedPlan(0, 0), 'fixed-narrow-dry': fixedPlan(1, 0),
+  'fixed-park-wide': fixedPlan(0, null, true), 'fixed-park-narrow': fixedPlan(1, null, true),
+  'fixed-park-wide-deep': fixedPlan(0, 6, true), 'fixed-park-narrow-deep': fixedPlan(1, 6, true),
+  'fixed-park-wide-dry': fixedPlan(0, 0, true), 'fixed-park-narrow-dry': fixedPlan(1, 0, true),
 };
 const BOTS = { idle: idleBot, random: randomBot, ...FIXED, good: goodBot, adaptive: goodBot, newcomer: newcomerBot };
 

@@ -88,3 +88,10 @@ One entry per autopilot run, newest at the bottom: the date, the lane, the readi
   - The skull, X, wave and snowflake counters are unlabeled.
   - The herd piles up at the walls.
   - In `gates.py`, `cold` passes with a thin margin (score 3.3%).
+- 2026-12-04, in the chat after run 6:
+  - Henry played Selection: "I'm pretty happy with the DOS look. But I could hardly see any gameplay ... it was just shine the light and that's it". He chose "change".
+  - His play log: Big Jaws won with the lamp set once at 2.8 s, and 40 alive.
+  - Tried wearing pasture. It fixed parking, but following the herd still won 0.48, and the grind gate flagged the pasture moves as a chore. The experiment is not committed.
+  - He chose a rework, "layout, then watch". Selection is back at `picked`, with notes in `concepts/2026-12-04-selection-layout.md`.
+  - Gates: set-once fixed plans, and the solved bar covers every scenario after the guided one; documented in the gate README and `autopilot.md`. The lamp build now fails solved: the parked lamp wins 0.59.
+  - Next run: build lane, the Selection rework.

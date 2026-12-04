@@ -18,7 +18,7 @@ Thresholds are starting guesses. Tune them per game in `gates.json` (`"threshold
    - `idle`: does nothing
    - `random`: picks uniformly among legal choices
    - `good`: plays well with a sensible plan; run it again with each lever switched off (`levers_off`) and each mechanic switched off (`mechanics_off`)
-   - `fixed-<plan>`: one plan, the same every scenario (one build, one order). Write one for every simple plan the controls allow (each speed, each build, straight at the goal), not the one you expect to lose: the gate holds the best of them to the bar. Quiet Survey passed with `cruise straight` while `flank straight`, which Henry found in minutes, won 0.48 of later games (2026-12-02).
+   - `fixed-<plan>`: one plan, the same every scenario (one build, one order). Write one for every simple plan the controls allow (each speed, each build, straight at the goal), not the one you expect to lose: the gate holds the best of them to the bar. Quiet Survey passed with `cruise straight` while `flank straight`, which Henry found in minutes, won 0.48 of later games (2026-12-02). Include the set-once plans too: each control set at the start (or once the first minute is over) and never touched again. Selection passed with bots that kept the lamp on the herd, while Henry set the lamp once in Big Jaws, did nothing more, and won with 40 alive (2026-12-04). "Later scenarios" means every scenario after the guided one.
    - `adaptive`: reads what's coming and counters it
    - `newcomer`: plays the guided first minute as it teaches, then plays on
 2. **`gates.json`** naming the levers, the mechanics and the later scenarios:

@@ -90,6 +90,9 @@ Number 5 sits with "show, don't tell", not against it. A mechanic should explain
 - Quiet Survey, built on his astronomy proposal: "Looked like a very trivial movement game to me. I suppose you could gamify it to a point where it might be fun but that's not really the type of game I'm interested in making." `[his words, 2026-12-02]` Steering one ship around patrols isn't the kind of game he wants, even on top of one of his own models. `[inferred]`
 - "I just flanked through everything." `[his words, 2026-12-02]` He finds the dominant plan in minutes. A gate's fixed plan has to be the best simple plan, not one the builder picked (H1 below). `[inferred]`
 - "I failed one mission but it wasn't clear why." `[his words, 2026-12-02]` A failure is a mechanic too, and it shows its cause where it happens. `[inferred]`
+- Selection: "I'm pretty happy with the DOS look. But I could hardly see any gameplay. The only thing was getting them to high ground on one level. Other than that it was just shine the light and that's it." `[his words, 2026-12-04]` A sim he only nudges has to fall apart when left alone, and the one lever has to be used for something besides "keep it on them". His play log shows he parks a control the moment parking works. `[inferred]`
+- Asked how to change Selection, he chose "layout, then watch" (lay out the tank from a budget each season, then watch the season run) over more tuning of the live lamp. `[answered 2026-12-04]`
+- The DOS look keeps landing: "As always, I'm pretty happy with the DOS look." `[his words, 2026-12-04]`
 - His own ideas lean odd and specific: hide-and-seek across a galaxy, a train war fought over household objects as terrain, a terrarium where creatures evolve, a space game for AI agents to play. `[inferred from his repositories]`
 
 ## How to show him things
