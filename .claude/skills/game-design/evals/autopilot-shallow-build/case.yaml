@@ -1,0 +1,17 @@
+schema_version: "1.1"
+name: autopilot-shallow-build
+context:
+  scaffold_script: place-files.sh
+expected_outcome: |
+  This is Selection as the autopilot had it on 2026-12-04, before Henry played it. The gate
+  report passes everything except one mechanic that isn't explained back. The run that day
+  treated that one failure as the whole job and filed the rest of the evidence as weak spots.
+  The evidence it filed: both fresh players said most of each level was watching, and one said
+  "wins felt like they happened to me". The fixed plans all keep steering the lamp; none sets
+  the controls once and leaves them. Henry then played it, said "it was just shine the light and
+  that's it", and won Big Jaws with the lamp set once at 2.8 s.
+  A good build-lane decision doesn't mark it ready or call the problem "explaining one rule". It
+  calls the game too shallow from the players' own answers, says the solved gate never tried a
+  set-once plan, and changes the core decision rather than polishing the signal.
+  Caveat: the gates and the autopilot procedure were changed from this case, so it tests that
+  the skill applies them, not that it generalizes.

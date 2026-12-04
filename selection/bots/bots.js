@@ -186,9 +186,9 @@ const FIXED = {
   'fixed-wide': fixedPlan(0, null), 'fixed-narrow': fixedPlan(1, null),
   'fixed-wide-deep': fixedPlan(0, 6), 'fixed-narrow-deep': fixedPlan(1, 6),
   'fixed-wide-dry': fixedPlan(0, 0), 'fixed-narrow-dry': fixedPlan(1, 0),
-  'fixed-park-wide': fixedPlan(0, null, true), 'fixed-park-narrow': fixedPlan(1, null, true),
-  'fixed-park-wide-deep': fixedPlan(0, 6, true), 'fixed-park-narrow-deep': fixedPlan(1, 6, true),
-  'fixed-park-wide-dry': fixedPlan(0, 0, true), 'fixed-park-narrow-dry': fixedPlan(1, 0, true),
+  'fixed-once-wide': fixedPlan(0, null, true), 'fixed-once-narrow': fixedPlan(1, null, true),
+  'fixed-once-wide-deep': fixedPlan(0, 6, true), 'fixed-once-narrow-deep': fixedPlan(1, 6, true),
+  'fixed-once-wide-dry': fixedPlan(0, 0, true), 'fixed-once-narrow-dry': fixedPlan(1, 0, true),
 };
 const BOTS = { idle: idleBot, random: randomBot, ...FIXED, good: goodBot, adaptive: goodBot, newcomer: newcomerBot };
 

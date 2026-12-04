@@ -20,7 +20,7 @@ CONFIG = {
     "later_scenarios": ["s3", "s4"],
     "build_game": True,
 }
-EXPLAINED = {"armor-bounce": {"explained": True}, "shield": {"explained": True}}
+EXPLAINED = {"armor-bounce": {"explained": True}, "shield": {"explained": True}, "_player": {"choices_mattered": True, "said": "my build decided it"}}
 SCENARIOS = ["s1", "s2", "s3", "s4"]
 COUNTER = {"s1": "lance", "s2": "spread", "s3": "lance", "s4": "spread"}
 
@@ -62,6 +62,7 @@ def healthy():
             out.append(trace("good", seed, s, "win" if seed <= 3 else "loss", 80, mechanics_off=["shield"], choice=COUNTER[s]))
             out.append(trace("fixed-lance", seed, s, "win" if (not later or seed == 1) else "loss", 40, choice="lance"))
             out.append(trace("fixed-spread", seed, s, "win" if (not later or seed == 2) else "loss", 40, choice="spread"))
+            out.append(trace("fixed-once-lance", seed, s, "win" if not later else "loss", 30, choice="lance"))
             out.append(trace("adaptive", seed, s, "win", 100, choice=COUNTER[s]))
             out.append(trace("newcomer", seed, s, "win", 50, choice=COUNTER[s]))
     return out
@@ -119,8 +120,27 @@ class GatesTest(unittest.TestCase):
         failed = self.failed_checks(self.run_gates(t))
         self.assertIn(("solved", "best fixed plan fails later scenarios"), failed)
 
+    def test_no_set_once_plan_fails_solved(self):
+        t = [e for e in healthy() if e[0]["bot"] != "fixed-once-lance"]
+        self.assertIn(("solved", "a set-once plan tried"), self.failed_checks(self.run_gates(t)))
+
+    def test_set_once_plan_that_wins_fails_solved(self):
+        # Selection: the lamp set once and left alone won Big Jaws (Henry, 2026-12-04)
+        t = [e for e in healthy() if e[0]["bot"] != "fixed-once-lance"]
+        t += [trace("fixed-once-lance", s, sc, "win", 90, choice="lance") for s in range(1, 6) for sc in SCENARIOS]
+        self.assertIn(("solved", "best fixed plan fails later scenarios"), self.failed_checks(self.run_gates(t)))
+
+    def test_player_who_felt_it_happened_to_them_fails_shallow(self):
+        e = {**EXPLAINED, "_player": {"choices_mattered": False, "said": "Wins felt like they happened to me"}}
+        self.assertIn(("shallow", "fresh players felt their choices decided it"), self.failed_checks(self.run_gates(healthy(), CONFIG, e)))
+
+    def test_player_answer_not_recorded_is_not_ready(self):
+        e = {k: v for k, v in EXPLAINED.items() if k != "_player"}
+        rep = self.run_gates(healthy(), CONFIG, e)
+        self.assertIn(("shallow", "fresh players felt their choices decided it"), [(r["gate"], r["check"]) for r in rep.missing])
+
     def test_one_fixed_plan_is_not_enough(self):
-        t = [e for e in healthy() if e[0]["bot"] != "fixed-spread"]
+        t = [e for e in healthy() if e[0]["bot"] not in ("fixed-spread", "fixed-once-lance")]
         self.assertIn(("solved", "fixed plans tried"), self.failed_checks(self.run_gates(t)))
 
     def test_one_build_for_everything_fails_solved(self):

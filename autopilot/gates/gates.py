@@ -4,10 +4,11 @@
 Games write traces (JSON Lines, one file per game played by a bot; see README.md for the
 format). This script reads every trace in a folder, groups them by bot, and runs the gates:
 
-  shallow      the idle bot loses, the random bot loses most games, and taking any one
-               lever away from the good bot makes it clearly worse
-  solved       the best of the fixed-plan bots fails the later scenarios, an adapting bot clearly
-               beats it,
+  shallow      the idle bot loses, the random bot loses most games, taking any one lever away
+               from the good bot makes it clearly worse, and the fresh players felt their own
+               choices decided how it went (explained.json, "_player")
+  solved       the best of the fixed-plan bots (including a set-once plan, "fixed-once-<plan>")
+               fails the later scenarios, an adapting bot clearly beats it,
                and (for build games) more than one build wins and the best one changes
   grind        no long stretch without a new decision; few repeats of a solved situation
   slow-start   first real decision within 20 s, core idea within 60 s, at most 3 rules first
@@ -215,6 +216,10 @@ def gate_solved(games, cfg, t, rep):
     # (Quiet Survey passed with "cruise straight" while "flank straight" won; Henry, 2026-12-02).
     plans = sorted({g["header"]["bot"] for g in games if g["header"].get("bot") == "fixed" or str(g["header"].get("bot", "")).startswith("fixed-")})
     rep.add("solved", "fixed plans tried", f"{len(plans)}: {', '.join(plans) or '-'}", f">= {t['min_fixed_plans']}", None if not plans else len(plans) >= t["min_fixed_plans"], "" if len(plans) >= t["min_fixed_plans"] else "add a fixed-<plan> bot for each simple plan the controls allow")
+    # Set every control once and then do nothing: Henry won Selection's Big Jaws that way, while
+    # every fixed bot kept steering (2026-12-04). A game he can leave alone has nothing to decide.
+    once = [p for p in plans if p.startswith("fixed-once")]
+    rep.add("solved", "a set-once plan tried", f"{len(once)}: {', '.join(once) or '-'}", ">= 1", None if not plans else len(once) >= 1, "" if once else "add fixed-once-<plan> bots: set the controls at the start, then nothing")
     best, fw, n = None, None, 0
     for plan in plans:
         sel = select(games, plan, scenarios=later)
@@ -330,6 +335,19 @@ def gate_mechanics(games, cfg, t, rep, explained):
             rep.add("mechanics", f"'{m}' explained back", "yes" if ok else "no", "fresh player explains it", ok, "" if ok else "give it a clearer visible signal")
 
 
+def gate_player(cfg, rep, explained):
+    # The bots measure balance, never fun. The fresh players' own answers do: if they say wins
+    # just happened to them, it is too shallow whatever the bots found. Run 6's tester said
+    # exactly that about Selection ("Wins felt like they happened to me"), the run filed it as a
+    # weak spot, and Henry then found no gameplay in it (2026-12-04).
+    p = None if explained is None else explained.get("_player")
+    if not p:
+        rep.add("shallow", "fresh players felt their choices decided it", "not recorded", "yes", None, "record _player in explained.json from the fresh players' answers")
+        return
+    ok = bool(p.get("choices_mattered"))
+    rep.add("shallow", "fresh players felt their choices decided it", "yes" if ok else "no", "yes", ok, "" if ok else "too shallow: change the design before showing it")
+
+
 def run(folder, cfg, explained=None):
     t = {**DEFAULTS, **cfg.get("thresholds", {})}
     games = load_all(folder)
@@ -337,6 +355,8 @@ def run(folder, cfg, explained=None):
     for name, fn in [("shallow", gate_shallow), ("solved", gate_solved), ("grind", gate_grind), ("slow-start", gate_slow_start)]:
         if name not in cfg.get("skip_gates", []):
             fn(games, cfg, t, rep)
+    if "shallow" not in cfg.get("skip_gates", []):
+        gate_player(cfg, rep, explained)
     if "mechanics" not in cfg.get("skip_gates", []):
         gate_mechanics(games, cfg, t, rep, explained)
     return rep

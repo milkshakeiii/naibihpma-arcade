@@ -97,6 +97,9 @@ Number 5 sits with "show, don't tell", not against it. A mechanic should explain
 
 ## How to show him things
 
+- "i don't really check the hub, i'd rather see things as claude messages vs the hub" `[his words, 2026-12-04]`
+- "Honestly I would have hoped the builder would have caught the lack-of-gameplay issue itself with the work we've been doing to try to build game design skill." `[his words, 2026-12-04]`
+
 These are in the game-design skill ("How Henry wants to be shown things"). In short:
 - one-line pitches, near and far, no design document unless he asks
 - quiet until there is something to play

@@ -4,7 +4,7 @@ One gate for each of the five things that make Henry stop playing (`../TASTE.md`
 
 | Deal-breaker | What the gate checks | Default bar |
 |---|---|---|
-| Too shallow | The idle bot loses. The random bot loses most games. Taking any one lever away from the good bot makes it clearly worse. | idle wins 0; random wins ≤ 30%; a lever's removal costs ≥ 15 points of win rate or ≥ 10% of score |
+| Too shallow | The idle bot loses. The random bot loses most games. Taking any one lever away from the good bot makes it clearly worse. The fresh players felt their own choices decided how it went (bots measure balance, not fun). | idle wins 0; random wins ≤ 30%; a lever's removal costs ≥ 15 points of win rate or ≥ 10% of score; `_player.choices_mattered` is true |
 | Solved it | Every simple plan the controls allow is tried as its own fixed bot, and the best of them fails the later scenarios; an adapting bot clearly beats that best one. For build games, more than one build wins, and the best build changes between scenarios. | ≥ 2 fixed plans; the best wins ≤ 40% of later scenarios; adapting wins ≥ 25 points more; ≥ 2 winning builds |
 | Grind | No long stretch without a real decision. Watching (a fight running, a plan playing out) has its own, longer limit. Few decisions in a situation already met three times. | ≤ 25 s between real decisions; ≤ 45 s of watching; ≤ 50% repeats |
 | Slow start | The newcomer bot (which plays the guided minute as taught) makes its first real decision early, the core idea is happening within a minute, and at most three rules come first. | ≤ 20 s; ≤ 60 s; ≤ 3 rules |
@@ -18,7 +18,7 @@ Thresholds are starting guesses. Tune them per game in `gates.json` (`"threshold
    - `idle`: does nothing
    - `random`: picks uniformly among legal choices
    - `good`: plays well with a sensible plan; run it again with each lever switched off (`levers_off`) and each mechanic switched off (`mechanics_off`)
-   - `fixed-<plan>`: one plan, the same every scenario (one build, one order). Write one for every simple plan the controls allow (each speed, each build, straight at the goal), not the one you expect to lose: the gate holds the best of them to the bar. Quiet Survey passed with `cruise straight` while `flank straight`, which Henry found in minutes, won 0.48 of later games (2026-12-02). Include the set-once plans too: each control set at the start (or once the first minute is over) and never touched again. Selection passed with bots that kept the lamp on the herd, while Henry set the lamp once in Big Jaws, did nothing more, and won with 40 alive (2026-12-04). "Later scenarios" means every scenario after the guided one.
+   - `fixed-<plan>`: one plan, the same every scenario (one build, one order). Write one for every simple plan the controls allow (each speed, each build, straight at the goal), not the one you expect to lose: the gate holds the best of them to the bar. Quiet Survey passed with `cruise straight` while `flank straight`, which Henry found in minutes, won 0.48 of later games (2026-12-02). Include the set-once plans too, named `fixed-once-<plan>`: each control set at the start (or once the first minute is over) and never touched again. The gate fails when there is none. Selection passed with bots that kept the lamp on the herd, while Henry set the lamp once in Big Jaws, did nothing more, and won with 40 alive (2026-12-04). "Later scenarios" means every scenario after the guided one.
    - `adaptive`: reads what's coming and counters it
    - `newcomer`: plays the guided first minute as it teaches, then plays on
 2. **`gates.json`** naming the levers, the mechanics and the later scenarios:
@@ -27,7 +27,7 @@ Thresholds are starting guesses. Tune them per game in `gates.json` (`"threshold
     "later_scenarios": ["fortress-3", "fortress-4"], "build_game": false}
    ```
    A lever is a kind of decision the player makes. A mechanic is a rule the game applies that the player must notice. Switching one off must leave a playable game: the game code takes a set of switches for this.
-3. **`explained.json`** from the fresh-player test (`../../.claude/skills/game-design/references/agent-briefs.md`): for each mechanic, whether the fresh player's account of the rules got it right, judged by comparing its answer with the concept page. `{"turret-aim": {"explained": true, "said": "towers shoot whoever's closest"}}`
+3. **`explained.json`** from the fresh-player test (`../../.claude/skills/game-design/references/agent-briefs.md`): for each mechanic, whether the fresh player's account of the rules got it right, judged by comparing its answer with the concept page. `{"turret-aim": {"explained": true, "said": "towers shoot whoever's closest"}}` Add `_player` from their answers on waiting, keeping on and whether their choices decided it: `{"_player": {"choices_mattered": false, "said": "wins felt like they happened to me"}}`. Without it the gates report "not measured", and the demo isn't ready.
 
 Then:
 ```

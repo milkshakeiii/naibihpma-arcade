@@ -1,7 +1,26 @@
 {
-  "sight": {"explained": false, "said": "run 6, after adding sight cones (solid in the light, dotted in the dark) and the '?' when prey slips into the dark: the desktop player read the cones as 'sight lines and pounce zones' and the phone player as 'a dotted red trail'; neither linked what a stalker can see to the lamp's light. Run 5: none of four players did either."},
-  "refuge": {"explained": true, "said": "high water stopped the red creatures at the shore; low water let my herd cross (run 5's third and fourth players; run 6's two players: 'they wouldn't cross the pond when the water was high')"},
-  "jaw": {"explained": true, "said": "the red tick is the red creatures' size; bulk columns at or below it turn red, which I read as 'can be eaten' (run 5's third player); 'bulky prey BLOCK them' (run 6, desktop)"},
-  "cold": {"explained": true, "said": "winter killed everyone small: 26 froze, while the bulky ones survived and bred (run 5's third player); 'snowflake = froze' (run 6)"},
-  "inherit": {"explained": true, "said": "the herd shifts toward whatever survived (run 5's fourth player); 'GEN counts up and the LEGS/BULK charts shift each generation', 'legs went 2.2 to 4.0' (run 6, both players)"}
+ "_player": {
+  "choices_mattered": false,
+  "said": "run 6, desktop: 'my only real levers were lamp position and water level. Wins felt like they happened to me'; 'most of each level is watching'. Phone: 'once the herd was grazing under the lamp, I just watched the days pass'. Henry, 2026-12-04: 'just shine the light and that's it'."
+ },
+ "sight": {
+  "explained": false,
+  "said": "run 6, after adding sight cones (solid in the light, dotted in the dark) and the '?' when prey slips into the dark: the desktop player read the cones as 'sight lines and pounce zones' and the phone player as 'a dotted red trail'; neither linked what a stalker can see to the lamp's light. Run 5: none of four players did either."
+ },
+ "refuge": {
+  "explained": true,
+  "said": "high water stopped the red creatures at the shore; low water let my herd cross (run 5's third and fourth players; run 6's two players: 'they wouldn't cross the pond when the water was high')"
+ },
+ "jaw": {
+  "explained": true,
+  "said": "the red tick is the red creatures' size; bulk columns at or below it turn red, which I read as 'can be eaten' (run 5's third player); 'bulky prey BLOCK them' (run 6, desktop)"
+ },
+ "cold": {
+  "explained": true,
+  "said": "winter killed everyone small: 26 froze, while the bulky ones survived and bred (run 5's third player); 'snowflake = froze' (run 6)"
+ },
+ "inherit": {
+  "explained": true,
+  "said": "the herd shifts toward whatever survived (run 5's fourth player); 'GEN counts up and the LEGS/BULK charts shift each generation', 'legs went 2.2 to 4.0' (run 6, both players)"
+ }
 }

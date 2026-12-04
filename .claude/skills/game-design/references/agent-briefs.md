@@ -27,11 +27,13 @@ Give it: how to start the demo (URL or command), the keys, and nothing about the
 > (4) Where did you feel rushed or confused?
 > (5) What kind of place did this feel like, and did the music fit it?
 > (6) Would you keep playing? Why or why not?
+> (7) Did your choices decide how each level went, or did it mostly happen to you? Name the choices that mattered.
 > Answer from what you saw, not from guesses about what was intended.
 
 Compare its answers with the intended goal and rules from your concept page.
 - Every mismatch is a failure of the guided first minute. Fix the teaching rather than the player.
 - Answer (5) checks whether the theme fit survived the build.
+- Answers (3), (6) and (7) check depth. If a player names no choice that decided a level, or says it happened to them, the game is too shallow, whatever the gates found (autopilot runs record it as `_player` in `explained.json`).
 - Run the test once more after fixing.
 
 If the built-in browser pane is hidden, the page gets no animation frames. Tell the agent to let time pass with the debug stepper, for example: "run `window.hdStep(15)` to advance one second; after every action advance 15 to 90 frames, then take a screenshot". Also ask it to list anything that looked broken: cut-off text, overlaps, buttons that didn't answer, sprites it couldn't make out. The first run of Naibihpma Hold found most of its interface problems this way.

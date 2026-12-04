@@ -95,3 +95,12 @@ One entry per autopilot run, newest at the bottom: the date, the lane, the readi
   - He chose a rework, "layout, then watch". Selection is back at `picked`, with notes in `concepts/2026-12-04-selection-layout.md`.
   - Gates: set-once fixed plans, and the solved bar covers every scenario after the guided one; documented in the gate README and `autopilot.md`. The lamp build now fails solved: the parked lamp wins 0.59.
   - Next run: build lane, the Selection rework.
+- 2026-12-04, in the chat:
+  - Henry doesn't check the hub ("i'd rather see things as claude messages vs the hub"). He expected the builder to catch the lack of gameplay itself.
+  - The evidence was in hand. Run 6's fresh players said most of each level was watching ("wins felt like they happened to me"), and that run filed it as a weak spot. The solved gate never tried a set-once plan.
+  - The gates now have two more checks: `shallow` fails unless the fresh players felt their choices decided it (`_player` in `explained.json`), and `solved` requires a `fixed-once-<plan>` bot. On the lamp build, both fail.
+  - `autopilot.md` changes:
+    - Before showing a game, write down what the player decides each minute and play the set-once plan.
+    - Read the fresh players for fun as well as rules; the fresh-player brief asks whether their choices decided it.
+    - Every run with something for Henry messages him with the substance.
+  - New eval: `autopilot-shallow-build`.
