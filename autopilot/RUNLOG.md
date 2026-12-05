@@ -104,3 +104,38 @@ One entry per autopilot run, newest at the bottom: the date, the lane, the readi
     - Read the fresh players for fun as well as rules; the fresh-player brief asks whether their choices decided it.
     - Every run with something for Henry messages him with the substance.
   - New eval: `autopilot-shallow-build`.
+
+**2026-12-05, run 7 (build lane: Selection, the "layout, then watch" rework), scheduled, in the cloud.**
+
+- **Took in:** nothing new since the 2026-12-04 chat. The hub's picks, verdicts and answers are empty. Selection's store has no feedback, and its play log stops at 16:36 UTC on 2026-12-04, which was already taken in. Pull request #1 has no comments other than the autopilot's own. `INGESTED` is unchanged.
+- **Set-up:** `add_repo` wasn't among this session's tools. The checkout was already cloned with push access, so the run went ahead on it.
+- **Rebuilt Selection around a layout.**
+  - The floor has eight slots. Before each season you set them to plots (food under a lamp) or pools (water only long legs can stand in). The first layout is free, and after that you get three changes a season.
+  - The season then runs for 24 s with no input.
+  - Each scenario shows its four-season forecast: spring, winter, flood or drought, plus stalker lines and the side they come in from.
+  - Stalkers leave at the end of their season. They give up after five misses (prey in water too deep for them, or too big to bite).
+  - The trait bars mark what this season threatens: red for sizes a jaw can eat, ice for sizes the cold kills, blue for legs a flood drowns.
+  - There is a season card with deaths by cause and the change in size and legs.
+  - The guided first scenario teaches a plot, then a pool on the side the stalkers come from.
+  - The phone layout follows rule 7.
+  - The lamp version is in git history.
+- **Cut while building:**
+  - **Rocks.** Stalkers kill at a fixed rate while any prey is in reach, so hiding only changed *who* died, and nothing bred the herd small. They're still in the simulation (`hide`) for a later drop.
+  - **The boom-and-bust economy.** Births now need rich pasture.
+- **Gates: 25 of 27 pass, over 1,692 bot games.**
+  - Idle wins 0 and random 0.08.
+  - The best set-once layout (pools one slot in from each wall) wins 0.31 of later scenarios. The adapting bot, which looks two seasons ahead, wins 0.79.
+  - Taking pools away costs 51% of score.
+  - The mechanics `wade`, `jaw`, `cold` and `inherit` all change outcomes. `cold` is thin: score 4%, against a bar of 3%.
+- **Fresh players: two** (desktop, and a sideways phone).
+  - Both used pools against the jaws as a real choice.
+  - Both said winter and drought just happened to them. Phone: "My role was to grow numbers in spring and hope". Desktop: "made me feel like a spectator".
+  - Neither linked a jaw to the sizes it eats.
+  - So `shallow` (`_player`) and `jaw` fail, and Selection stays `building`. It isn't republished: the preview link still has the lamp version.
+  - Fixed after them: the forecast cards overflowing with two stalker lines, finished seasons losing their names, and the first layout's budget now reading "ANY".
+- **Next run** (build lane, Selection; notes in `concepts/2026-12-04-selection-layout.md`):
+  - Give size a visible lever, the way legs have one (a plot behind a pool). The candidate is tall plots only big bodies can graze, so winter is something you prepare for rather than sit through.
+  - Give lean seasons a layout answer.
+  - Calm the starvation churn so a skull means something.
+  - Draw a stalker's jaw as a line across the SIZE chart.
+  - Then re-gate, run two fresh players, and publish only if they say their choices decided it.

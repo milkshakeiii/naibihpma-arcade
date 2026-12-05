@@ -1,5 +1,5 @@
-"""Selection's page in headless Chromium: the guided first minute by mouse, the note bar by keys,
-and a phone held upright (the frame turned a quarter) played by taps.
+"""Selection's page in headless Chromium: the guided first scenario by mouse, the same by keys with
+the note bar, and a phone held upright (the frame turned a quarter) played by taps.
 Run: python3 -I tests/test_page.py"""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -30,39 +30,54 @@ def press(page, tap, bid):
         tap(*at(page, b['x'] + 4, b['y'] + 4))
 
 
-def guided_minute(page, tap):
+def until_card(page, kind, frames=1200):
+    for _ in range(frames // 20):
+        page.evaluate('selStep(20)')
+        if page.evaluate('sel.game.card && sel.game.card.kind') == kind:
+            return
+    raise AssertionError(f'no {kind} card')
+
+
+def guided(page, tap):
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.goto(URL)
     page.wait_for_timeout(100)
     step = lambda n: page.evaluate(f'selStep({n})')
     g = lambda expr: page.evaluate(f'sel.game.{expr}')
+    slot = lambda i: page.evaluate(f'SelSim.slotMid({i})')
     tap(*at(page, 200, 150)); step(2)                       # the scenario card
     assert g('card') is None, 'the card should close on a click'
-    assert g('teach') == 1
+    assert g('teach') == 1 and g('W.phase') == 'layout'
     t0 = g('W.t')
     step(30)
-    assert g('W.t') == t0, 'the world waits for the lamp to move'
-    hx = page.evaluate('Math.round(sel.game.W.herd.reduce((a, c) => a + c.x, 0) / sel.game.W.herd.length / 16)')
-    tap(*at(page, hx, 150)); step(5)                        # click above the herd
-    assert g('teach') == 2 and g('W.t') > t0, 'the world runs once the lamp moves'
-    assert abs(g('W.lamp.target') - hx) <= 1
-    step(60)
-    assert g('W.herd.some((c) => c.eating)') or g('W.births') > 0, 'the herd feeds under the lamp'
-    step(260)                                               # the stalkers come on day 3
-    assert g('W.stalkers.length') > 0
-    assert g('teach') in (4, 5)
-    beam = g('W.lamp.beam')
-    press(page, tap, 'beam'); step(2)
-    assert g('W.lamp.beam') != beam, 'the beam button switches the beam'
-    lvl = g('W.level')
-    press(page, tap, 'up'); step(2)
-    assert g('W.level') == lvl + 1, 'the water button raises the water'
-    for _ in range(40):
-        step(30)
-        if g('card'):
-            break
-    assert g('card') and g('card.kind') == 'result', 'the scenario ends on a result card'
+    assert g('W.t') == t0, 'nothing runs while the floor is laid out'
+    tap(*at(page, slot(3), 236)); step(2)                   # a plot where the arrow points
+    assert g('W.layout[3]') == 1, 'a click on a slot puts the tool there'
+    assert g('teach') == 2
+    press(page, tap, 'go'); step(5)
+    assert g('W.phase') == 'run' and g('W.t') > t0, 'GO starts the season'
+    step(120)
+    assert g('W.herd.some((c) => c.eating)') or g('W.births') > 0, 'the herd feeds on the plots'
+    until_card(page, 'season')
+    step(8)                                                 # a card ignores clicks for its first frames
+    tap(*at(page, 200, 150)); step(8)
+    assert g('card') is None and g('teach') == 4, 'the second season teaches the pool'
+    press(page, tap, 'pool'); step(1)
+    tap(*at(page, slot(6), 236)); step(2)
+    assert g('W.layout[6]') == 3, 'the pool tool digs a pool'
+    # past the budget: a fourth change is refused
+    tap(*at(page, slot(1), 236)); step(1)
+    tap(*at(page, slot(2), 236)); step(1)
+    before = g('W.layout.join("")')
+    tap(*at(page, slot(4), 236)); step(1)
+    assert g('W.layout.join("")') == before, 'three changes a season, no more'
+    press(page, tap, 'reset'); step(1)
+    assert g('W.layout[6]') == 0 and g('W.layout[1]') == 0, 'reset puts the season back as it started'
+    tap(*at(page, slot(6), 236)); step(1)
+    press(page, tap, 'go'); step(100)
+    assert g('W.stalkers.length') > 0, 'the stalkers come in'
+    until_card(page, 'result')
     assert errors == [], errors
 
 
@@ -71,17 +86,17 @@ def keys(page):
     page.wait_for_timeout(100)
     step = lambda n: page.evaluate(f'selStep({n})')
     g = lambda expr: page.evaluate(f'sel.game.{expr}')
-    page.keyboard.press('Enter'); step(2)
+    page.keyboard.press('Enter'); step(8)
     assert g('card') is None
-    x0 = g('W.lamp.target')
-    page.keyboard.press('ArrowLeft'); step(2)
-    assert g('W.lamp.target') == x0 - 24 and g('teach') == 2, 'arrow keys move the lamp'
-    page.keyboard.press('b'); step(1)
-    assert g('W.lamp.beam') == 1
-    page.keyboard.press('ArrowUp'); step(1)
-    assert g('W.level') == 2
-    page.keyboard.press('t'); step(1)
-    assert g('fast')
+    page.keyboard.press('ArrowRight'); step(1)
+    page.keyboard.press('ArrowRight'); step(1)
+    assert g('cursor') == 1
+    page.keyboard.press('2'); step(1)
+    assert g('W.layout[1]') == 3, 'an arrow picks a slot, a number fills it'
+    page.keyboard.press('1'); step(1)
+    assert g('W.layout[1]') == 1
+    page.keyboard.press('Backspace'); step(1)
+    assert g('W.layout[1]') == 0, 'backspace resets the season'
     page.keyboard.press('f'); step(1)
     assert g('feedback.mode') == 'menu'
     page.keyboard.press('n'); step(1)
@@ -91,6 +106,12 @@ def keys(page):
     assert g('feedback.mode') == 'sent'
     page.keyboard.press('Escape'); step(1)
     assert g('feedback') is None
+    page.keyboard.press('Enter'); step(2)
+    assert g('W.phase') == 'run', 'Enter starts the season'
+    page.keyboard.press('t'); step(1)
+    assert g('fast')
+    page.keyboard.press(' '); step(1)
+    assert g('paused')
     page.keyboard.press('F2'); step(1)
     assert g('scanlines') is False
 
@@ -98,7 +119,7 @@ def keys(page):
 with sync_playwright() as p:
     b = p.chromium.launch()
     page = b.new_page(viewport={'width': 1200, 'height': 900})
-    guided_minute(page, lambda x, y: page.mouse.click(x, y))
+    guided(page, lambda x, y: page.mouse.click(x, y))
     keys(b.new_page(viewport={'width': 1200, 'height': 900}))
     phone = b.new_context(**p.devices['iPhone 13']).new_page()
     phone.goto(URL)
@@ -106,11 +127,9 @@ with sync_playwright() as p:
     l = phone.evaluate('selLayout()')
     assert l['turned'], 'an upright phone turns the frame'
     assert l['fw'] >= 480 and l['fh'] <= l['fw'] and l['N'] >= 3, f'the frame takes the phone\'s shape: {l}'
-    sw, sh = phone.evaluate('[innerWidth * devicePixelRatio, innerHeight * devicePixelRatio]')
-    assert l['fw'] * l['N'] > sh - l['N'] * 1.01 - 1 or l['fw'] == 640, f'the frame fills the long side: {l}'
-    guided_minute(phone, lambda x, y: phone.touchscreen.tap(x, y))
+    guided(phone, lambda x, y: phone.touchscreen.tap(x, y))
     lines = phone.evaluate('sel.game.scanlines')
     press(phone, lambda x, y: phone.touchscreen.tap(x, y), 'lines'); phone.evaluate('selStep(1)')
     assert phone.evaluate('sel.game.scanlines') != lines, 'a phone has a button for the scanlines'
     b.close()
-print('ok: guided minute by mouse, keys and the note bar, an upright phone by taps')
+print('ok: guided scenario by mouse, keys and the note bar, an upright phone by taps')

@@ -1,7 +1,7 @@
 {
   "game": "selection",
-  "levers": ["lamp", "beam", "water"],
-  "mechanics": ["sight", "refuge", "jaw", "cold", "inherit"],
-  "later_scenarios": ["stalkers", "winter", "flood", "big-jaws"],
+  "levers": ["plot", "pool"],
+  "mechanics": ["wade", "jaw", "cold", "inherit"],
+  "later_scenarios": ["jaws", "winter", "flood", "big-jaws"],
   "build_game": false
 }

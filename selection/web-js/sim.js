@@ -1,222 +1,286 @@
 // Selection: the simulation. A side-view terrarium where a grazing line and a stalking line both
-// really evolve. The player never touches a creature; they move the lamp (where food grows, and
-// where stalkers can see), set its beam (wide and dim, or narrow and bright), and raise or lower
-// the water (where long legs can stand and stalkers can't follow).
+// really evolve. The player never touches a creature. Before each season they lay out the tank's
+// floor, a few slots at a time (food plots, rocks the small can hide under, pools only long legs
+// can wade), and then watch the season run: who eats, who hides, who is caught, who breeds.
 //
-// Integer-only and deterministic: positions in 1/16 px, energy in tenths. Switches turn each
-// mechanic off for the gates: sight, refuge, jaw, cold, inherit.
+// Integer-only and deterministic: positions in 1/16 px. Switches turn each mechanic off for the
+// gates: hide, wade, jaw, cold, inherit.
 const SelSim = (() => {
   'use strict';
   const SUB = 16;
-  const DAY = 120;               // steps in a day
   const STEPS = 2;               // steps per 15 FPS frame at normal speed (FAST is 6)
   const TICKS = 15 * STEPS;      // steps per second of play at normal speed
+  const SEASON = 720;            // steps in a season: 24 s at normal speed
   const LEFT = 8, RIGHT = 392;   // where creatures can walk, in px
-  const BANK = 214;              // the banks' surface
-  const TOP = 16, FLOOR = 256;   // the tank's inside, in px
+  const BANK = 214;              // the floor's surface
+  const TOP = 16, FLOOR = 256;
+  const SLOTS = 8, SLOT_W = 48;  // the floor is laid out in eight slots
   const CELL = 4, NC = 100;      // plant cells across the tank
-  const PLANT_MAX = 24;
+  const PLANT_MAX = 16, GRASS_MAX = 3;
   const MAXT = 7;                // traits run 0..7
-  const HERD_CAP = 60, STALK_CAP = 6;
-  const LAMP_Y = 24;
-  const LAMP_SPEED = 3;          // px per step
-  const WATER_LEVELS = 7;        // 0..6
+  const HERD_CAP = 48, STALK_CAP = 8;
+  const POOL_D = 10;             // a pool's depth in its middle
+  const FLOOD_H = 7;             // how far a flood lifts the water over the floor
+  const HIDE_SIZE = 2;           // the biggest body that fits under a rock
+  const ROCK_ROOM = 8;           // how many fit under one rock
+  const CHANGES = 3;             // slots the player may change before each season
+  const COLD_SIZE = 4;           // from this size up, winter's cold costs nothing
+  const KINDS = ['empty', 'plot', 'rock', 'pool'];
+  const E = 0, P = 1, R = 2, W_ = 3;
 
   // ---- the scenarios ---------------------------------------------------------------------------
-  // Each is a pressure the line has to live through. The goal is always: keep at least `target`
-  // alive until the last day.
+  // Each is a run of seasons with a known forecast. A season is calm, winter, a flood or a
+  // drought, and may bring stalkers in from one side. The goal: at least `target` alive at the
+  // end of the last season. `layout` is the floor at the start, one letter a slot.
+  // The stalker lines: a jaw (what size it can eat) and legs (how deep it can wade).
+  const LINES = {
+    snappers: { legs: 1, jaw: 3 },   // small mouths on short legs
+    waders: { legs: 5, jaw: 3 },     // small mouths on long legs: they walk through pools
+    jaws: { legs: 1, jaw: 7 },       // big mouths on short legs
+    stilts: { legs: 5, jaw: 7 },     // big mouths on long legs
+  };
+  const line = (name, n, from) => ({ ...LINES[name], line: name, n, from });
   const SCENARIOS = [
-    { id: 'first-light', name: 'FIRST LIGHT', days: 10, target: 12, terrain: 'basin',
-      herd: { n: 14, x: [30, 110], legs: [1, 3], bulk: [1, 3] }, lamp: { x: 300, beam: 0 }, water: 1,
-      stalkers: [{ day: 3, n: 2, legs: [1, 2], jaw: [1, 1], from: 0 }] },
-    { id: 'stalkers', name: 'STALKERS', days: 12, target: 14, terrain: 'basin',
-      herd: { n: 20, x: [30, 130], legs: [1, 3], bulk: [1, 3] }, lamp: { x: 340, beam: 0 }, water: 3,
-      stalkers: [{ day: 2, n: 2, legs: [2, 3], jaw: [1, 2], from: 1 }, { day: 2, n: 2, legs: [2, 3], jaw: [1, 2], from: 0 }] },
-    { id: 'winter', name: 'WINTER', days: 14, target: 10, terrain: 'basin', winter: [6, 10],
-      herd: { n: 20, x: [30, 130], legs: [1, 3], bulk: [1, 3] }, lamp: { x: 340, beam: 0 }, water: 3,
-      stalkers: [{ day: 3, n: 3, legs: [2, 3], jaw: [3, 4], from: 0 }] },
-    { id: 'flood', name: 'THE FLOOD', days: 13, target: 10, terrain: 'shelf', flood: [6, 9],
-      herd: { n: 20, x: [30, 130], legs: [1, 3], bulk: [1, 3] }, lamp: { x: 340, beam: 0 }, water: 3,
-      stalkers: [{ day: 1, n: 2, legs: [2, 3], jaw: [2, 3], from: 1 }] },
-    { id: 'big-jaws', name: 'BIG JAWS', days: 14, target: 10, terrain: 'basin',
-      herd: { n: 20, x: [30, 130], legs: [1, 3], bulk: [1, 3] }, lamp: { x: 340, beam: 0 }, water: 3,
-      stalkers: [{ day: 5, n: 2, legs: [2, 3], jaw: [7, 7], from: 1 }, { day: 5, n: 2, legs: [2, 3], jaw: [7, 7], from: 0 }] },
+    { id: 'first-light', name: 'FIRST LIGHT', target: 14, layout: 'P.......',
+      herd: { n: 12, size: [1, 4], legs: [1, 4] },
+      seasons: [
+        { kind: 'calm' },
+        { kind: 'calm', stalkers: [line('snappers', 2, 1)] },
+      ] },
+    { id: 'jaws', name: 'JAWS', target: 14, layout: 'P..P..P.',
+      herd: { n: 16, size: [1, 4], legs: [1, 4] },
+      seasons: [
+        { kind: 'calm' },
+        { kind: 'calm', stalkers: [line('jaws', 3, 1)] },
+        { kind: 'calm', stalkers: [line('waders', 3, 0)] },
+        { kind: 'winter' },
+      ] },
+    { id: 'winter', name: 'LONG WINTER', target: 12, layout: 'P..P..P.',
+      herd: { n: 16, size: [1, 4], legs: [1, 4] },
+      seasons: [
+        { kind: 'calm', stalkers: [line('jaws', 2, 0), line('jaws', 2, 1)] },
+        { kind: 'calm' },
+        { kind: 'winter' },
+        { kind: 'winter' },
+      ] },
+    { id: 'flood', name: 'HIGH WATER', target: 13, layout: 'P..P..P.',
+      herd: { n: 16, size: [1, 4], legs: [1, 4] },
+      seasons: [
+        { kind: 'calm', stalkers: [line('jaws', 3, 0)] },
+        { kind: 'calm' },
+        { kind: 'flood' },
+        { kind: 'drought' },
+      ] },
+    { id: 'big-jaws', name: 'BIG JAWS', target: 28, layout: 'P..P..P.',
+      herd: { n: 16, size: [1, 4], legs: [1, 4] },
+      seasons: [
+        { kind: 'calm' },
+        { kind: 'winter' },
+        { kind: 'calm', stalkers: [line('jaws', 4, 0)] },
+        { kind: 'calm', stalkers: [line('jaws', 3, 1), line('waders', 2, 0)] },
+      ] },
   ];
 
-  function rng(seed) {
-    let s = (seed >>> 0) || 0x9e3779b9;
-    return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s; };
+  function rnd(W) {
+    let s = W.rs >>> 0;
+    s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0;
+    W.rs = s;
+    return s;
   }
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
   const px = (v) => v >> 4;
+  const slotOf = (x) => clamp(Math.floor((x - LEFT) / SLOT_W), 0, SLOTS - 1);
+  const slotX = (i) => LEFT + i * SLOT_W;
+  const slotMid = (i) => LEFT + i * SLOT_W + (SLOT_W >> 1);
+  const parseLayout = (s) => Array.from(s).map((c) => (c === 'P' ? P : c === 'R' ? R : c === 'W' ? W_ : E));
+  const layoutString = (L) => L.map((k) => '.PRW'[k]).join('');
 
-  // ---- the ground ------------------------------------------------------------------------------
-  function terrain(kind) {
-    const g = new Int16Array(400);
-    for (let x = 0; x < 400; x++) {
-      let y = BANK;
-      if (x >= 140 && x < 200) y = BANK + ((x - 140) >> 1);
-      else if (x >= 200 && x < 260) y = BANK + 30 - ((x - 200) >> 1);
-      if (kind === 'shelf') {
-        if (x >= 296 && x < 314) y = BANK - (x - 296);
-        else if (x >= 314) y = BANK - 18;
+  // ---- the floor -------------------------------------------------------------------------------
+  function buildGround(W) {
+    const g = W.ground;
+    for (let x = 0; x < 400; x++) g[x] = BANK;
+    for (let i = 0; i < SLOTS; i++) {
+      if (W.layout[i] !== W_) continue;
+      for (let u = 0; u < SLOT_W; u++) {
+        const d = Math.min(POOL_D, Math.min(u + 1, SLOT_W - u) - 1);
+        g[slotX(i) + u] = BANK + Math.max(0, d);
       }
-      g[x] = y;
     }
-    return g;
   }
-  const waterYFor = (level) => 242 - level * 4;
-  const FLOOD_Y = 198;
+  const depthAt = (W, x) => Math.max(0, W.ground[clamp(x, 0, 399)] - W.waterY);
+  // the deepest water between two points (what a walker must wade through)
+  function deepest(W, a, b) {
+    let m = 0;
+    const lo = Math.min(a, b), hi = Math.max(a, b);
+    for (let x = lo; x <= hi; x++) { const d = depthAt(W, x); if (d > m) m = d; }
+    return m;
+  }
 
   // ---- creating a world ------------------------------------------------------------------------
   function create(scenario, seed, switches = {}) {
     const def = SCENARIOS[scenario];
-    const r = rng(seed * 2654435761 + scenario * 97 + 13);
-    const sw = { sight: true, refuge: true, jaw: true, cold: true, inherit: true, ...switches };
+    const sw = { hide: true, wade: true, jaw: true, cold: true, inherit: true, ...switches };
     const W = {
-      def, scenarioIndex: scenario, seed, sw, rand: r,
-      t: 0, day: 0, over: null, why: '',
-      ground: terrain(def.terrain),
-      level: def.water, waterY: waterYFor(def.water), waterTarget: waterYFor(def.water),
-      lamp: { x: def.lamp.x, target: def.lamp.x, beam: def.lamp.beam },
-      plants: new Uint8Array(NC), acc: new Uint16Array(NC),
+      def, scenarioIndex: scenario, seed, sw, rs: ((seed * 2654435761) ^ (scenario * 97 + 13)) >>> 0 || 1,
+      t: 0, season: 0, st: 0, phase: 'layout', over: null, why: '',
+      layout: parseLayout(def.layout), start: parseLayout(def.layout),
+      ground: new Int16Array(400), waterY: BANK, waterBase: BANK,
+      plants: new Uint8Array(NC), acc: new Uint8Array(NC),
       herd: [], stalkers: [], nextId: 1,
       events: [], deaths: { eaten: 0, starved: 0, drowned: 0, frozen: 0, old: 0 },
-      births: 0, pending: 0, blocks: 0, kills: 0, maxGen: 0,
-      winter: false, flooding: false, hold: false,
-      spawned: def.stalkers.map(() => false),
-      first: {},
+      seasonDeaths: { eaten: 0, starved: 0, drowned: 0, frozen: 0, old: 0 },
+      births: 0, blocks: 0, hides: 0, kills: 0, maxGen: 0, pending: 0,
+      history: [], first: {},
     };
-    // a little pasture where the lamp starts, so the first minute has something to show
-    for (let c = 0; c < NC; c++) if (lightAt(W, c * CELL + 2) > 0) W.plants[c] = 6;
+    W.cur = current(W);
+    for (let i = 0; i < 4; i++) rnd(W);
+    buildGround(W);
+    for (let c = 0; c < NC; c++) W.plants[c] = cellKind(W, c) === P ? 8 : cellKind(W, c) === E ? 2 : 0;
     const h = def.herd;
     for (let i = 0; i < h.n; i++) {
-      const legs = h.legs[0] + (r() % (h.legs[1] - h.legs[0] + 1));
-      const bulk = h.bulk[0] + (r() % (h.bulk[1] - h.bulk[0] + 1));
-      const x = h.x[0] + (r() % (h.x[1] - h.x[0]));
-      const g = grazer(W, x, legs, bulk, 0);
-      g.e10 = maxE(g) - 10;
-      g.age = r() % 300;
+      const size = h.size[0] + (rnd(W) % (h.size[1] - h.size[0] + 1));
+      const legs = h.legs[0] + (rnd(W) % (h.legs[1] - h.legs[0] + 1));
+      const x = 40 + (rnd(W) % 320);
+      const g = grazer(W, x, size, legs, 0);
+      g.e = (maxE(g) * 9) / 10 | 0;
+      g.age = rnd(W) % 300;
       W.herd.push(g);
     }
+    settle(W);
     return W;
   }
-  function grazer(W, x, legs, bulk, gen) {
-    return { id: W.nextId++, x: x * SUB, dir: W.rand() & 1 ? 1 : -1, legs, bulk, e10: 0, age: 0, gen,
-      tx: -1, scan: W.rand() % 6, drown: 0, flee: 0, blocked: 0, eating: 0, balk: 0, life: 640 + (W.rand() % 320) };
+  function grazer(W, x, size, legs, gen) {
+    return { id: W.nextId++, x: x * SUB, dir: rnd(W) & 1 ? 1 : -1, size, legs, e: 0, age: 0, gen,
+      tx: -1, scan: rnd(W) % 6, drown: 0, flee: 0, blocked: 0, blockedBy: 0, eating: 0, bite: 0, hidden: -1, calm: 0,
+      life: 1100 + (rnd(W) % 500) };
   }
   function stalker(W, x, legs, jaw, gen) {
-    return { id: W.nextId++, x: x * SUB, dir: -1, legs, jaw, e10: 6000, age: 0, gen, state: 'roam',
-      target: null, t: 0, roamX: x, roamT: 0, scan: W.rand() % 4, seen: 0, drown: 0 };
+    return { id: W.nextId++, x: x * SUB, dir: x < 200 ? 1 : -1, legs, jaw, e: 4200, age: 0, gen, state: 'roam',
+      target: null, t: 0, roamX: x, roamT: 0, scan: rnd(W) % 4, drown: 0, misses: 0, exit: 0 };
   }
-  const maxE = (g) => (300 + g.bulk * 100) * 10;          // tenths
-  const STALK_MAX = 9000;
-  const reachG = (g) => 3 + g.legs * 3;
-  const reachS = (s) => 3 + s.legs * 2;
-  const speedG = (g) => 8 + g.legs * 3;
-  const speedS = (s) => 10 + s.legs * 3;
+  const maxE = (g) => 1500 + g.size * 300;
+  const STALK_MAX = 6000;
+  const reachOf = (c) => 3 + c.legs * 2;
+  const speedG = (g) => 8 + g.legs * 2;
+  const speedS = (s) => 18 + s.legs;
+  const upkeepG = (W, g) => 3 + g.size + g.legs + (W.cur.kind === 'winter' && W.sw.cold ? Math.max(0, COLD_SIZE - g.size) * 5 : 0);
+  const cellKind = (W, c) => { const x = c * CELL + 2; return x < LEFT || x >= RIGHT ? -1 : W.layout[slotOf(x)]; };
 
-  // ---- light, water, plants --------------------------------------------------------------------
-  function lightAt(W, x) {
-    const d = Math.abs(x - W.lamp.x);
-    let L;
-    if (W.lamp.beam === 0) L = d < 36 ? 2 : d < 56 ? 1 : 0;  // wide and dim
-    else L = d < 12 ? 5 : d < 22 ? 3 : d < 28 ? 1 : 0;      // narrow and bright
-    if (W.winter && L > 0) L = (L + 1) >> 1;
-    return L;
+  // ---- the player's layout ---------------------------------------------------------------------
+  // How many slots differ from the layout the season started with.
+  function changes(W) { let n = 0; for (let i = 0; i < SLOTS; i++) if (W.layout[i] !== W.start[i]) n++; return n; }
+  // The first layout of a scenario is free; after that, CHANGES slots a season.
+  const budget = (W) => (W.season === 0 ? SLOTS : CHANGES);
+  // Set a slot. Refused when it would go over the budget, or outside the layout phase.
+  function setSlot(W, i, kind) {
+    if (W.phase !== 'layout' || i < 0 || i >= SLOTS) return false;
+    const was = W.layout[i];
+    if (was === kind) return true;
+    W.layout[i] = kind;
+    if (changes(W) > budget(W)) { W.layout[i] = was; return false; }
+    buildGround(W);
+    return true;
   }
-  const depthAt = (W, x) => Math.max(0, W.ground[clamp(x, 0, 399)] - W.waterY);
-  function sightOf(W, g) {
-    const x = px(g.x);
-    if (!W.sw.sight) {
-      // without the rule, the dark hides nothing: they see everywhere as far as in the lamp's light
-      let L = W.lamp.beam ? 5 : 2;
-      if (W.winter) L = (L + 1) >> 1;
-      return 10 + L * 16;
+  // The layout as close to `target` as the change budget allows, slot by slot from the left.
+  function applyLayout(W, target) {
+    const T = typeof target === 'string' ? parseLayout(target) : target;
+    for (let i = 0; i < SLOTS; i++) if (T[i] !== W.layout[i]) setSlot(W, i, T[i]);
+  }
+  function current(W) { return W.def.seasons[Math.min(W.season, W.def.seasons.length - 1)]; }
+
+  // Start the season with the layout as it stands.
+  function begin(W) {
+    if (W.phase !== 'layout' || W.over) return;
+    buildGround(W);
+    for (let c = 0; c < NC; c++) {
+      const k = cellKind(W, c);
+      if (k !== P && W.plants[c] > GRASS_MAX) W.plants[c] = k === E ? GRASS_MAX : 0;
+      if (k === R || k === W_) W.plants[c] = 0;
     }
-    const L = lightAt(W, x);
-    return L > 0 ? 10 + L * 16 : 4;
+    settle(W);
+    W.cur = current(W);
+    W.phase = 'run';
+    W.st = 0;
+    W.seasonDeaths = { eaten: 0, starved: 0, drowned: 0, frozen: 0, old: 0 };
+    W.arrived = false;
+    W.seasonStart = { n: W.herd.length, size: meanOf(W.herd, 'size'), legs: meanOf(W.herd, 'legs') };
+    ev(W, { k: 'season', season: W.season, kind: W.cur.kind });
   }
-
-  // ---- the player's three controls -------------------------------------------------------------
-  function setLamp(W, x) { W.lamp.target = clamp(x | 0, LEFT, RIGHT); }
-  function setBeam(W, beam) { W.lamp.beam = beam ? 1 : 0; }
-  function setWater(W, level) {
-    W.level = clamp(level | 0, 0, WATER_LEVELS - 1);
-    if (!W.flooding) W.waterTarget = waterYFor(W.level);
+  // Creatures left standing where a pool was dug walk out to where they can stand.
+  function settle(W) {
+    for (const c of [...W.herd, ...W.stalkers]) {
+      const x = px(c.x);
+      if (depthAt(W, x) <= reachOf(c)) continue;
+      for (let d = 1; d < 60; d++) {
+        for (const nx of [x - d, x + d]) if (nx >= LEFT && nx <= RIGHT && depthAt(W, nx) <= reachOf(c)) { c.x = nx * SUB; d = 99; break; }
+      }
+    }
   }
 
   function ev(W, e) { W.events.push(e); }
   function takeEvents(W) { return W.events.splice(0, W.events.length); }
+  function firstTime(W, what, e) { if (!W.first[what]) { W.first[what] = true; ev(W, { k: 'first', what, ...(e || {}) }); } }
 
-  function mutate(W, v, lo, hi) {
-    const k = W.rand() % 5;
-    if (k === 0) return clamp(v - 1, 0, MAXT);
-    if (k === 1) return clamp(v + 1, 0, MAXT);
+  function mutate(W, v, lo = 0, hi = MAXT) {
+    const k = rnd(W) % 5;
+    if (k === 0) return clamp(v - 1, lo, hi);
+    if (k === 1) return clamp(v + 1, lo, hi);
     return v;
   }
   // Without inheritance a child is drawn from the starting spread, not from its parent.
   function childTrait(W, v, range) {
-    if (!W.sw.inherit) return range[0] + (W.rand() % (range[1] - range[0] + 1));
+    if (!W.sw.inherit) return range[0] + (rnd(W) % (range[1] - range[0] + 1));
     return mutate(W, v);
   }
 
   function kill(W, g, cause) {
     g.dead = cause;
     W.deaths[cause]++;
-    ev(W, { k: 'death', cause, x: px(g.x), y: standY(W, g), legs: g.legs, bulk: g.bulk });
+    W.seasonDeaths[cause]++;
+    ev(W, { k: 'death', cause, x: px(g.x), y: standY(W, g), size: g.size, legs: g.legs });
   }
-  function standY(W, g) { return W.ground[clamp(px(g.x), 0, 399)]; }
+  function standY(W, c) { return W.ground[clamp(px(c.x), 0, 399)]; }
 
   // ---- one step --------------------------------------------------------------------------------
   function step(W) {
-    if (W.over || W.hold) return;
-    const def = W.def;
+    if (W.over || W.phase !== 'run') return;
+    const cur = W.cur;
     W.t++;
-    const day = Math.floor(W.t / DAY);
-    if (day !== W.day) { W.day = day; ev(W, { k: 'day', day }); }
+    W.st++;
 
-    // pressures
-    if (def.winter) {
-      const on = day >= def.winter[0] && day < def.winter[1];
-      if (on !== W.winter) { W.winter = on; ev(W, { k: on ? 'winter' : 'thaw' }); }
+    // the water: a flood rises over the first quarter, holds, and falls away at the end
+    let wy = BANK;
+    if (cur.kind === 'flood') {
+      const rise = Math.min(FLOOD_H, Math.floor((W.st * FLOOD_H * 4) / SEASON));
+      const fall = Math.max(0, Math.floor(((W.st - (SEASON * 4) / 5) * FLOOD_H * 5) / SEASON));
+      wy = BANK - Math.max(0, rise - fall);
     }
-    if (def.flood) {
-      const on = day >= def.flood[0] && day < def.flood[1];
-      if (on !== W.flooding) {
-        W.flooding = on;
-        W.waterTarget = on ? FLOOD_Y : waterYFor(W.level);
-        ev(W, { k: on ? 'flood' : 'recede' });
-      }
-    }
-    def.stalkers.forEach((s, i) => {
-      if (!W.spawned[i] && W.t >= s.day * DAY) {
-        W.spawned[i] = true;
-        for (let k = 0; k < s.n; k++) {
-          const legs = s.legs[0] + (W.rand() % (s.legs[1] - s.legs[0] + 1));
-          const jaw = s.jaw[0] + (W.rand() % (s.jaw[1] - s.jaw[0] + 1));
-          const x = s.from ? RIGHT - 4 - k * 10 : LEFT + 4 + k * 10;
-          W.stalkers.push(stalker(W, x, legs, jaw, 0));
+    if (wy !== W.waterY) { if (wy < W.waterY && !W.first.flood) firstTime(W, 'flood'); W.waterY = wy; }
+
+    // stalkers come in a little way into the season, so the player sees them arrive
+    if (!W.arrived && W.st >= 60) {
+      W.arrived = true;
+      for (const a of cur.stalkers || []) {
+        for (let k = 0; k < a.n; k++) {
+          // they climb in over the glass on their side, onto the first ground they can stand on
+          let x = a.from ? RIGHT - 4 - k * 12 : LEFT + 4 + k * 12;
+          while (W.sw.wade && x > LEFT && x < RIGHT && depthAt(W, x) > reachOf({ legs: a.legs })) x += a.from ? -2 : 2;
+          W.stalkers.push(stalker(W, x, a.legs, a.jaw, 0));
         }
-        ev(W, { k: 'arrive', n: s.n, from: s.from });
+        ev(W, { k: 'arrive', n: a.n, from: a.from, jaw: a.jaw });
       }
-    });
+    }
 
-    // the lamp slides to where it was sent; the water moves a pixel at a time
-    const lx = W.lamp.x, lt = W.lamp.target;
-    if (lx !== lt) W.lamp.x = lx + clamp(lt - lx, -LAMP_SPEED, LAMP_SPEED);
-    if (W.t % (W.flooding ? 2 : 4) === 0 && W.waterY !== W.waterTarget) W.waterY += W.waterY < W.waterTarget ? 1 : -1;
-
-    // plants grow in the light, wilt in the dark, and drown under water
-    const grow = W.winter ? 1 : 2;
+    // plants grow on plots, a little grass on bare floor
+    const slow = cur.kind === 'winter' ? 4 : cur.kind === 'drought' ? 3 : 1;
     for (let c = 0; c < NC; c++) {
-      const x = c * CELL + 2;
-      if (depthAt(W, x) > 0) { W.plants[c] = 0; W.acc[c] = 0; continue; }
-      const L = lightAt(W, x);
-      if (L > 0) {
-        W.acc[c] += L * grow;
-        while (W.acc[c] >= 16) { W.acc[c] -= 16; if (W.plants[c] < PLANT_MAX) W.plants[c]++; }
-      } else if ((W.t + c) % 50 === 0 && W.plants[c] > 0) W.plants[c]--;
+      const k = cellKind(W, c);
+      if (k === P) {
+        if (depthAt(W, c * CELL + 2) > FLOOD_H) continue;
+        if (++W.acc[c] >= 7 * slow) { W.acc[c] = 0; if (W.plants[c] < PLANT_MAX) W.plants[c]++; }
+      } else if (k === E) {
+        if (++W.acc[c] >= 50 * slow) { W.acc[c] = 0; if (W.plants[c] < GRASS_MAX) W.plants[c]++; }
+      }
     }
 
     W.pending = 0;
@@ -228,225 +292,289 @@ const SelSim = (() => {
     W.herd = W.herd.filter((g) => !g.dead);
     W.stalkers = W.stalkers.filter((s) => !s.dead);
     for (const b of born) (b.jaw !== undefined ? W.stalkers : W.herd).push(b);
+    // a rock's room is counted again each step
+    if (W.herd.length === 0) { W.over = 'loss'; W.why = 'extinct'; endSeason(W); ev(W, { k: 'over', outcome: 'loss' }); return; }
+    if (W.st >= SEASON) endSeason(W);
+  }
 
-    if (W.herd.length === 0) { W.over = 'loss'; W.why = 'extinct'; ev(W, { k: 'over', outcome: 'loss' }); return; }
-    if (W.t >= def.days * DAY) {
-      const ok = W.herd.length >= def.target;
+  function endSeason(W) {
+    W.history.push({ season: W.season, kind: W.cur.kind, layout: layoutString(W.layout), n: W.herd.length,
+      size: meanOf(W.herd, 'size'), legs: meanOf(W.herd, 'legs'), deaths: { ...W.seasonDeaths }, start: W.seasonStart });
+    if (W.over) return;
+    W.season++;
+    if (W.season >= W.def.seasons.length) {
+      const ok = W.herd.length >= W.def.target;
       W.over = ok ? 'win' : 'loss';
       W.why = ok ? 'alive' : 'too-few';
       ev(W, { k: 'over', outcome: W.over });
+      return;
     }
+    W.phase = 'layout';
+    W.start = W.layout.slice();
+    // the season's stalkers climb back out of the tank
+    if (W.stalkers.length) ev(W, { k: 'leave', n: W.stalkers.length });
+    W.stalkers = [];
+    W.waterY = BANK;
+    for (const g of W.herd) { g.hidden = -1; g.flee = 0; }
+    ev(W, { k: 'season-end', season: W.season - 1 });
   }
 
-  function moveToward(W, c, tx, spd, reach) {
+  function moveToward(W, c, tx, spd) {
     const x = c.x, d = tx - x;
     if (d === 0) return false;
     const stepv = clamp(d, -spd, spd);
     const nx = clamp(x + stepv, LEFT * SUB, RIGHT * SUB);
     c.dir = stepv > 0 ? 1 : -1;
-    if (depthAt(W, px(nx)) > reach && depthAt(W, px(nx)) >= depthAt(W, px(x))) return false; // too deep ahead
+    if (W.sw.wade) {
+      const dn = depthAt(W, px(nx));
+      if (dn > reachOf(c) && dn >= depthAt(W, px(x))) return false; // too deep ahead
+    }
     c.x = nx;
     return true;
   }
+  const canReach = (W, c, from, to) => !W.sw.wade || deepest(W, from, to) <= reachOf(c);
+
+  function rockRoom(W, i) { let n = 0; for (const g of W.herd) if (g.hidden === i && !g.dead) n++; return ROCK_ROOM - n; }
 
   function stepGrazer(W, g) {
     g.age++;
     if (g.age > g.life) return kill(W, g, 'old');
-    const cold = W.winter && W.sw.cold ? Math.max(0, 4 - g.bulk) * 6 : 0;
-    g.e10 -= 8 + g.legs * 2 + g.bulk * 2 + cold;
-    if (g.e10 <= 0) return kill(W, g, W.winter && W.sw.cold && cold > 0 ? 'frozen' : 'starved');
-    const x = px(g.x), reach = reachG(g), spd = speedG(g);
+    const cold = W.cur.kind === 'winter' && W.sw.cold && g.size < COLD_SIZE;
+    // lying still under a rock costs half as much
+    g.e -= g.hidden >= 0 ? (upkeepG(W, g) + 1) >> 1 : upkeepG(W, g);
+    if (g.e <= 0) return kill(W, g, cold ? 'frozen' : 'starved');
+    const x = px(g.x), reach = reachOf(g), spd = speedG(g);
     const d = depthAt(W, x);
-    if (d > reach) {
+    if (d > reach && W.sw.wade) {
       // out of its depth: struggle toward the shallower side
-      if (++g.drown > 45) return kill(W, g, 'drowned');
-      const l = depthAt(W, x - 6), r = depthAt(W, x + 6);
+      if (++g.drown > 50) return kill(W, g, 'drowned');
+      if (!W.first.drown) firstTime(W, 'drown', { x });
+      const l = depthAt(W, x - 8), r = depthAt(W, x + 8);
       g.x = clamp(g.x + (l < r ? -spd : spd) / 2, LEFT * SUB, RIGHT * SUB);
+      g.hidden = -1;
       return;
     }
     g.drown = 0;
     if (g.blocked > 0) g.blocked--;
-    if (g.balk > 0) g.balk--;
-    // danger: a stalker hunting nearby
+    // danger: a stalker that could eat it, close or coming for it
     let threat = null, td = 1e9;
-    const starving = g.e10 < (maxE(g) * 4) / 10;
     for (const s of W.stalkers) {
       if (s.state !== 'hunt' && s.state !== 'roam') continue;
-      if (W.sw.jaw && g.bulk > s.jaw) continue;   // too big for that mouth: it stands its ground
+      if (W.sw.jaw && g.size > s.jaw) continue;   // too big for that mouth: it stands its ground
       const dd = Math.abs(px(s.x) - x);
-      const near = s.state === 'hunt' ? (s.target === g ? 44 : 16) : 10;
-      if (dd < (starving ? 12 : near) && dd < td) { td = dd; threat = s; }
+      const near = s.state !== 'hunt' ? 12 : s.target === g ? 60 : W.sw.hide && g.size <= HIDE_SIZE ? 40 : 20;
+      if (dd < near && dd < td) { td = dd; threat = s; }
+    }
+    if (g.hidden >= 0) {
+      // under a rock: stay until nothing has come near for a while
+      g.eating = 0;
+      if (threat) g.calm = 0; else if (++g.calm > 45) { g.hidden = -1; g.calm = 0; }
+      return;
     }
     if (threat) {
       g.eating = 0;
-      if (!g.flee) { g.flee = 1; if (!W.first.flee) { W.first.flee = true; ev(W, { k: 'first', what: 'flee' }); } }
-      const sx = px(threat.x), sr = reachS(threat);
-      // somewhere to stand that it can't reach?
-      let best = -1, bd = 1e9;
-      for (let c = x - 64; c <= x + 64; c += 2) {
-        if (c < LEFT || c > RIGHT) continue;
-        const dc = depthAt(W, c);
-        if (dc <= reach && dc > sr + 1 && Math.abs(c - x) < bd) {
-          if ((c - x) * (sx - x) > 0 && Math.abs(sx - x) < Math.abs(c - x)) continue; // not past it
-          bd = Math.abs(c - x); best = c;
+      if (!g.flee) g.flee = 1;
+      const sx = px(threat.x), sr = reachOf(threat);
+      const notPast = (c) => !((c - x) * (sx - x) > 0 && Math.abs(sx - x) <= Math.abs(c - x) + 4);
+      // a rock to get under?
+      if (W.sw.hide && g.size <= HIDE_SIZE) {
+        let best = -1, bd = 1e9;
+        for (let i = 0; i < SLOTS; i++) {
+          if (W.layout[i] !== R) continue;
+          const c = slotMid(i), dc = Math.abs(c - x);
+          if (dc > 80 || !notPast(c) || !canReach(W, g, x, c) || rockRoom(W, i) <= 0) continue;
+          if (dc < bd) { bd = dc; best = i; }
+        }
+        if (best >= 0) {
+          const c = slotMid(best);
+          if (Math.abs(c - x) <= 6) {
+            g.hidden = best; g.calm = 0; W.hides++;
+            ev(W, { k: 'hide', x: c, id: g.id });
+            return;
+          }
+          moveToward(W, g, c * SUB, (spd * 3) >> 1);
+          return;
         }
       }
-      if (best >= 0) moveToward(W, g, best * SUB + 8, (spd * 3) >> 1, reach);
-      else moveToward(W, g, g.x + (x < sx ? -1 : 1) * 64 * SUB, (spd * 3) >> 1, reach);
+      // water it can stand in and the stalker can't?
+      if (W.sw.wade) {
+        let best = -1, bd = 1e9;
+        for (let c = x - 80; c <= x + 80; c += 2) {
+          if (c < LEFT || c > RIGHT) continue;
+          const dc = depthAt(W, c);
+          if (dc <= reach && dc > sr && Math.abs(c - x) < bd && notPast(c) && canReach(W, g, x, c)) { bd = Math.abs(c - x); best = c; }
+        }
+        if (best >= 0) { moveToward(W, g, best * SUB + 8, (spd * 3) >> 1); return; }
+      }
+      moveToward(W, g, g.x + (x < sx ? -1 : 1) * 64 * SUB, (spd * 3) >> 1);
       return;
     }
     g.flee = 0;
     const mx = maxE(g);
-    if (g.e10 >= (mx * 8) / 10 && g.age >= 100 && W.plants[x >> 2] >= 6 && W.herd.length + W.pending < HERD_CAP) {
+    // births only on rich pasture: a grazed-down tank stops breeding before it starves
+    if (g.e >= (mx * 8) / 10 && g.age >= 180 && W.plants[x >> 2] >= 6 && W.herd.length + W.pending < HERD_CAP) {
       const h = W.def.herd;
-      const child = grazer(W, clamp(x + (W.rand() % 5) - 2, LEFT, RIGHT), childTrait(W, g.legs, h.legs), childTrait(W, g.bulk, h.bulk), g.gen + 1);
-      child.e10 = (maxE(child) * 35) / 100 | 0;
-      g.e10 -= child.e10 + 400;
+      const child = grazer(W, clamp(x + (rnd(W) % 5) - 2, LEFT, RIGHT), childTrait(W, g.size, h.size), childTrait(W, g.legs, h.legs), g.gen + 1);
+      if (depthAt(W, px(child.x)) > reachOf(child) && W.sw.wade) child.x = g.x;
+      child.e = (maxE(child) * 45) / 100 | 0;
+      g.e -= child.e + 200;
       g.birth = child;
       W.pending++;
       W.births++;
       if (child.gen > W.maxGen) W.maxGen = child.gen;
+      if (W.sw.inherit && (child.size !== g.size || child.legs !== g.legs)) firstTime(W, 'mutation');
       ev(W, { k: 'birth', x: px(child.x), y: standY(W, child), gen: child.gen });
       return;
     }
-    if (g.e10 < (mx * 9) / 10) {
+    if (g.e < (mx * 9) / 10) {
       if (++g.scan >= 6) {
         g.scan = 0;
         let best = -1, bs = 0;
-        for (let c = Math.max(0, ((x - 48) >> 2)); c <= Math.min(NC - 1, (x + 48) >> 2); c++) {
+        for (let c = Math.max(0, ((x - 96) >> 2)); c <= Math.min(NC - 1, (x + 96) >> 2); c++) {
           const p = W.plants[c];
-          if (!p) continue;
+          if (p < 2) continue;
           const cx = c * CELL + 2;
-          if (depthAt(W, cx) > 0) continue;
-          const sc = p * 4 - Math.abs(cx - x);
-          if (sc > bs) { bs = sc; best = cx; }
+          if (W.sw.wade && depthAt(W, cx) > reach) continue;
+          const sc = p * 6 - Math.abs(cx - x);
+          if (sc > bs && canReach(W, g, x, cx)) { bs = sc; best = cx; }
         }
         g.tx = best;
+        if (best < 0) {
+          // nothing in reach: does it see food over water it can't wade?
+          for (let c = Math.max(0, ((x - 96) >> 2)); c <= Math.min(NC - 1, (x + 96) >> 2); c++) {
+            if (W.plants[c] >= 6 && !canReach(W, g, x, c * CELL + 2)) { g.balk = 12; break; }
+          }
+        }
       }
+      if (g.balk > 0) g.balk--;
       const c = x >> 2;
-      if (W.plants[c] > 0 && (g.tx < 0 || Math.abs(g.tx - x) < 3 || W.plants[c] * 4 >= (W.plants[g.tx >> 2] || 0) * 4 - Math.abs(g.tx - x))) {
+      if (W.plants[c] > 0 && (g.tx < 0 || Math.abs(g.tx - x) < 3 || W.plants[c] * 6 >= (W.plants[g.tx >> 2] || 0) * 6 - Math.abs(g.tx - x))) {
         // a bigger mouth takes more of a rich patch in one go
-        const bite = Math.min(W.plants[c], 1 + (g.bulk >> 1));
-        W.plants[c] -= bite;
-        g.e10 += 130 * bite;
+        if (++g.bite >= 3) {
+          g.bite = 0;
+          const take = Math.min(W.plants[c], 1 + (g.size >> 1));
+          W.plants[c] -= take;
+          g.e += 55 * take;
+        }
         g.eating = 4;
         return;
       }
-      if (g.tx >= 0) { if (moveToward(W, g, g.tx * SUB + 8, spd, reach)) g.e10 -= g.bulk * 2; else if (depthAt(W, x + g.dir * 2) > reach) g.balk = 12; return; }
-      // nothing in sight: head for the light
-      if (Math.abs(W.lamp.x - x) < 160) {
-        if (moveToward(W, g, W.lamp.x * SUB + (g.id % 9 - 4) * SUB * 3, spd, reach)) g.e10 -= g.bulk * 2;
-        else if (depthAt(W, x + g.dir * 2) > reach) g.balk = 12;   // too deep to wade: it stops at the edge
-      }
+      if (g.tx >= 0) { moveToward(W, g, g.tx * SUB + 8, spd); return; }
+      // nothing in sight: wander toward the middle of the tank
+      if ((W.t + g.id) % 3 === 0) moveToward(W, g, (g.dir > 0 ? RIGHT : LEFT) * SUB, spd);
+      if ((W.t + g.id * 7) % 90 === 0) g.dir = -g.dir;
       return;
     }
     if (g.eating > 0) g.eating--;
     if ((W.t + g.id * 7) % 40 === 0) g.dir = -g.dir;
-    if ((W.t + g.id) % 4 === 0) moveToward(W, g, g.x + g.dir * SUB, 4, reach);
+    if ((W.t + g.id) % 4 === 0) moveToward(W, g, g.x + g.dir * SUB, 4);
   }
 
   function stepStalker(W, s) {
     s.age++;
-    if (s.age > 1800) return killS(W, s, 'old');
-    s.e10 -= 10 + s.legs + s.jaw + (W.winter && W.sw.cold ? 10 : 0);
-    if (s.e10 <= 0) return killS(W, s, W.winter && W.sw.cold ? 'frozen' : 'starved');
-    const x = px(s.x), reach = reachS(s), spd = speedS(s);
-    if (W.sw.refuge && depthAt(W, x) > reach) {
-      // out of its depth (a flood): struggle toward the shallower side
+    if (s.age > 2400) return killS(W, s, 'old');
+    s.e -= 5 + s.legs + (s.jaw >> 1) + (W.cur.kind === 'winter' && W.sw.cold ? 4 : 0);
+    if (s.e <= 0) return killS(W, s, W.cur.kind === 'winter' && W.sw.cold ? 'frozen' : 'starved');
+    const x = px(s.x), reach = reachOf(s), spd = speedS(s);
+    if (depthAt(W, x) > reach && W.sw.wade) {
       if (++s.drown > 60) return killS(W, s, 'drowned');
-      const l = depthAt(W, x - 6), r = depthAt(W, x + 6);
+      const l = depthAt(W, x - 8), r = depthAt(W, x + 8);
       s.x = clamp(s.x + (l < r ? -spd : spd) / 2, LEFT * SUB, RIGHT * SUB);
       s.state = 'roam'; s.target = null;
       return;
     }
     s.drown = 0;
+    if (s.state === 'leave') {
+      // it has given up on this tank: it walks to the nearer side and climbs out
+      const ex = s.exit;
+      if (!moveToward(W, s, ex * SUB, spd) || Math.abs(px(s.x) - ex) <= 2) { s.dead = 'left'; ev(W, { k: 'climb-out', x: px(s.x) }); }
+      return;
+    }
     if (s.state === 'eat' || s.state === 'stun') {
       if (--s.t <= 0) s.state = 'roam';
       return;
     }
-    if (s.e10 >= (STALK_MAX * 90) / 100 && s.age >= 360 && W.stalkers.length < STALK_CAP) {
-      const child = stalker(W, x, mutate(W, s.legs), mutate(W, s.jaw), s.gen + 1);
-      child.e10 = 4000;
-      s.e10 -= 4500;
+    if (s.e >= 5000 && s.age >= 300 && W.stalkers.length < STALK_CAP) {
+      const child = stalker(W, x, mutate(W, s.legs, 0, MAXT), mutate(W, s.jaw, 1, MAXT), s.gen + 1);
+      child.e = 3000;
+      s.e -= 3400;
       child.dir = s.dir;
       s.birth = child;
       ev(W, { k: 'stalker-born', x });
     }
-    // look for prey it can see and reach: ahead of it, as far as the light on the prey allows
     if (++s.scan >= 4) {
       s.scan = 0;
       let best = null, bd = 1e9;
-      const canSee = (g) => {
-        const gx = px(g.x), dd = Math.abs(gx - x);
-        if (dd > 4 && (gx - x) * lookOf(s) < 0) return false;   // behind where it's looking
-        return dd <= sightOf(W, g);
-      };
       for (const g of W.herd) {
-        if (g.dead) continue;
+        if (g.dead || g.hidden >= 0) continue;
         const gx = px(g.x), dd = Math.abs(gx - x);
-        if (dd > 100) continue;
+        if (dd > 80) continue;
         if (g.blockedBy === s.id && g.blocked > 0) continue;
-        if (W.sw.refuge && depthAt(W, gx) > reach) continue;
-        if (!canSee(g)) continue;
+        if (W.sw.wade && depthAt(W, gx) > reach) continue;
         if (dd < bd) { bd = dd; best = g; }
       }
-      if (best && (!s.target || s.target.dead || s.target !== best)) {
-        if (s.state !== 'hunt') ev(W, { k: 'spot', x, y: W.ground[x], to: px(best.x) });
-        if (!W.first.spot) { W.first.spot = true; ev(W, { k: 'first', what: 'spot' }); }
-      }
-      // the one it was chasing slipped out of the light: it stops and looks about
-      const was = s.target;
-      if (!best && s.state === 'hunt' && was && !was.dead && W.sw.sight && !canSee(was)
-          && !(W.sw.refuge && depthAt(W, px(was.x)) > reach)) {
-        ev(W, { k: 'lost', id: s.id, x, to: px(was.x) });
-        if (!W.first.lost) { W.first.lost = true; ev(W, { k: 'first', what: 'lost' }); }
-      }
+      if (best && s.state !== 'hunt') ev(W, { k: 'spot', x, to: px(best.x) });
       s.target = best;
       s.state = best ? 'hunt' : 'roam';
     }
     if (s.state === 'hunt' && s.target && !s.target.dead) {
       const g = s.target, gx = px(g.x);
-      const refR = W.sw.refuge ? reach : 99;
-      const moved = moveToward(W, s, g.x, spd, refR);
+      if (g.hidden >= 0) {
+        // it got under a rock: the stalker stops at the rock and gives up
+        ev(W, { k: 'balked', x, to: gx, why: 'rock' });
+        if (W.sw.hide) firstTime(W, 'hide-save', { x: gx });
+        s.state = 'roam'; s.target = null;
+        s.roamX = gx < 200 ? RIGHT - (rnd(W) % 60) : LEFT + (rnd(W) % 60);
+        s.roamT = 220; s.scan = -90;
+        miss(W, s);
+        return;
+      }
+      const moved = moveToward(W, s, g.x, spd);
       if (Math.abs(gx - px(s.x)) <= 3) {
-        if (!W.sw.jaw || s.jaw >= g.bulk) {
+        if (!W.sw.jaw || s.jaw >= g.size) {
           kill(W, g, 'eaten');
           W.kills++;
-          s.e10 = Math.min(STALK_MAX, s.e10 + 2400 + g.bulk * 600);
-          s.state = 'eat'; s.t = 60 + s.jaw * 5; s.target = null;
-          ev(W, { k: 'kill', x: gx, jaw: s.jaw, bulk: g.bulk });
+          s.e = Math.min(STALK_MAX, s.e + 1000 + g.size * 150);
+          s.state = 'eat'; s.t = 30 + s.jaw * 2; s.target = null;
+          ev(W, { k: 'kill', x: gx, jaw: s.jaw, size: g.size });
         } else {
           W.blocks++;
           g.blocked = 90; g.blockedBy = s.id;
           s.state = 'stun'; s.t = 30; s.target = null;
-          ev(W, { k: 'block', x: gx, y: standY(W, g), jaw: s.jaw, bulk: g.bulk });
+          miss(W, s);
+          ev(W, { k: 'block', x: gx, y: standY(W, g), jaw: s.jaw, size: g.size });
+          firstTime(W, 'block', { x: gx });
         }
       } else if (!moved) {
-        // can't follow it into the water
-        // it gives up and wanders off to the far end of its bank for a while
-        if (W.sw.refuge) {
-          ev(W, { k: 'refuge', x: px(s.x), y: W.waterY, to: gx });
-          s.roamX = x < 200 ? LEFT + (W.rand() % 50) : RIGHT - (W.rand() % 50);
-          s.roamT = 260;
-          s.scan = -110;
-          s.state = 'roam'; s.target = null;
-        } else { s.state = 'roam'; s.target = null; s.roamT = 0; }
+        // can't follow it into the water: it gives up for a while
+        ev(W, { k: 'refuge', x: px(s.x), y: W.waterY, to: gx });
+        firstTime(W, 'wade-save', { x: gx });
+        s.roamX = x < 200 ? LEFT + (rnd(W) % 60) : RIGHT - (rnd(W) % 60);
+        s.roamT = 200;
+        s.scan = -60;
+        miss(W, s);
+        s.state = 'roam'; s.target = null;
       }
       return;
     }
-    // roam: hunters drift to where the light is, and wander
+    // roam: stalkers drift to where the herd feeds, and wander
     if (--s.roamT <= 0 || Math.abs(s.roamX - x) < 3) {
-      s.roamT = 200;
-      s.roamX = (W.rand() % 5 !== 0) ? clamp(W.lamp.x + (W.rand() % 81) - 40, LEFT, RIGHT) : LEFT + (W.rand() % (RIGHT - LEFT));
+      s.roamT = 160;
+      const plots = [];
+      for (let i = 0; i < SLOTS; i++) if (W.layout[i] === P) plots.push(slotMid(i));
+      s.roamX = plots.length && rnd(W) % 4 ? plots[rnd(W) % plots.length] + (rnd(W) % 41) - 20 : LEFT + (rnd(W) % (RIGHT - LEFT));
     }
-    moveToward(W, s, s.roamX * SUB, (spd * 2) / 3 | 0, W.sw.refuge ? reach : 99);
+    moveToward(W, s, s.roamX * SUB, (spd * 2) / 3 | 0);
   }
-  // Which way a stalker is looking: at its prey while hunting; otherwise mostly the way it walks,
-  // with a glance back now and then.
-  const LOOK_CYCLE = 80, LOOK_BACK = 34;
-  function lookOf(s) {
-    if (s.state === 'hunt') return s.dir;
-    return ((s.age + s.id * 7) % LOOK_CYCLE) < LOOK_CYCLE - LOOK_BACK ? s.dir : -s.dir;
+  // Three misses (prey under a rock, in water it can't wade, too big to bite) and it gives up.
+  const GIVE_UP = 5;
+  function miss(W, s) {
+    if (++s.misses >= GIVE_UP && s.state !== 'leave') {
+      s.state = 'leave'; s.target = null;
+      s.exit = px(s.x) < 200 ? LEFT : RIGHT;
+      ev(W, { k: 'give-up', x: px(s.x) });
+      firstTime(W, 'give-up');
+    }
   }
   function killS(W, s, cause) {
     s.dead = cause;
@@ -455,19 +583,29 @@ const SelSim = (() => {
 
   // ---- what the panels show --------------------------------------------------------------------
   function traits(W) {
-    const legs = new Array(MAXT + 1).fill(0), bulk = new Array(MAXT + 1).fill(0);
-    for (const g of W.herd) { legs[g.legs]++; bulk[g.bulk]++; }
+    const legs = new Array(MAXT + 1).fill(0), size = new Array(MAXT + 1).fill(0);
+    for (const g of W.herd) { legs[g.legs]++; size[g.size]++; }
     let sl = -1, sj = -1;
     for (const s of W.stalkers) { if (s.legs > sl) sl = s.legs; if (s.jaw > sj) sj = s.jaw; }
-    return { legs, bulk, stalkLegs: sl, stalkJaw: sj };
+    return { legs, size, stalkLegs: sl, stalkJaw: sj };
   }
   function meanOf(list, key) { return list.length ? list.reduce((a, c) => a + c[key], 0) / list.length : 0; }
 
-  const COLD_BULK = 4;  // from this bulk up, winter's cold costs nothing
+  // A copy of the world for looking ahead (the bots use it); events are not copied.
+  function clone(W) {
+    const map = new Map();
+    const cp = (c) => { const n = { ...c }; map.set(c, n); return n; };
+    const herd = W.herd.map(cp), stalkers = W.stalkers.map(cp);
+    for (const s of stalkers) if (s.target) s.target = map.get(s.target) || null;
+    return { ...W, layout: W.layout.slice(), start: W.start.slice(), ground: W.ground.slice(), plants: W.plants.slice(), acc: W.acc.slice(),
+      herd, stalkers, events: [], deaths: { ...W.deaths }, seasonDeaths: { ...W.seasonDeaths }, history: W.history.slice(), first: { ...W.first } };
+  }
+
   return {
-    COLD_BULK, SUB, DAY, STEPS, TICKS, LEFT, RIGHT, BANK, TOP, FLOOR, CELL, NC, PLANT_MAX, MAXT, LAMP_Y, WATER_LEVELS, FLOOD_Y,
-    SCENARIOS, create, step, takeEvents, setLamp, setBeam, setWater, lightAt, depthAt, waterYFor, sightOf,
-    reachG, reachS, speedG, speedS, lookOf, maxE, traits, meanOf, px, standY,
+    SUB, STEPS, TICKS, SEASON, LEFT, RIGHT, BANK, TOP, FLOOR, SLOTS, SLOT_W, CELL, NC, PLANT_MAX, GRASS_MAX, MAXT,
+    POOL_D, FLOOD_H, HIDE_SIZE, ROCK_ROOM, CHANGES, COLD_SIZE, KINDS, EMPTY: E, PLOT: P, ROCK: R, POOL: W_,
+    SCENARIOS, LINES, budget, create, step, begin, setSlot, applyLayout, changes, current, takeEvents, depthAt, clone, rnd,
+    reachOf, speedG, speedS, maxE, traits, meanOf, px, standY, slotOf, slotX, slotMid, parseLayout, layoutString, rockRoom,
   };
 })();
 

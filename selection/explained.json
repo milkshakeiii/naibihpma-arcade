@@ -1,26 +1,22 @@
 {
  "_player": {
   "choices_mattered": false,
-  "said": "run 6, desktop: 'my only real levers were lamp position and water level. Wins felt like they happened to me'; 'most of each level is watching'. Phone: 'once the herd was grazing under the lamp, I just watched the days pass'. Henry, 2026-12-04: 'just shine the light and that's it'."
+  "said": "layout rework, 2026-12-05, two fresh players (desktop, sideways phone). Both named pools against the jaws as a choice that mattered ('a second pool on Jaws gave zero predator kills'). Both said the lean seasons happened to them: 'Winter and drought losses felt like they just happened to me', 'long passive waits, unexplained skull deaths and swingy results made me feel like a spectator' (desktop); 'Overall, the season list mostly decided how a level went. My role was to grow numbers in spring and hope' (phone). Neither found a way to prepare for winter or drought."
  },
- "sight": {
-  "explained": false,
-  "said": "run 6, after adding sight cones (solid in the light, dotted in the dark) and the '?' when prey slips into the dark: the desktop player read the cones as 'sight lines and pounce zones' and the phone player as 'a dotted red trail'; neither linked what a stalker can see to the lamp's light. Run 5: none of four players did either."
- },
- "refuge": {
+ "wade": {
   "explained": true,
-  "said": "high water stopped the red creatures at the shore; low water let my herd cross (run 5's third and fourth players; run 6's two players: 'they wouldn't cross the pond when the water was high')"
+  "said": "'red predators stop at it, show ?'; 'creatures won't cross it either, so food on the far side goes unused' (desktop); 'flood drowned 15, average legs rose 2.0 to 3.5, so long legs survive floods' (phone). Gap: neither saw that the long-legged waders walk through pools ('I couldn't tell why pools stopped jaws in JAWS but not in BIG JAWS')."
  },
  "jaw": {
-  "explained": true,
-  "said": "the red tick is the red creatures' size; bulk columns at or below it turn red, which I read as 'can be eaten' (run 5's third player); 'bulky prey BLOCK them' (run 6, desktop)"
+  "explained": false,
+  "said": "both saw BLOCK ('once a big creature showed BLOCK'; 'a BLOCK word popped up during jaw fights, with no explanation'); neither linked a stalker's jaw to the sizes it can eat, though the desktop player read the red bars as 'the part of the herd the next threat will hit'."
  },
  "cold": {
   "explained": true,
-  "said": "winter killed everyone small: 26 froze, while the bulky ones survived and bred (run 5's third player); 'snowflake = froze' (run 6)"
+  "said": "'Winter kills small creatures (snowflake counter)' (desktop); 'Winter kills small ones. Average size jumped from 3.2 to 4.9' (phone)"
  },
  "inherit": {
   "explained": true,
-  "said": "the herd shifts toward whatever survived (run 5's fourth player); 'GEN counts up and the LEGS/BULK charts shift each generation', 'legs went 2.2 to 4.0' (run 6, both players)"
+  "said": "'The SIZE/LEGS charts at the bottom shift over generations'; 'average legs rose from 2.0 to 3.5, so long legs survive floods' (phone)"
  }
 }

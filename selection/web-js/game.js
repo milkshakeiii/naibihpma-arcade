@@ -1,7 +1,7 @@
-// Selection: the game around the simulation. It draws the 400x300 indexed frame (the tank, the
-// lamp, the creatures, the trait bars), takes the player's input, runs the guided first minute,
-// the scenario cards and the feedback bar, and keeps the play log. The page (shell.js) does the
-// screen, the clock, sounds and saving.
+// Selection: the game around the simulation. It draws the 400x300 indexed frame (the tank and its
+// floor slots, the creatures, the forecast, the trait bars), takes the player's layout before each
+// season, runs the guided first season, the cards and the feedback bar, and keeps the play log.
+// The page (shell.js) does the screen, the clock, sounds and saving.
 const Selection = (() => {
   'use strict';
   const S = (typeof SelSim !== 'undefined') ? SelSim : require('./sim.js');
@@ -154,62 +154,85 @@ const Selection = (() => {
     }
   }
   const LAMP = grid([
-    '....kkkkkkk....',
-    '...kbbbbbbbk...',
-    '..kbccccccdbk..',
-    '.kbccccccccdbk.',
-    'kkkkkkkkkkkkkkk',
-    '.kdddddddddddk.',
+    '...kkkkk...',
+    '..kbbbbbk..',
+    '.kbccccdbk.',
+    'kkkkkkkkkkk',
+    '.kdddddddk.',
+  ]);
+  const ROCK = grid([
+    '..........kkkkkkkk..........',
+    '......kkkkcccddcccbkkk......',
+    '....kkccccddddcccccbbbkk....',
+    '...kcccddcccccccccbbbbbbk...',
+    '..kccccccccccbbbbbbbbbabbk..',
+    '.kbcccccccbbbbbbbbbbbbaabbk.',
+    '.kbbcccbbbbbbbbbaaabbbbaabk.',
+    'kbbbbbbbbbbbbbaaaaabbbbaaabk',
+    'kabbbbbkkkkkkkkkkkkkbbbaaaak',
+    'kaaabkk............kkbaaaaak',
+    'kaaak................kaaaak.',
+    '.kak..................kaak..',
+    '.kk....................kk...',
   ]);
   const SKULL = grid(['.ccccc.', 'cdddddc', 'dkdkdkd', 'cdddddc', '.cdcdc.', '..c.c..', '.......']);
   const BONE = grid(['dd...dd', 'dcd.dcd', '.dcdcd.', '..dcd..', '.dcdcd.', 'dcd.dcd', 'dd...dd']);
   const FLAKE = grid(['d..d..d', '.c.d.c.', '..cdc..', 'ddddddd', '..cdc..', '.c.d.c.', 'd..d..d']);
   const BUBBLE = grid(['.ddd...', 'd..cd..', 'd...d..', '.ddd.c.', '....cdc', '..c..c.', '.cdc...']);
-  const MINI_STALKER = grid(['..k.k.kkk.', '.kkkkkkcck', 'kccccckddk', 'kbbbbbkwkw', '.k.k..k.k.', '.k.k..k.k.']);
+  const LEAF = grid(['....dd.', '..dddc.', '.dddcc.', '.ddcc..', 'dcc....', 'c......', '.......']);
+  const WAVE = grid(['.......', '.dd....', 'd..d..d', '....dd.', '.dd....', 'd..d..d', '....dd.']);
+  const SUN = grid(['d..d..d', '.d.d.d.', '..ddd..', 'dddcddd', '..ddd..', '.d.d.d.', 'd..d..d']);
   const HERD_ICON = grid(['.....kk.', '.kkkkdck', 'kddddcwk', 'kccccck.', '.kbbbk..', '.b..b...', '.b..b...', '.b..b...']);
   const POINTER = grid([
     'k.......', 'kk......', 'kwk.....', 'kwwk....', 'kwwwk...', 'kwwwwk..', 'kwwwwwk.',
     'kwwwkkkk', 'kwkwk...', 'kk.kwk..', '....kk..',
   ]);
 
-  // The back wall of the tank: rocks and fern fronds, a shade lighter than the wall (1), and a few
-  // glints on the glass (2). Painted once; the lamp lights them like everything else.
+  // The back wall of the tank: rocks and fern fronds a shade lighter than the wall. Painted once.
   function hash(a, b) {
     let h = (a * 374761393 + b * 668265263) >>> 0;
     h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
     return (h ^ (h >>> 16)) >>> 0;
   }
-  function paintDecor(ground, seed) {
+  function paintDecor(seed) {
     const d = new Uint8Array(FB_W * FB_H);
-    const set = (x, y, v) => { if (x >= 2 && x < FB_W - 2 && y > TANK_TOP + 12 && y < ground[x]) d[y * FB_W + x] = v; };
+    const G = S.BANK;
+    const set = (x, y, v) => { if (x >= 2 && x < FB_W - 2 && y > TANK_TOP + 40 && y < G) d[y * FB_W + x] = v; };
     for (let k = 0; k < 7; k++) {
       const cx = 20 + (hash(k, seed + 1) % 360), w = 18 + (hash(k, seed + 2) % 34), h = 12 + (hash(k, seed + 3) % 30);
       for (let x = cx - w; x <= cx + w; x++) {
         const t = 1 - ((x - cx) * (x - cx)) / (w * w);
         if (t <= 0 || x < 0 || x >= FB_W) continue;
-        const top = ground[x] - Math.round(h * Math.sqrt(t)) - (hash(x, k) % 3);
-        for (let y = top; y < ground[x]; y++) set(x, y, 1);
+        const top = G - Math.round(h * Math.sqrt(t)) - (hash(x, k) % 3);
+        for (let y = top; y < G; y++) set(x, y, 1);
       }
     }
     for (let k = 0; k < 9; k++) {
-      let x = 10 + (hash(k, seed + 7) % 380);
-      const base = ground[Math.min(399, x)];
+      const x = 10 + (hash(k, seed + 7) % 380);
       const h = 30 + (hash(k, seed + 8) % 60);
       const lean = (hash(k, seed + 9) & 1) ? 1 : -1;
       for (let i = 0; i < h; i++) {
         const xx = x + Math.round((lean * i * i) / (h * 3));
-        set(xx, base - i, 1);
+        set(xx, G - i, 1);
         if (i > 6 && i % 4 === 0) {
           const leaf = 2 + ((h - i) >> 3);
-          for (let j = 1; j <= leaf; j++) { set(xx - j, base - i + (j >> 1), 1); set(xx + j, base - i + (j >> 1), 1); }
+          for (let j = 1; j <= leaf; j++) { set(xx - j, G - i + (j >> 1), 1); set(xx + j, G - i + (j >> 1), 1); }
         }
       }
     }
     return d;
   }
 
-  const SFX = { CLICK: 1, BIRTH: 2, EATEN: 4, BLOCK: 8, SPOT: 16, REFUGE: 32, DROWN: 64, FROZEN: 128, WIN: 256, LOSE: 512, WAVE: 1024, WINTER: 2048, FLOOD: 4096 };
+  const SFX = { CLICK: 1, BIRTH: 2, EATEN: 4, BLOCK: 8, SPOT: 16, REFUGE: 32, DROWN: 64, FROZEN: 128, WIN: 256, LOSE: 512, WAVE: 1024, WINTER: 2048, FLOOD: 4096, HIDE: 8192, PLACE: 16384, NOPE: 32768 };
   const SPEEDS = [S.STEPS, S.STEPS * 3];
+  const TOOLS = [
+    { id: 'plot', kind: S.PLOT, key: '1', label: 'PLOT' },
+    { id: 'pool', kind: S.POOL, key: '2', label: 'POOL' },
+    { id: 'clear', kind: S.EMPTY, key: '3', label: 'CLEAR' },
+  ];
+  const KIND_NAME = { calm: 'SPRING', winter: 'WINTER', flood: 'FLOOD', drought: 'DROUGHT' };
+  // Where the teaching points: a plot in the middle, then a pool on the side the stalkers come from.
+  const TEACH_PLOT = 3, TEACH_POOL = 6;
 
   // ---- the game -----------------------------------------------------------------------------------
   class Game {
@@ -218,7 +241,6 @@ const Selection = (() => {
       this.fb = new Fb();
       this.queue = [];
       this.mouse = [-1, -1];
-      this.drag = false;
       this.scanlines = true;
       this.touch = false;
       this.sfx = 0;
@@ -229,8 +251,11 @@ const Selection = (() => {
       this.results = [];
       this.teach = 0;
       this.fast = false;
-      this.phone = null;   // { fw, fh, cut, fb }: the phone's frame (AGENTS.md rule 7), or null for 400x300
-      this.cut = 0;        // rows of empty sky hidden at the top of the tank on a phone
+      this.tool = S.PLOT;
+      this.cursor = -1;     // the slot the keys point at, once an arrow key is pressed
+      this.phone = null;    // { fw, fh, cut, fb }: the phone's frame (AGENTS.md rule 7), or null for 400x300
+      this.cut = 0;         // rows of empty sky hidden at the top of the tank on a phone
+      this.decor = paintDecor(7);
       this.start(0, true);
     }
     get railY() { return RAIL_Y + this.cut; }
@@ -239,7 +264,7 @@ const Selection = (() => {
     // the trait panel under them, and a column of big buttons on the right.
     setFrame(f) {
       if (!f) { this.phone = null; this.cut = 0; return; }
-      const cut = clamp(280 - f.fh, 0, 124);
+      const cut = clamp(280 - f.fh, 0, 110);
       this.phone = { fw: f.fw, fh: f.fh, cut, fb: new Fb(f.fw, f.fh) };
       this.cut = cut;
     }
@@ -258,23 +283,29 @@ const Selection = (() => {
       const P = this.phone;
       const x0 = FB_W + 4, cw = P.fw - FB_W - 8, half = (cw - 4) >> 1;
       const tall = P.fh >= 200;
-      const big = tall ? 36 : 30, small = 24;
-      const W = this.W;
+      const big = tall ? 36 : 28, small = 24;
       const list = [];
       let y = 16;
-      list.push({ id: 'left', icon: '\u2190', x: x0, y, w: half, h: big }, { id: 'right', icon: '\u2192', x: x0 + half + 4, y, w: half, h: big });
-      y += big + 5;
-      list.push({ id: 'beam', label: W.lamp.beam ? 'NARROW' : 'WIDE', x: x0, y, w: cw, h: small, on: !!W.lamp.beam });
-      y += small + 5;
-      if (tall) y += 10;
-      this.waterLabelY = y - 10;
-      list.push({ id: 'up', icon: '\u2191', x: x0, y, w: half, h: big }, { id: 'down', icon: '\u2193', x: x0 + half + 4, y, w: half, h: big });
-      y += big + 5;
-      list.push({ id: 'pause', label: this.paused ? 'GO' : 'PAUSE', x: x0, y, w: half, h: small, on: this.paused },
-        { id: 'fast', label: 'FAST', x: x0 + half + 4, y, w: half, h: small, on: this.fast });
-      y += small + 5;
-      list.push({ id: 'note', label: 'NOTE', x: x0, y, w: half, h: small },
-        { id: 'lines', label: 'LINES', x: x0 + half + 4, y, w: half, h: small, on: this.scanlines });
+      if (this.W.phase === 'layout' && !this.W.over) {
+        for (let i = 0; i < 2; i++) {
+          const t = TOOLS[i];
+          list.push({ id: t.id, label: t.label, x: x0 + (i & 1) * (half + 4), y, w: half, h: big, on: this.tool === t.kind });
+        }
+        y += big + 4;
+        list.push({ id: 'clear', label: 'CLEAR', x: x0, y, w: half, h: small, on: this.tool === S.EMPTY },
+          { id: 'reset', label: 'RESET', x: x0 + half + 4, y, w: half, h: small });
+        y += small + 5;
+        list.push({ id: 'go', label: 'GO', x: x0, y, w: cw, h: big, hot: true });
+        y += big + 5;
+      } else {
+        list.push({ id: 'pause', label: this.paused ? 'GO' : 'PAUSE', x: x0, y, w: cw, h: big, on: this.paused });
+        y += big + 5;
+        list.push({ id: 'fast', label: 'FAST', x: x0, y, w: cw, h: big, on: this.fast });
+        y += big + 5;
+      }
+      const by = Math.max(y, P.fh - small - 4);
+      list.push({ id: 'note', label: 'NOTE', x: x0, y: by, w: half, h: small },
+        { id: 'lines', label: 'LINES', x: x0 + half + 4, y: by, w: half, h: small, on: this.scanlines });
       return list;
     }
     colButtonAt(x, y) {
@@ -292,22 +323,16 @@ const Selection = (() => {
       for (let y = 14 + P.cut; y <= TANK_BOT; y++) copyRow(y, y - P.cut);
       const panelTop = 14 + 244 - P.cut;
       for (let y = 258; y < 280; y++) copyRow(y, panelTop + (y - 258));
-      // the button column
       f.rect(FB_W, 0, 1, P.fh, UI1);
-      const teachFlash = this.teach === 4 && ((this.frameNo >> 3) & 1) === 0;
+      const flash = ((this.frameNo >> 3) & 1) === 0;
       for (const b of this.colButtons()) {
-        const fill = b.on ? UI3 : UI1;
+        const fill = b.on ? UI3 : b.hot ? 12 : UI1;
         f.bevel(b.x, b.y, b.w, b.h, fill, b.on ? 12 : UI2, INK);
-        if (teachFlash && ['beam', 'up', 'down'].includes(b.id)) f.frame(b.x - 1, b.y - 1, b.w + 2, b.h + 2, AMBER[3]);
-        if (b.icon) f.text2(b.icon, b.x + ((b.w - 10) >> 1), b.y + ((b.h - 14) >> 1), b.on ? WHITE : TEXT);
-        else f.text(b.label, b.x + ((b.w - textWidth(b.label)) >> 1), b.y + ((b.h - 7) >> 1), b.on ? WHITE : TEXT);
+        if (flash && this.teachButton() === b.id) f.frame(b.x - 1, b.y - 1, b.w + 2, b.h + 2, AMBER[3]);
+        f.text(b.label, b.x + ((b.w - textWidth(b.label)) >> 1), b.y + ((b.h - 7) >> 1), b.on || b.hot ? WHITE : TEXT);
       }
-      if (P.fh >= 200) {
-        const lab = 'WATER', x = FB_W + 4;
-        f.text(lab, x, this.waterLabelY, DIM);
-        for (let l = 0; l < S.WATER_LEVELS; l++) f.rect(x + textWidth(lab) + 4 + l * 4, this.waterLabelY + 2, 3, 4, l <= this.W.level ? WATER[3] : UI2);
-      }
-      f.text('LAMP', FB_W + 4, 5, DIM);
+      if (this.W.phase === 'layout' && !this.W.over) this.drawBudget(f, FB_W + 4, 5);
+      else f.text(`SEASON ${this.W.season + 1}`, FB_W + 4, 5, DIM);
       return f;
     }
 
@@ -319,55 +344,69 @@ const Selection = (() => {
       this.card = card ? { kind: 'scenario' } : null;
       this.marks = [];
       this.lastX = new Map();
-      this.lost = new Map();
-      this.startTraits = { legs: S.meanOf(this.W.herd, 'legs'), bulk: S.meanOf(this.W.herd, 'bulk') };
-      this.decor = paintDecor(this.W.ground, sc);
-      this.lastLampLog = -99;
-      if (sc === 0 && this.teach < 5) { this.teach = 1; this.teachT = 0; }
+      this.puzzled = new Map();
+      this.tool = S.PLOT;
+      this.cursor = -1;
+      this.startTraits = { legs: S.meanOf(this.W.herd, 'legs'), size: S.meanOf(this.W.herd, 'size') };
+      if (sc === 0 && this.teach < 6) this.teach = 1;
       this.logEvent({ what: 'scenario', scenario: this.W.def.id });
     }
 
     logEvent(e) { this.log.push({ t: Math.round((this.W ? this.W.t : 0) / S.TICKS * 10) / 10, ...e }); }
     push(ev) { this.queue.push(ev); }
     typing() { return !!(this.feedback && this.feedback.mode === 'note'); }
-    holding() { return this.scenario === 0 && this.teach === 1 && !this.card; }
+    layingOut() { return this.W.phase === 'layout' && !this.W.over && !this.card; }
+    // which button the guided first season points at, if any
+    teachButton() {
+      if (this.scenario !== 0 || this.card) return null;
+      if (this.teach === 1) return this.tool === S.PLOT ? null : 'plot';
+      if (this.teach === 4) return this.tool === S.POOL ? null : 'pool';
+      if (this.teach === 2 || this.teach === 5) return 'go';
+      return null;
+    }
 
     // ---- buttons along the bottom -----------------------------------------------------------------
     buttons() {
       const list = [];
       let x = 4;
       const y = 284, h = 13;
-      const add = (id, label, gap = 3, wide = 0) => {
+      const add = (id, label, gap = 3, wide = 0, extra = {}) => {
         const w = Math.max(wide, textWidth(label) + 8);
-        list.push({ id, label, x, y, w, h });
+        list.push({ id, label, x, y, w, h, ...extra });
         x += w + gap;
       };
-      add('left', '←');
-      add('right', '→', 6);
-      add('beam', this.W.lamp.beam ? 'B NARROW' : 'B WIDE', 6, 55);
-      add('up', '↑ WATER');
-      add('down', '↓ WATER', 6);
-      add('pause', this.paused ? 'SPC GO' : 'SPC PAUSE', 3, 61);
-      add('fast', this.fast ? 'T FAST' : 'T NORMAL', 3, 55);
-      add('note', 'F NOTE');
+      if (this.W.phase === 'layout' && !this.W.over) {
+        for (const t of TOOLS) add(t.id, `${t.key} ${t.label}`, 3, 0, { on: this.tool === t.kind });
+        x += 64;
+        add('reset', '⌫ RESET', 4);
+        add('go', 'ENTER GO', 4, 0, { hot: true });
+        add('note', 'F NOTE');
+      } else {
+        add('pause', this.paused ? 'SPC GO' : 'SPC PAUSE', 3, 61, { on: this.paused });
+        add('fast', this.fast ? 'T FAST' : 'T NORMAL', 3, 55, { on: this.fast });
+        x = FB_W - 4 - (textWidth('F NOTE') + 8);
+        add('note', 'F NOTE');
+      }
       return list;
     }
     buttonAt(x, y) {
       for (const b of this.buttons()) if (x >= b.x - 1 && x < b.x + b.w + 1 && y >= b.y - 2 && y < b.y + b.h + 2) return b;
       return null;
     }
+    slotAt(x, y) {
+      if (y < TANK_TOP + 60 + 0 || y > TANK_BOT || x < S.LEFT || x >= S.RIGHT) return -1;
+      return S.slotOf(x);
+    }
 
     // ---- input ----------------------------------------------------------------------------------
     handle(ev) {
-      if (ev.t === 'move') {
-        this.mouse = [ev.x, ev.y];
-        if (this.drag && !this.card && !this.feedback) this.lampTo(ev.x, false);
-        return;
-      }
-      if (ev.t === 'up') { this.drag = false; return; }
+      if (ev.t === 'move') { this.mouse = [ev.x, ev.y]; return; }
+      if (ev.t === 'up') return;
       if (ev.col) {
         if (ev.col === 'lines') { this.scanlines = !this.scanlines; return; }
-        if (!this.card && !this.feedback) this.press(ev.col);
+        if (this.feedback) return;
+        if (this.card) return this.handleCard({ t: 'key', code: 2 });
+        this.press(ev.col);
         return;
       }
       if (this.feedback) return this.handleBar(ev);
@@ -376,49 +415,72 @@ const Selection = (() => {
       if (ev.t === 'down' && ev.b === 0) {
         const b = this.buttonAt(ev.x, ev.y);
         if (b) return this.press(b.id);
-        if (ev.y >= TANK_TOP && ev.y <= TANK_BOT) { this.drag = true; this.lampTo(ev.x, true); }
+        const i = this.slotAt(ev.x, ev.y);
+        if (i >= 0 && this.layingOut()) { this.cursor = -1; this.place(i, this.tool); }
         return;
       }
       if (ev.t === 'key') {
-        const map = { 5: 'left', 6: 'right', 7: 'up', 8: 'down' };
-        if (map[ev.code]) this.press(map[ev.code]);
+        if (ev.code === 2) return this.press(this.layingOut() ? 'go' : 'pause');
+        if (ev.code === 4) return this.press('reset');
+        if (this.layingOut() && (ev.code === 5 || ev.code === 6)) {
+          this.cursor = this.cursor < 0 ? (ev.code === 5 ? S.SLOTS - 1 : 0) : clamp(this.cursor + (ev.code === 5 ? -1 : 1), 0, S.SLOTS - 1);
+          this.sfx |= SFX.CLICK;
+        }
         return;
       }
       if (ev.t === 'char') {
         const c = ev.c.toLowerCase();
-        const map = { b: 'beam', ' ': 'pause', p: 'pause', t: 'fast', f: 'note', a: 'left', d: 'right', w: 'up', s: 'down' };
+        const tool = TOOLS.find((t) => t.key === c);
+        if (tool) return this.press(tool.id);
+        const map = { ' ': this.layingOut() ? 'place' : 'pause', p: 'pause', t: 'fast', f: 'note', g: 'go' };
         if (map[c]) this.press(map[c]);
       }
-    }
-    lampTo(x, click) {
-      const W = this.W;
-      S.setLamp(W, clamp(x, S.LEFT, S.RIGHT));
-      if (click) this.sfx |= SFX.CLICK;
-      this.afterLamp();
-    }
-    afterLamp() {
-      if (this.teach === 1) { this.teach = 2; this.teachT = this.frameNo; }
-      const W = this.W;
-      if (W.t - this.lastLampLog > S.TICKS) { this.lastLampLog = W.t; this.logEvent({ what: 'lamp', x: W.lamp.target }); }
     }
     press(id) {
       const W = this.W;
       this.sfx |= SFX.CLICK;
-      if (id === 'left' || id === 'right') {
-        S.setLamp(W, W.lamp.target + (id === 'left' ? -24 : 24));
-        this.afterLamp();
-      } else if (id === 'beam') {
-        S.setBeam(W, W.lamp.beam ? 0 : 1);
-        this.logEvent({ what: 'beam', beam: W.lamp.beam ? 'narrow' : 'wide' });
-      } else if (id === 'up' || id === 'down') {
-        S.setWater(W, W.level + (id === 'up' ? 1 : -1));
-        this.logEvent({ what: 'water', level: W.level });
-      } else if (id === 'pause') {
-        this.paused = !this.paused;
-      } else if (id === 'fast') {
-        this.fast = !this.fast;
-      } else if (id === 'note') {
-        this.feedback = { mode: 'menu', text: '' };
+      const tool = TOOLS.find((t) => t.id === id);
+      if (tool) {
+        if (!this.layingOut()) return;
+        this.tool = tool.kind;
+        // with the keys: the number puts it straight into the slot they point at
+        if (this.cursor >= 0) this.place(this.cursor, tool.kind);
+        return;
+      }
+      if (id === 'place') { if (this.cursor >= 0) this.place(this.cursor, this.tool); return; }
+      if (id === 'reset') {
+        if (!this.layingOut()) return;
+        S.applyLayout(W, W.start);
+        return;
+      }
+      if (id === 'go') {
+        if (!this.layingOut()) return;
+        this.logEvent({ what: 'layout', season: W.season, layout: S.layoutString(W.layout), herd: W.herd.length,
+          size: +S.meanOf(W.herd, 'size').toFixed(2), legs: +S.meanOf(W.herd, 'legs').toFixed(2) });
+        S.begin(W);
+        this.react(S.takeEvents(W));
+        this.paused = false;
+        this.cursor = -1;
+        if (this.teach === 2 || this.teach === 1) this.teach = 3;
+        else if (this.teach === 5 || this.teach === 4) this.teach = 6;
+        return;
+      }
+      if (id === 'pause') { if (W.phase === 'run') this.paused = !this.paused; return; }
+      if (id === 'fast') { this.fast = !this.fast; return; }
+      if (id === 'note') this.feedback = { mode: 'menu', text: '' };
+    }
+    place(i, kind) {
+      const W = this.W;
+      if (W.layout[i] === kind) return;
+      if (S.setSlot(W, i, kind)) {
+        this.sfx |= SFX.PLACE;
+        this.marks.push({ kind: 'placed', x: S.slotMid(i), y: S.BANK, t: this.frameNo, life: 8 });
+        if (this.teach === 1 && kind === S.PLOT) this.teach = 2;
+        if (this.teach === 4 && kind === S.POOL) this.teach = 5;
+      } else {
+        // out of changes for this season: the budget shakes
+        this.sfx |= SFX.NOPE;
+        this.nope = this.frameNo;
       }
     }
     handleCard(ev) {
@@ -442,8 +504,8 @@ const Selection = (() => {
         }
         return;
       }
-      if (c.kind === 'scenario') {
-        if (go) { this.card = null; this.sfx |= SFX.CLICK; }
+      if (c.kind === 'scenario' || c.kind === 'season') {
+        if (go && this.frameNo - (c.at ?? -99) >= 6) { this.card = null; this.sfx |= SFX.CLICK; if (this.teach === 3 && this.W.season === 1) this.teach = 4; }
         return;
       }
       if (c.kind === 'result') {
@@ -469,7 +531,7 @@ const Selection = (() => {
       const ok = this.W.over === 'win';
       const last = this.scenario + 1 >= S.SCENARIOS.length;
       const list = [];
-      const y = this.touch ? 190 : 196, h = this.touch ? 24 : 15;
+      const y = this.touch ? 196 : 202, h = this.touch ? 24 : 15;
       if (!ok) list.push({ id: 'retry', label: this.touch ? 'TRY AGAIN' : 'R TRY AGAIN', x: 78, y, w: 100, h });
       list.push({ id: 'next', label: this.touch ? (last ? 'END' : 'NEXT') : last ? 'ENTER: END' : 'ENTER: NEXT', x: ok ? 140 : 188, y, w: 120, h });
       return list;
@@ -531,7 +593,7 @@ const Selection = (() => {
     }
     stateLine() {
       const W = this.W;
-      return `${W.def.id} day${W.day} herd${W.herd.length} stalkers${W.stalkers.length} legs${S.meanOf(W.herd, 'legs').toFixed(1)} bulk${S.meanOf(W.herd, 'bulk').toFixed(1)} gen${W.maxGen} lamp${W.lamp.x}/${W.lamp.beam ? 'narrow' : 'wide'} water${W.level}${W.over ? ' ' + W.over : ''}`;
+      return `${W.def.id} season${W.season + 1}/${W.def.seasons.length} ${W.phase} layout${S.layoutString(W.layout)} herd${W.herd.length} stalkers${W.stalkers.length} size${S.meanOf(W.herd, 'size').toFixed(1)} legs${S.meanOf(W.herd, 'legs').toFixed(1)} gen${W.maxGen}${W.over ? ' ' + W.over : ''}`;
     }
 
     // ---- one 15 FPS frame ---------------------------------------------------------------------------
@@ -539,14 +601,11 @@ const Selection = (() => {
       this.frameNo++;
       for (const ev of this.queue.splice(0, this.queue.length)) this.handle(ev);
       const W = this.W;
-      const run = !this.paused && !this.card && !this.feedback && !W.over;
+      const run = !this.paused && !this.card && !this.feedback && !W.over && W.phase === 'run';
       if (run) {
-        W.hold = this.holding();
         const n = this.fast ? SPEEDS[1] : SPEEDS[0];
-        for (let i = 0; i < n && !W.over; i++) { S.step(W); this.react(S.takeEvents(W)); }
+        for (let i = 0; i < n && !W.over && W.phase === 'run'; i++) { S.step(W); this.react(S.takeEvents(W)); }
       }
-      if (this.teach === 2 && this.frameNo - this.teachT > 75) this.teach = 3;
-      if (this.teach === 4 && this.frameNo - this.teachT > 120) this.teach = 5;
       this.marks = this.marks.filter((m) => this.frameNo - m.t < m.life);
       this.draw();
     }
@@ -574,38 +633,55 @@ const Selection = (() => {
             this.marks.push({ kind: 'block', x: e.x, y: e.y - 14, word, t: this.frameNo, life: 18 });
             break;
           }
+          case 'hide': this.sfx |= SFX.HIDE; this.marks.push({ kind: 'hide', x: e.x, y: S.BANK - 6, t: this.frameNo, life: 10 }); break;
           case 'spot': this.sfx |= SFX.SPOT; break;
-          case 'lost': this.lost.set(e.id, this.frameNo); break;
-          case 'refuge': this.sfx |= SFX.REFUGE; this.marks.push({ kind: 'refuge', x: e.x, y: e.y, to: e.to, t: this.frameNo, life: 24 }); break;
-          case 'arrive':
-            this.sfx |= SFX.WAVE;
-            this.logEvent({ what: 'arrive', n: e.n, from: e.from ? 'right' : 'left' });
-            if (this.scenario === 0 && this.teach === 3) { this.teach = 4; this.teachT = this.frameNo; }
+          case 'balked': this.puzzled.set(this.stalkerNear(e.x), this.frameNo); break;
+          case 'refuge':
+            this.sfx |= SFX.REFUGE;
+            this.puzzled.set(this.stalkerNear(e.x), this.frameNo);
+            this.marks.push({ kind: 'refuge', x: e.x, y: e.y, to: e.to, t: this.frameNo, life: 24 });
             break;
-          case 'winter': this.sfx |= SFX.WINTER; break;
-          case 'flood': this.sfx |= SFX.FLOOD; break;
+          case 'arrive': this.sfx |= SFX.WAVE; break;
+          case 'season':
+            if (e.kind === 'winter') this.sfx |= SFX.WINTER;
+            if (e.kind === 'flood') this.sfx |= SFX.FLOOD;
+            break;
+          case 'season-end': {
+            const h = W.history[W.history.length - 1];
+            this.logEvent({ what: 'season', season: h.season, kind: h.kind, layout: h.layout, herd: h.n, deaths: h.deaths,
+              size: +h.size.toFixed(2), legs: +h.legs.toFixed(2) });
+            this.card = { kind: 'season', at: this.frameNo };
+            break;
+          }
           case 'over': {
+            const h = W.history[W.history.length - 1];
+            if (h) this.logEvent({ what: 'season', season: h.season, kind: h.kind, layout: h.layout, herd: h.n, deaths: h.deaths, size: +h.size.toFixed(2), legs: +h.legs.toFixed(2) });
             const r = {
               scenario: W.def.id, outcome: W.over, why: W.why, herd: W.herd.length, target: W.def.target, gen: W.maxGen,
-              legs: +S.meanOf(W.herd, 'legs').toFixed(1), bulk: +S.meanOf(W.herd, 'bulk').toFixed(1), deaths: { ...W.deaths },
+              legs: +S.meanOf(W.herd, 'legs').toFixed(1), size: +S.meanOf(W.herd, 'size').toFixed(1), deaths: { ...W.deaths },
+              plan: W.history.map((x) => x.layout).join('>'),
             };
             this.results.push(r);
             this.logEvent({ what: 'result', ...r });
             this.sfx |= W.over === 'win' ? SFX.WIN : SFX.LOSE;
             this.card = { kind: 'result', at: this.frameNo };
-            this.drag = false;
-            if (this.teach < 5) this.teach = 5;
+            if (this.teach < 6) this.teach = 6;
             break;
           }
           default: break;
         }
       }
     }
+    stalkerNear(x) {
+      let best = null, bd = 1e9;
+      for (const s of this.W.stalkers) { const d = Math.abs(px(s.x) - x); if (d < bd) { bd = d; best = s.id; } }
+      return best;
+    }
 
     // ---- drawing --------------------------------------------------------------------------------------
     draw() {
       this.drawTank();
-      if (!this.card) this.drawForecast();
+      if (this.card?.kind !== 'scenario') this.drawForecast(6, this.railY + 12, false);
       this.drawTeach();
       this.drawHud();
       this.drawPanel();
@@ -613,63 +689,82 @@ const Selection = (() => {
       if (this.feedback) this.drawBar();
     }
 
+    lampOn(i) { return this.W.layout[i] === S.PLOT; }
     drawTank() {
       const fb = this.fb, W = this.W;
-      const RAIL = this.railY, lx = W.lamp.x, top = RAIL + 9;
+      const RAIL = this.railY, top = RAIL + 7;
       const g = W.ground;
-      // the back wall, lit where the beam falls (dithered between shades; no blending)
+      const lay = this.layingOut();
+      const winter = W.phase === 'run' && W.cur.kind === 'winter';
+      const dry = W.phase === 'run' && W.cur.kind === 'drought';
+      // the back wall, lit in a cone under each plot's lamp (dithered between shades; no blending)
       for (let x = 0; x < FB_W; x++) {
         const gy = g[x];
+        const slot = x >= S.LEFT && x < S.RIGHT ? S.slotOf(x) : -1;
         for (let y = TANK_TOP; y < gy; y++) {
           let shade = 0;
           if (y > top) {
-            const px0 = lx + Math.trunc(((x - lx) * (S.BANK - top)) / Math.max(y - top, 3));
-            const L = S.lightAt(W, px0);
-            // L 0..5 -> 0..6 half-steps of shade
-            const h = L === 0 ? 0 : L === 1 ? 2 : L === 2 ? 3 : L === 3 ? 4 : 6;
+            // which lamp's cone covers this point?
+            for (let i = 0; i < S.SLOTS; i++) {
+              if (!this.lampOn(i)) continue;
+              const lx = S.slotMid(i);
+              const half = 4 + (((y - top) * 22) / (S.BANK - top) | 0);
+              if (Math.abs(x - lx) <= half) { shade = winter || dry ? 1 : 2; break; }
+            }
             const b = BAYER[(x & 1) + 2 * (y & 1)];
-            shade = clamp((h + (b >= 2 ? 1 : 0)) >> 1, 0, 3);
+            if (shade && b < 1) shade--;
           }
           const dv = this.decor[y * FB_W + x];
           if (dv === 1) shade = Math.min(3, shade + 1);
-          fb.px[y * FB_W + x] = dv === 2 && shade === 0 ? GLASS[0] : BACK[shade];
+          fb.px[y * FB_W + x] = BACK[shade];
         }
-        // the soil, with moss on top where it's dry
+        // the soil, with moss on top (frost in winter, cracked in a drought)
         for (let y = gy; y <= TANK_BOT; y++) {
           const d = y - gy;
           let c;
           if (d === 0) c = INK;
-          else if (d <= 2 && gy < W.waterY + 1) c = d === 1 ? MOSS[1] : MOSS[0];
+          else if (d <= 2 && gy <= S.BANK) c = winter ? (d === 1 ? FROST[1] : FROST[0]) : dry ? (d === 1 ? SOIL[3] : SOIL[2]) : d === 1 ? MOSS[1] : MOSS[0];
           else c = d < 6 ? SOIL[2] : d < 14 ? SOIL[1] : SOIL[0];
           if (d > 2 && ((x * 13 + y * 7) % 23) === 0) c = SOIL[3];
+          if (slot >= 0 && W.layout[slot] === S.PLOT && d > 0 && d <= 3 && gy <= S.BANK) c = d === 1 ? SOIL[3] : SOIL[2];
           fb.px[y * FB_W + x] = c;
         }
       }
       // plants
-      const winter = W.winter;
       for (let c = 0; c < S.NC; c++) {
         const b = W.plants[c];
         if (!b) continue;
         const x = c * S.CELL;
         const gy = g[x + 2];
         const h = 1 + Math.floor((b * 9) / S.PLANT_MAX);
-        const ramp = winter ? [FROST[0], FROST[0], FROST[1], FROST[1]] : PLANT;
+        const ramp = winter ? [FROST[0], FROST[0], FROST[1], FROST[1]] : dry ? [SOIL[2], SOIL[3], AMBER[1], AMBER[2]] : PLANT;
         for (const [ox, k] of [[1, 0], [3, 1]]) {
           const hh = Math.max(1, h - k * 2 + ((c + ox) & 1));
           for (let i = 1; i <= hh; i++) fb.pset(x + ox, gy - i, i === hh ? ramp[3] : i > hh - 3 ? ramp[2] : ramp[1]);
           if (hh >= 4) fb.pset(x + ox + (k ? -1 : 1), gy - hh + 2, ramp[2]);
         }
       }
+      // rocks: hidden creatures show as eyes in the hollow underneath
+      const hidden = new Array(S.SLOTS).fill(0);
+      for (const gz of W.herd) if (gz.hidden >= 0) hidden[gz.hidden]++;
       // the water body, drawn before the creatures
       const wy = W.waterY;
       for (let x = 0; x < FB_W; x++) {
         if (g[x] <= wy) continue;
-        for (let y = wy + 1; y < g[x]; y++) fb.px[y * FB_W + x] = (y - wy) > 12 && ((x + y) & 1) ? WATER[0] : WATER[1];
+        for (let y = wy + 1; y < g[x]; y++) fb.px[y * FB_W + x] = (y - wy) > 7 && ((x + y) & 1) ? WATER[0] : WATER[1];
       }
-      // what each stalker can see, drawn under the creatures
-      for (const s of W.stalkers) this.drawGaze(s);
+      for (let i = 0; i < S.SLOTS; i++) {
+        if (W.layout[i] !== S.ROCK) continue;
+        const rx = S.slotMid(i) - 14, ry = S.BANK - ROCK.h + 1;
+        blit(fb, ROCK, rx, ry, winter ? [GRAY[1], GRAY[2], GRAY[3], SNOW] : GRAY);
+        for (let k = 0; k < hidden[i]; k++) {
+          const ex = rx + 8 + k * 3, ey = S.BANK - 2 - (k & 1);
+          fb.pset(ex, ey, ((this.frameNo + k * 5) % 23) ? YOU[3] : INK);
+          fb.pset(ex + 1, ey, ((this.frameNo + k * 5) % 23) ? YOU[3] : INK);
+        }
+      }
       // creatures
-      for (const gz of W.herd) this.drawGrazer(gz);
+      for (const gz of W.herd) if (gz.hidden < 0) this.drawGrazer(gz);
       for (const s of W.stalkers) this.drawStalker(s);
       // the water over anything standing in it (a checkerboard of water, no blending)
       for (let x = 0; x < FB_W; x++) {
@@ -683,36 +778,57 @@ const Selection = (() => {
         if (wy + 1 < g[x]) fb.px[(wy + 1) * FB_W + x] = WATER[2];
       }
       // weather
-      if (W.winter) {
+      if (winter) {
         for (let i = 0; i < 70; i++) {
           const x = (i * 97 + ((this.frameNo * (1 + (i & 1))) >> 1) * (i % 3 - 1)) % FB_W;
-          const y = TANK_TOP + ((i * 53 + this.frameNo * (1 + (i % 2))) % (TANK_BOT - TANK_TOP));
+          const y = TANK_TOP + 30 + ((i * 53 + this.frameNo * (1 + (i % 2))) % (TANK_BOT - TANK_TOP - 30));
           const xx = (x + FB_W) % FB_W;
-          if (y < g[xx]) fb.pset(xx, y, i % 4 ? SNOW : ICE);
+          if (y < g[xx] && y > this.railY + 40) fb.pset(xx, y, i % 4 ? SNOW : ICE);
         }
       }
-      if (W.flooding || (W.def.flood && W.day === W.def.flood[0] - 1)) {
+      if (W.phase === 'run' && W.cur.kind === 'flood' && W.st < S.SEASON * 0.8) {
         for (let i = 0; i < 60; i++) {
           const x = (i * 131 + this.frameNo * 2) % FB_W;
           const y = TANK_TOP + ((i * 71 + this.frameNo * 9) % (TANK_BOT - TANK_TOP));
-          if (y < Math.min(g[x], W.waterY)) { fb.pset(x, y, WATER[3]); fb.pset(x - 1, y - 1, WATER[2]); }
+          if (y < Math.min(g[x], W.waterY) && y > this.railY + 40) { fb.pset(x, y, WATER[3]); fb.pset(x - 1, y - 1, WATER[2]); }
         }
       }
       this.drawMarks();
-      // the lamp and its rail
+      // the lid, with a lamp over each plot
       fb.rect(0, RAIL, FB_W, 1, GLASS[0]);
       fb.rect(0, RAIL + 1, FB_W, 1, INK);
-      blit(fb, LAMP, lx - 7, RAIL + 1, W.winter ? [GRAY[1], GRAY[2], AMBER[1], AMBER[2]] : [GRAY[1], GRAY[2], AMBER[2], AMBER[3]]);
-      if (W.lamp.beam) { fb.pset(lx - 1, RAIL + 6, WHITE); fb.pset(lx, RAIL + 6, WHITE); fb.pset(lx + 1, RAIL + 6, WHITE); }
-      if (W.lamp.target !== lx) {
-        const tx = W.lamp.target;
-        for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [0, 0]]) fb.pset(tx + dx, RAIL + dy, AMBER[3]);
+      for (let i = 0; i < S.SLOTS; i++) {
+        if (!this.lampOn(i)) continue;
+        blit(fb, LAMP, S.slotMid(i) - 5, RAIL + 1, winter || dry ? [GRAY[1], GRAY[2], AMBER[1], AMBER[2]] : [GRAY[1], GRAY[2], AMBER[2], AMBER[3]]);
       }
+      // the slots: notches along the floor's edge always; while laying out, each slot is framed
+      for (let i = 1; i < S.SLOTS; i++) { const x = S.slotX(i); fb.pset(x, S.BANK + 4, SOIL[3]); fb.pset(x, S.BANK + 5, SOIL[3]); }
+      if (lay) this.drawSlots();
       // the glass
       fb.rect(0, TANK_TOP, 1, TANK_BOT - TANK_TOP + 1, GLASS[1]);
       fb.rect(1, TANK_TOP, 1, TANK_BOT - TANK_TOP + 1, GLASS[0]);
       fb.rect(FB_W - 1, TANK_TOP, 1, TANK_BOT - TANK_TOP + 1, GLASS[1]);
       fb.rect(FB_W - 2, TANK_TOP, 1, TANK_BOT - TANK_TOP + 1, GLASS[0]);
+    }
+
+    drawSlots() {
+      const fb = this.fb, W = this.W;
+      const hover = this.touch ? -1 : this.slotAt(this.mouse[0], this.mouse[1]);
+      const y0 = S.BANK + 7, y1 = TANK_BOT - 2;
+      for (let i = 0; i < S.SLOTS; i++) {
+        const x0 = S.slotX(i) + 1, x1 = S.slotX(i + 1) - 2;
+        const changed = W.layout[i] !== W.start[i];
+        const sel = i === hover || i === this.cursor;
+        const teachHere = this.scenario === 0 && ((this.teach === 1 && i === TEACH_PLOT && W.layout[i] !== S.PLOT) || (this.teach === 4 && i === TEACH_POOL && W.layout[i] !== S.POOL));
+        const c = sel ? AMBER[3] : teachHere ? (((this.frameNo >> 3) & 1) ? AMBER[3] : AMBER[1]) : changed ? AMBER[1] : UI2;
+        for (let x = x0; x <= x1; x += 2) { fb.pset(x, y0, c); fb.pset(x, y1, c); }
+        for (let y = y0; y <= y1; y += 2) { fb.pset(x0, y, c); fb.pset(x1, y, c); }
+        // what's in the slot, named (a ghost of the tool where the pointer is)
+        const kind = sel && this.tool !== W.layout[i] ? this.tool : W.layout[i];
+        const name = ['', 'PLOT', 'ROCK', 'POOL'][kind] || (sel ? 'BARE' : '');
+        if (name) fb.text(name, S.slotMid(i) - (textWidth(name) >> 1), y0 + 15, sel ? AMBER[3] : changed ? TEXT : DIM);
+        if (changed) { fb.rect(x1 - 4, y0 + 2, 3, 3, AMBER[2]); fb.pset(x1 - 3, y0 + 3, WHITE); }
+      }
     }
 
     moving(c) {
@@ -723,16 +839,13 @@ const Selection = (() => {
     drawGrazer(gz) {
       const fb = this.fb, W = this.W;
       const x = clamp(px(gz.x) + ((gz.id * 5) % 7) - 3, 2, FB_W - 3), foot = W.ground[clamp(px(gz.x), 0, 399)];
-      // legs as long as the water it can stand in; body as wide as its bulk
-      const legH = 2 + gz.legs * 3, bw = 8 + gz.bulk, bh = 5 + (gz.bulk >> 1);
+      // legs as long as the water it can stand in; body as wide as its size
+      const legH = 2 + gz.legs * 2, bw = 6 + gz.size * 2, bh = 4 + (gz.size >> 1);
       const by = foot - legH;
       const x0 = x - (bw >> 1);
       const walk = this.moving(gz) && (this.frameNo & 2);
-      const hungry = gz.e10 * 4 < S.maxE(gz);
-      const lit = S.lightAt(W, px(gz.x)) > 0;
-      let ramp = hungry ? [GRAY[0], GRAY[1], GRAY[2], GRAY[3]] : YOU;
-      // out of the light it is a shadow with a glint of eye: nothing hunting can see it there
-      if (!lit) ramp = [ramp[0], ramp[1], ramp[0], ramp[1]];
+      const hungry = gz.e * 4 < S.maxE(gz);
+      const ramp = hungry ? [GRAY[0], GRAY[1], GRAY[2], GRAY[3]] : YOU;
       for (const [lx, lift] of [[x0 + 2, walk ? 1 : 0], [x0 + bw - 3, walk ? 0 : 1]]) {
         for (let y = by; y < foot - (lift ? 1 : 0); y++) { fb.pset(lx, y, ramp[1]); fb.pset(lx + 1, y, INK); }
         fb.pset(lx, foot - 1 - (lift ? 1 : 0), ramp[2]);
@@ -754,7 +867,7 @@ const Selection = (() => {
       fb.pset(f ? hx + 2 : hx + 1, hy + 1, WHITE);
       if (gz.flee && !gz.eating) { fb.pset(x, by - bh - 4, ramp[3]); fb.pset(x, by - bh - 5, ramp[3]); }
       if (gz.balk) {
-        // stopped at water too deep for its legs: a little wave over its head
+        // food across water too deep for its legs: a little wave over its head
         const wy = by - bh - 5, wx = x - 3;
         for (let i = 0; i < 7; i++) fb.pset(wx + i, wy + ((i + (this.frameNo >> 2)) % 4 < 2 ? 0 : 1), WATER[3]);
       }
@@ -768,7 +881,7 @@ const Selection = (() => {
       const by = foot - legH;
       const x0 = x - (bw >> 1);
       const walk = this.moving(s) && (this.frameNo & 2);
-      const R = S.lightAt(W, x) > 0 ? HUNT : [HUNT[0], HUNT[0], HUNT[1], HUNT[2]];
+      const R = HUNT;
       for (const [lx, lift] of [[x0 + 1, walk ? 1 : 0], [x0 + 4, walk ? 0 : 1], [x0 + bw - 5, walk ? 1 : 0], [x0 + bw - 2, walk ? 0 : 1]]) {
         for (let y = by; y < foot - (lift && legH > 2 ? 1 : 0); y++) fb.pset(lx, y, R[1]);
       }
@@ -779,11 +892,9 @@ const Selection = (() => {
           fb.pset(x0 + xx, y, edge ? INK : yy === 1 ? R[3] : yy === bh - 2 ? R[1] : R[2]);
         }
       }
-      // a ridge of spines
       for (let xx = 2; xx < bw - 2; xx += 3) fb.pset(x0 + xx, by - bh - 1, INK);
-      // the head and its jaw: the jaw grows with the trait, and opens while hunting; the head
-      // turns the way it is looking
-      const f = S.lookOf(s) > 0 ? 1 : -1;
+      // the head and its jaw: the jaw grows with the trait, and opens while hunting
+      const f = s.dir > 0 ? 1 : -1;
       const hx = f > 0 ? x0 + bw - 1 : x0 - 4;
       const hy = by - bh - 2;
       fb.rect(hx, hy, 5, 5, INK);
@@ -797,50 +908,9 @@ const Selection = (() => {
         fb.pset(jx, hy + 4 + open, i & 1 ? WHITE : HUNT[1]);
         if (i >= 3) fb.pset(jx, hy + 4, INK);
       }
-      if (s.state === 'hunt' && s.target && !s.target.dead) {
-        // its line of sight to the one it has picked out
-        const tx = px(s.target.x), ty = W.ground[clamp(tx, 0, 399)] - 6 - s.target.legs * 3;
-        const n = Math.max(1, Math.abs(tx - hx) >> 1);
-        for (let i = 2; i < n; i += 2) {
-          const lx = hx + 2 + Math.round(((tx - hx - 2) * i) / n), ly = hy + 2 + Math.round(((ty - hy - 2) * i) / n);
-          if (((i >> 1) + (this.frameNo >> 1)) % 3) fb.pset(lx, ly, HUNT[2]);
-        }
-      }
       if (s.state === 'hunt') fb.textShadow('!', x - 2, hy - 11, HUNT[3]);
       else if (s.state === 'stun') fb.textShadow('*', x - 2, hy - 11, WHITE);
-      else if (s.state === 'roam' && (s.scan < 0 || this.frameNo - (this.lost.get(s.id) ?? -99) < 24)) fb.textShadow('?', x - 2, hy - 11, HUNT[2]);
-    }
-
-    // A stalker's sight: a cone from its eye along the way it is looking. It reaches only as far
-    // as the light on the ground lets it see (in the dark, barely past its nose), so the cone is
-    // cut where the lamp's light ends and picks up again on any lit ground within reach.
-    drawGaze(s) {
-      if (s.state !== 'roam' && s.state !== 'hunt') return;
-      const fb = this.fb, W = this.W;
-      const x = px(s.x), foot = W.ground[clamp(x, 0, 399)];
-      const eyeY = foot - (2 + s.legs * 2) - 5;
-      const f = S.lookOf(s) > 0 ? 1 : -1;
-      const see = (i) => { const L = S.lightAt(W, x + f * i); return i <= (L > 0 ? 10 + L * 16 : 4); };
-      // how far it could see if everything ahead were lit as brightly as the lamp's middle
-      const far = 10 + S.lightAt(W, W.lamp.x) * 16;
-      for (let i = 5; i <= far; i++) {
-        const gx = x + f * i;
-        if (gx < 2 || gx > FB_W - 3) break;
-        const top = eyeY - 2 - (i >> 2);
-        if (!see(i)) {
-          // in the dark it looks but sees nothing: only the faint edge of its gaze
-          if (i % 3 === 0) fb.pset(gx, top, HUNT[1]);
-          continue;
-        }
-        const bot = Math.min(W.ground[gx], W.waterY + 1) - 1;
-        const edge = !see(i + 1) || !see(i - 1) || i === far;
-        for (let y = top; y <= bot; y++) {
-          const b = BAYER[(gx & 1) + 2 * (y & 1)];
-          if (y === top) fb.pset(gx, y, HUNT[2]);
-          else if (edge) { if (b < 2) fb.pset(gx, y, HUNT[2]); }
-          else if (b === 0) fb.pset(gx, y, HUNT[1]);
-        }
-      }
+      else if (this.frameNo - (this.puzzled.get(s.id) ?? -99) < 30) fb.textShadow('?', x - 2, hy - 11, HUNT[2]);
     }
 
     drawMarks() {
@@ -863,46 +933,80 @@ const Selection = (() => {
         } else if (m.kind === 'refuge') {
           const r = 2 + (age >> 2);
           for (let dx = -r; dx <= r; dx += 2) fb.pset(m.to !== undefined ? m.to + dx : m.x + dx, m.y, WATER[3]);
+        } else if (m.kind === 'hide') {
+          const r = 3 + age;
+          for (const dx of [-r, r]) { fb.pset(m.x + dx, m.y + 4, GRAY[3]); fb.pset(m.x + dx, m.y + 3, GRAY[2]); }
+        } else if (m.kind === 'placed') {
+          const r = 6 + age * 3;
+          for (let dx = -r; dx <= r; dx += 3) fb.pset(m.x + dx, m.y - 1 - (age >> 1), AMBER[3]);
         }
       }
     }
 
-    drawForecast(x0 = 6, y0 = this.railY + 12) {
+    // A season's kind as a small icon.
+    kindIcon(fb, kind, x, y) {
+      if (kind === 'winter') blit(fb, FLAKE, x, y, [ICE, ICE, SNOW, SNOW]);
+      else if (kind === 'flood') blit(fb, WAVE, x, y, [WATER[2], WATER[2], WATER[3], WATER[3]]);
+      else if (kind === 'drought') blit(fb, SUN, x, y, [AMBER[1], AMBER[1], AMBER[2], AMBER[3]]);
+      else blit(fb, LEAF, x, y, PLANT);
+    }
+    // A stalker line as a small figure: its legs as long as it wades, its jaw as big as it bites.
+    lineIcon(fb, a, x, y, flip) {
+      const legH = a.legs >= 4 ? 5 : 2, jaw = a.jaw >= 6 ? 5 : 2;
+      const bx = x, by = y + 7 - legH;
+      fb.rect(bx, by - 4, 9, 4, INK);
+      fb.rect(bx + 1, by - 3, 7, 2, HUNT[2]);
+      for (const lx of [bx + 1, bx + 3, bx + 5, bx + 7]) fb.rect(lx, by, 1, legH, HUNT[1]);
+      const hx = flip ? bx - 3 : bx + 8;
+      fb.rect(hx, by - 6, 4, 4, INK);
+      fb.rect(hx + 1, by - 5, 2, 2, HUNT[2]);
+      for (let i = 0; i < jaw; i++) { const jx = flip ? hx + 2 - i : hx + 1 + i; fb.pset(jx, by - 2, i & 1 ? WHITE : HUNT[3]); fb.pset(jx, by - 1, INK); }
+      return 9 + 3 + jaw;
+    }
+    // The forecast: every season of the scenario, the one being laid out or played framed.
+    drawForecast(x0, y0, card) {
       const fb = this.fb, W = this.W, def = W.def;
-      const items = [];
-      def.stalkers.forEach((s, i) => { if (!W.spawned[i]) items.push({ day: s.day, kind: 'wave', s }); });
-      if (def.winter && W.day < def.winter[1]) items.push({ day: def.winter[0], kind: 'winter', end: def.winter[1] });
-      if (def.flood && W.day < def.flood[1]) items.push({ day: def.flood[0], kind: 'flood', end: def.flood[1] });
-      items.sort((a, b) => a.day - b.day);
-      let y = y0;
-      for (const it of items.slice(0, 4)) {
-        const now = it.kind !== 'wave' && W.day >= it.day;
-        const soon = !now && it.day - W.t / S.DAY <= 1;
-        const c = now ? WHITE : soon ? AMBER[3] : DIM;
-        let x = x0;
-        const head = now ? 'NOW' : `DAY ${it.day}`;
-        fb.textShadow(head, x, y, c);
-        x += textWidth(head) + 5;
-        if (it.kind === 'wave') {
-          const arrow = it.s.from ? '←' : '→';
-          // which side they come in from, how many, how big a mouth
-          fb.textShadow(it.s.from ? `${arrow}` : `${arrow}`, x, y, HUNT[3]);
-          x += 8;
-          for (let k = 0; k < it.s.n; k++) {
-            blit(fb, MINI_STALKER, x, y + 1, HUNT, !!it.s.from);
-            const jaw = it.s.jaw[1];
-            for (let j = 0; j < (jaw >> 1); j++) { const jx = it.s.from ? x - 1 - j : x + 10 + j; fb.pset(jx, y + 4, WHITE); fb.pset(jx, y + 5, INK); }
-            x += 13 + (jaw >> 1);
-          }
-          fb.textShadow(it.s.from ? 'RIGHT' : 'LEFT', x + 2, y, DIM);
-        } else {
-          fb.textShadow(it.kind === 'winter' ? 'WINTER' : 'FLOOD', x, y, it.kind === 'winter' ? SNOW : WATER[3]);
+      const n = def.seasons.length, bw = 64, bh = 30;
+      const now = W.over ? -1 : W.season;
+      for (let i = 0; i < n; i++) {
+        const s = def.seasons[i];
+        const x = x0 + i * (bw + 4), y = y0;
+        const past = i < now && !card;
+        const cur = i === now && !card;
+        fb.rect(x, y, bw, bh, UI0);
+        fb.frame(x, y, bw, bh, cur ? AMBER[3] : past ? UI1 : UI2);
+        if (cur && this.teach === 4 && this.scenario === 0 && ((this.frameNo >> 3) & 1)) fb.frame(x - 1, y - 1, bw + 2, bh + 2, AMBER[2]);
+        fb.text(String(i + 1), x + 3, y + 3, past ? UI2 : cur ? AMBER[3] : DIM);
+        this.kindIcon(fb, s.kind, x + 11, y + 3);
+        const kname = KIND_NAME[s.kind];
+        fb.text(kname, x + 20, y + 3, past ? UI2 : cur ? TEXT : DIM);
+        // each stalker line once: its figure, how many, and the side they come in from
+        let sx = x + 3;
+        for (const a of s.stalkers || []) {
+          if (past) break;
+          sx += this.lineIcon(fb, a, sx + (a.from ? 3 : 0), y + 15, !!a.from) - 1;
+          fb.text(String(a.n), sx, y + 18, TEXT);
+          sx += 6;
+          fb.text(a.from ? '←' : '→', sx, y + 18, HUNT[3]);
+          sx += 8;
         }
-        y += 10;
+        if (cur && W.phase === 'run') {
+          // the season's progress along the bottom of its box
+          const p = Math.floor(((bw - 4) * W.st) / S.SEASON);
+          fb.rect(x + 2, y + bh - 3, bw - 4, 1, UI1);
+          fb.rect(x + 2, y + bh - 3, p, 1, AMBER[2]);
+        }
+      }
+      // the goal beside it
+      if (!card) {
+        const gx = x0 + n * (bw + 4) + 4;
+        fb.text('KEEP', gx, y0 + 5, DIM);
+        fb.text(String(def.target), gx + 28, y0 + 5, TEXT);
+        fb.text('AT END', gx, y0 + 16, DIM);
       }
     }
 
-    // The guided first minute: words name the goal and the controls only.
+    // The guided first season: words name the controls only.
     drawTeach() {
       if (this.scenario !== 0 || this.card) return;
       const fb = this.fb, W = this.W;
@@ -914,19 +1018,34 @@ const Selection = (() => {
         fb.frame(lx, y - 2, w, 11, AMBER[1]);
         fb.text(s, lx + 3, y, c);
       };
+      const arrowAt = (i) => {
+        const x = S.slotMid(i), y = S.BANK + 10 + bob;
+        for (let k = 0; k < 5; k++) { fb.pset(x - 4 + k, y - 18 + k, AMBER[3]); fb.pset(x + 4 - k, y - 18 + k, AMBER[3]); }
+      };
+      const ty = this.railY + 50;
+      const verb = this.touch ? 'TAP' : 'CLICK';
       if (this.teach === 1) {
-        const hx = Math.round(S.meanOf(W.herd, 'x') / S.SUB);
-        label(this.touch ? 'TAP HERE' : 'CLICK HERE', hx, 150 + bob, AMBER[3]);
-        for (let i = 0; i < 5; i++) { fb.pset(hx - 4 + i, 164 + bob + i, AMBER[3]); fb.pset(hx + 4 - i, 164 + bob + i, AMBER[3]); }
-        label(this.touch ? 'TAP THE TANK: MOVE THE LAMP' : 'CLICK THE TANK OR ← →: MOVE THE LAMP', 200, this.railY + 44, TEXT);
-      } else if (this.teach === 4 && !this.phone) {
-        label(this.touch ? 'B: BEAM   ↑ ↓: WATER' : 'B: BEAM   ↑ ↓: WATER', 120, 270 - bob, TEXT);
+        if (W.layout[TEACH_PLOT] !== S.PLOT) arrowAt(TEACH_PLOT);
+        label(this.tool === S.PLOT ? `${verb} A SLOT` : `${verb} PLOT, THEN A SLOT`, 200, ty, TEXT);
+      } else if (this.teach === 2 || this.teach === 5) {
+        label(this.touch ? 'TAP GO: START THE SEASON' : 'ENTER OR GO: START THE SEASON', 200, ty, TEXT);
+      } else if (this.teach === 4) {
+        if (W.layout[TEACH_POOL] !== S.POOL) arrowAt(TEACH_POOL);
+        label(this.tool === S.POOL ? `${verb} A SLOT` : `${verb} POOL, THEN A SLOT`, 200, ty, TEXT);
       }
     }
 
-    goalText() {
-      const W = this.W, d = W.def;
-      return `KEEP ${d.target} ALIVE TO DAY ${d.days}`;
+    drawBudget(fb, x, y) {
+      const W = this.W, used = S.changes(W);
+      const shake = this.frameNo - (this.nope ?? -99) < 6 ? ((this.frameNo & 1) ? 1 : -1) : 0;
+      fb.text('CHANGES', x + shake, y, DIM);
+      // the first layout of a scenario is free
+      if (S.budget(W) > S.CHANGES) { fb.text('ANY', x + textWidth('CHANGES') + 4, y, AMBER[3]); return; }
+      for (let k = 0; k < S.CHANGES; k++) {
+        const bx = x + shake + textWidth('CHANGES') + 4 + k * 7;
+        fb.rect(bx, y, 5, 7, INK);
+        fb.rect(bx + 1, y + 1, 3, 5, k < S.CHANGES - used ? AMBER[2] : UI1);
+      }
     }
 
     drawHud() {
@@ -935,118 +1054,145 @@ const Selection = (() => {
       fb.rect(0, 13, FB_W, 1, UI1);
       const left = `${this.scenario + 1}/${S.SCENARIOS.length} ${W.def.name}`;
       fb.textShadow(left, 4, 3, DIM);
-      fb.textShadow(this.goalText(), 4 + textWidth(left) + 10, 3, TEXT);
-      const day = `DAY ${Math.min(W.day, W.def.days)}/${W.def.days}`;
+      const ns = W.def.seasons.length;
+      const season = W.over ? 'OVER' : `SEASON ${W.season + 1}/${ns}`;
+      fb.textShadow(season, 4 + textWidth(left) + 10, 3, TEXT);
+      if (this.layingOut() && !this.phone) this.drawBudget(fb, 4 + textWidth(left) + 10 + textWidth(season) + 12, 3);
       const herd = `${W.herd.length}`;
-      let rx = FB_W - 4 - textWidth(day);
-      fb.textShadow(day, rx, 3, W.winter ? SNOW : TEXT);
-      rx -= textWidth(herd) + 12;
+      const rx = FB_W - 4 - textWidth(herd);
       fb.textShadow(herd, rx, 3, W.herd.length >= W.def.target ? YOU[3] : HUNT[3]);
-      // a tiny grazer beside the count
       blit(fb, HERD_ICON, rx - 11, 2, YOU);
       // the bottom bar
       fb.rect(0, 280, FB_W, 20, UI0);
       fb.rect(0, 280, FB_W, 1, UI1);
       const hover = this.touch ? null : this.buttonAt(this.mouse[0], this.mouse[1]);
+      const flash = ((this.frameNo >> 3) & 1) === 0;
       for (const b of this.buttons()) {
-        const on = (b.id === 'pause' && this.paused) || (b.id === 'fast' && this.fast) || (b.id === 'beam' && W.lamp.beam);
-        const fill = on ? UI3 : hover && hover.id === b.id ? UI2 : UI1;
-        fb.bevel(b.x, b.y, b.w, b.h, fill, on ? 12 : UI2, INK);
-        fb.text(b.label, b.x + 4, b.y + 3, on ? WHITE : TEXT);
-      }
-      // the water level, as a little gauge beside its buttons
-      const up = this.buttons().find((b) => b.id === 'up');
-      if (up) {
-        const gx = up.x - 4;
-        for (let l = 0; l < S.WATER_LEVELS; l++) fb.pset(gx, 295 - l * 2, l <= W.level ? WATER[3] : UI2);
+        const fill = b.on ? UI3 : b.hot ? 12 : hover && hover.id === b.id ? UI2 : UI1;
+        fb.bevel(b.x, b.y, b.w, b.h, fill, b.on ? 12 : UI2, INK);
+        if (flash && this.teachButton() === b.id) fb.frame(b.x - 1, b.y - 1, b.w + 2, b.h + 2, AMBER[3]);
+        fb.text(b.label, b.x + 4, b.y + 3, b.on || b.hot ? WHITE : TEXT);
       }
       if (this.paused && !this.card) fb.textCenter('PAUSED', FB_W >> 1, 120 + this.cut, AMBER[3]);
     }
 
+    // What the season being laid out or played does to which bodies: a stalker's jaw over the
+    // sizes it can eat, the cold over the sizes it freezes, a flood over the legs it drowns; a
+    // rock over the sizes that fit under it, a pool over the legs that can stand in it.
+    dangers() {
+      const W = this.W;
+      const s = W.over ? null : W.def.seasons[W.season];
+      const d = { jaw: -1, stalkLegs: -1, cold: false, flood: false };
+      if (s) {
+        for (const a of s.stalkers || []) { d.jaw = Math.max(d.jaw, a.jaw); d.stalkLegs = Math.max(d.stalkLegs, a.legs); }
+        d.cold = s.kind === 'winter';
+        d.flood = s.kind === 'flood';
+      }
+      for (const st of W.stalkers) { d.jaw = Math.max(d.jaw, st.jaw); d.stalkLegs = Math.max(d.stalkLegs, st.legs); }
+      if (!W.sw.jaw) d.jaw = d.jaw >= 0 ? S.MAXT : -1;
+      d.rock = W.layout.includes(S.ROCK);
+      d.pool = W.layout.includes(S.POOL);
+      return d;
+    }
     drawPanel() {
       const fb = this.fb, W = this.W;
       const y0 = 258;
       fb.rect(0, y0, FB_W, 22, UI0);
       fb.rect(0, y0, FB_W, 1, UI1);
       const tr = S.traits(W);
-      const hist = (label, x, counts, jawLine, ticks, snow = -1) => {
+      const D = this.dangers();
+      const legsFor = (reach) => Math.max(0, Math.ceil((reach - 3) / 2));
+      const hist = (label, x, counts, danger, marks) => {
         fb.text(label, x, y0 + 4, DIM);
         const bx = x + textWidth(label) + 4;
         const max = Math.max(4, ...counts);
         for (let v = 0; v <= S.MAXT; v++) {
-          const h = counts[v] ? Math.max(1, Math.round((counts[v] * 14) / max)) : 0;
+          const h = counts[v] ? Math.max(1, Math.round((counts[v] * 12) / max)) : 0;
           const xx = bx + v * 5;
           fb.rect(xx, y0 + 18, 4, 1, UI1);
+          const k = danger(v);
           if (h) {
-            const red = jawLine >= 0 && v <= jawLine, ice = !red && snow >= 0 && v < snow;
-            fb.rect(xx, y0 + 18 - h, 4, h, red ? HUNT[1] : ice ? WATER[1] : YOU[2]);
-            fb.rect(xx, y0 + 18 - h, 4, 1, red ? HUNT[3] : ice ? ICE : YOU[3]);
+            const body = k === 'red' ? HUNT[1] : k === 'ice' ? WATER[1] : k === 'sink' ? WATER[0] : YOU[2];
+            const cap = k === 'red' ? HUNT[3] : k === 'ice' ? ICE : k === 'sink' ? WATER[2] : YOU[3];
+            fb.rect(xx, y0 + 18 - h, 4, h, body);
+            fb.rect(xx, y0 + 18 - h, 4, 1, cap);
           }
-          if (ticks === v) { fb.rect(xx, y0 + 1, 4, 3, INK); fb.rect(xx + 1, y0 + 1, 2, 2, HUNT[2]); fb.pset(xx + 3, y0 + 3, WHITE); }
-          if (snow === v) { fb.pset(xx + 1, y0 + 1, SNOW); fb.pset(xx + 2, y0 + 2, SNOW); fb.pset(xx + 1, y0 + 3, SNOW); fb.pset(xx, y0 + 2, SNOW); fb.pset(xx + 2, y0 + 1, ICE); fb.pset(xx, y0 + 3, ICE); }
         }
+        // marks under the columns: [from, to, colour]
+        for (const [a, b, c] of marks) fb.rect(bx + a * 5, y0 + 20, (b - a + 1) * 5 - 1, 1, c);
         return bx + (S.MAXT + 1) * 5;
       };
-      // bars at or under a danger line are drawn dark: under the biggest stalker jaw, and (in or
-      // just before winter) under the bulk the cold spares
-      const cold = W.def.winter && W.t / S.DAY >= W.def.winter[0] - 3 && W.day < W.def.winter[1];
-      let x = hist('LEGS', 4, tr.legs, -1, tr.stalkLegs);
-      x = hist('BULK', x + 8, tr.bulk, W.sw.jaw ? tr.stalkJaw : -1, W.sw.jaw ? tr.stalkJaw : -1, cold ? S.COLD_BULK : -1);
-      // deaths, by cause
+      const sizeMarks = [], legMarks = [];
+      if (D.pool && W.sw.wade) legMarks.push([legsFor(S.POOL_D + 1), S.MAXT, WATER[3]]);
+      let x = hist('SIZE', 4, tr.size, (v) => (D.jaw >= 0 && v <= D.jaw ? 'red' : D.cold && W.sw.cold && v < S.COLD_SIZE ? 'ice' : ''), sizeMarks);
+      x = hist('LEGS', x + 8, tr.legs, (v) => (D.flood && W.sw.wade && 3 + 2 * v < S.FLOOD_H ? 'sink' : ''), legMarks);
+      // deaths this season, by cause
       x += 10;
-      const d = W.deaths;
+      const d = W.seasonDeaths;
       const tally = [[SKULL, GRAY, d.starved], [BONE, [HUNT[1], HUNT[2], HUNT[3], HUNT[3]], d.eaten], [BUBBLE, [WATER[2], WATER[2], WATER[3], WATER[3]], d.drowned], [FLAKE, [ICE, ICE, SNOW, SNOW], d.frozen]];
       for (const [spr, ramp, n] of tally) {
-        blit(fb, spr, x, y0 + 4, ramp);
+        blit(fb, spr, x, y0 + 7, ramp);
         const s = String(n);
-        fb.text(s, x + 9, y0 + 4, n ? TEXT : UI2);
-        x += 11 + textWidth(s) + 6;
+        fb.text(s, x + 9, y0 + 7, n ? TEXT : UI2);
+        x += 11 + textWidth(s) + 5;
       }
       const gen = `GEN ${W.maxGen}`;
-      fb.text(gen, FB_W - 4 - textWidth(gen), y0 + 4, DIM);
-      const st = `${W.stalkers.length}`;
-      const sx = FB_W - 4 - textWidth(gen) - 12 - textWidth(st);
-      blit(fb, MINI_STALKER, sx - 13, y0 + 5, HUNT);
-      fb.text(st, sx, y0 + 4, W.stalkers.length ? HUNT[3] : UI2);
+      fb.text(gen, FB_W - 4 - textWidth(gen), y0 + 7, DIM);
     }
 
     panel(x, y, w, h) {
       this.fb.dither(0, 14, FB_W, 244, INK);
       this.fb.bevel(x, y, w, h, UI0, UI2, UI1);
     }
+    deathRow(d, x, y, step) {
+      const fb = this.fb;
+      for (const [spr, ramp, n] of [[SKULL, GRAY, d.starved], [BONE, [HUNT[1], HUNT[2], HUNT[3], HUNT[3]], d.eaten], [BUBBLE, [WATER[2], WATER[2], WATER[3], WATER[3]], d.drowned], [FLAKE, [ICE, ICE, SNOW, SNOW], d.frozen]]) {
+        blit(fb, spr, x, y + 1, ramp);
+        fb.text(String(n), x + 9, y, n ? TEXT : UI2);
+        x += step;
+      }
+    }
     drawCard() {
       const fb = this.fb, W = this.W, c = this.card;
       const cx = FB_W >> 1;
+      const cy = 70 + (this.cut >> 1);
+      const hint = this.touch ? 'TAP TO GO ON' : 'CLICK OR ENTER';
       if (c.kind === 'scenario') {
-        const n = W.def.stalkers.length + (W.def.winter ? 1 : 0) + (W.def.flood ? 1 : 0);
-        const h = 92 + n * 10;
-        this.panel(70, 80, 260, h);
-        fb.textCenter(this.scenario === 0 ? 'SELECTION' : `${this.scenario + 1}/${S.SCENARIOS.length}`, cx, 90, this.scenario === 0 ? YOU[3] : DIM);
-        fb.textCenter(W.def.name, cx, 106, TEXT);
-        fb.textCenter(this.goalText(), cx, 122, AMBER[3]);
-        this.drawForecast(96, 140);
-        fb.textCenter(this.touch ? 'TAP TO START' : 'CLICK OR ENTER TO START', cx, 80 + h - 18, DIM);
+        const n = W.def.seasons.length;
+        const bw = n * 68 + 20;
+        this.panel(Math.min(70, cx - (bw >> 1)), cy, Math.max(260, bw), 110);
+        fb.textCenter(this.scenario === 0 ? 'SELECTION' : `${this.scenario + 1}/${S.SCENARIOS.length}`, cx, cy + 10, this.scenario === 0 ? YOU[3] : DIM);
+        fb.textCenter(W.def.name, cx, cy + 24, TEXT);
+        fb.textCenter(`KEEP ${W.def.target} ALIVE TO THE END`, cx, cy + 38, AMBER[3]);
+        this.drawForecast(cx - ((n * 68 - 4) >> 1), cy + 52, true);
+        fb.textCenter(this.touch ? 'TAP TO START' : 'CLICK OR ENTER TO START', cx, cy + 94, DIM);
+        return;
+      }
+      if (c.kind === 'season') {
+        const h = W.history[W.history.length - 1];
+        this.panel(90, cy + 10, 220, 82);
+        fb.textCenter(`END OF SEASON ${h.season + 1}`, cx, cy + 20, TEXT);
+        fb.textCenter(`${h.start.n} → ${h.n} ALIVE`, cx, cy + 34, h.n >= h.start.n ? YOU[3] : HUNT[3]);
+        this.deathRow(h.deaths, 112, cy + 48, 48);
+        const f = (v) => v.toFixed(1);
+        fb.text('SIZE', 108, cy + 62, DIM); fb.text(`${f(h.start.size)} → ${f(h.size)}`, 136, cy + 62, TEXT);
+        fb.text('LEGS', 210, cy + 62, DIM); fb.text(`${f(h.start.legs)} → ${f(h.legs)}`, 238, cy + 62, TEXT);
+        fb.textCenter(hint, cx, cy + 76, DIM);
         return;
       }
       if (c.kind === 'result') {
         const ok = W.over === 'win';
-        this.panel(60, 82, 280, 136);
+        this.panel(60, 82, 280, 140);
         const head = ok ? 'THE LINE LIVES' : W.why === 'extinct' ? 'THE LINE IS GONE' : 'TOO FEW LEFT';
         fb.textCenter(head, cx, 92, ok ? YOU[3] : HUNT[3]);
-        fb.textCenter(`${W.herd.length} ALIVE, ${W.def.target} NEEDED   GEN ${W.maxGen}`, cx, 108, TEXT);
-        // how the line changed: start -> end
-        const a = this.startTraits;
-        const legs = S.meanOf(W.herd, 'legs'), bulk = S.meanOf(W.herd, 'bulk');
-        const fmt = (v) => v.toFixed(1);
-        fb.text('LEGS', 96, 126, DIM); fb.text(`${fmt(a.legs)} → ${W.herd.length ? fmt(legs) : '-'}`, 128, 126, TEXT);
-        fb.text('BULK', 210, 126, DIM); fb.text(`${fmt(a.bulk)} → ${W.herd.length ? fmt(bulk) : '-'}`, 242, 126, TEXT);
-        // deaths by cause
-        const d = W.deaths;
-        let x = 92;
-        for (const [spr, ramp, n] of [[SKULL, GRAY, d.starved], [BONE, [HUNT[1], HUNT[2], HUNT[3], HUNT[3]], d.eaten], [BUBBLE, [WATER[2], WATER[2], WATER[3], WATER[3]], d.drowned], [FLAKE, [ICE, ICE, SNOW, SNOW], d.frozen]]) {
-          blit(fb, spr, x, 146, ramp);
-          fb.text(String(n), x + 8, 145, n ? TEXT : UI2);
-          x += 56;
+        fb.textCenter(`${W.herd.length} ALIVE, ${W.def.target} NEEDED   GEN ${W.maxGen}`, cx, 106, TEXT);
+        // each season: its icon, how many came through, and what killed the rest
+        let y = 120;
+        for (const h of W.history) {
+          this.kindIcon(fb, h.kind, 74, y);
+          fb.text(`${h.start.n}→${h.n}`, 86, y, h.n >= h.start.n ? TEXT : HUNT[3]);
+          this.deathRow(h.deaths, 146, y, 44);
+          y += 10;
         }
         const hover = this.touch ? null : this.mouse;
         for (const b of this.resultButtons()) {
@@ -1064,7 +1210,7 @@ const Selection = (() => {
           const name = S.SCENARIOS.find((s) => s.id === r.scenario).name;
           fb.text(name, 70, y, TEXT);
           fb.text(r.outcome === 'win' ? 'LIVED' : r.why === 'extinct' ? 'GONE' : 'TOO FEW', 174, y, r.outcome === 'win' ? YOU[3] : HUNT[3]);
-          fb.text(`L${r.legs.toFixed(1)} B${r.bulk.toFixed(1)}`, 250, y, DIM);
+          fb.text(`${r.herd}/${r.target}`, 250, y, DIM);
           y += 11;
         }
         fb.textCenter('KEEP IT, CHANGE IT OR DROP IT?', cx, 188, DIM);
@@ -1133,7 +1279,7 @@ const Selection = (() => {
         }
         return { px: p, w, h };
       },
-      pause: () => { if (!g.card && !g.feedback) g.paused = true; },
+      pause: () => { if (!g.card && !g.feedback && g.W.phase === 'run') g.paused = true; },
       typing: () => g.typing(),
       setNote: (t) => g.setNote(t),
       setTouch: (on) => { g.touch = !!on; },

@@ -1,270 +1,197 @@
-// Bots that play Selection's real simulation headless, for the gates. They see what a player
-// sees through the glass: every creature, its shape (legs, bulk, jaw), the water and the lamp.
+// Bots that play Selection's real simulation headless, for the gates. Before each season a bot
+// lays out the floor (at most three slots changed), then the season runs with no input, as it
+// does for the player.
 //
 //   node bots/bots.js                 write every trace to traces/ and print a summary
 //   node bots/bots.js --summary       only the summary
+//   node bots/bots.js --part=0/2      run every other game (for two processes at once)
 'use strict';
 const path = require('path');
 const S = require('../web-js/sim.js');
 const { Trace } = require('../../autopilot/gates/trace.js');
 
-const T = (W) => Math.round((W.t / S.TICKS) * 10) / 10;
-const LEVERS = ['lamp', 'beam', 'water'];
-const MECHANICS = ['sight', 'refuge', 'jaw', 'cold', 'inherit'];
+const LEVERS = ['plot', 'pool'];
+const MECHANICS = ['wade', 'jaw', 'cold', 'inherit'];
+const KIND_OF = { plot: S.PLOT, rock: S.ROCK, pool: S.POOL };
+const LETTER = { plot: 'P', rock: 'R', pool: 'W' };
+// Seconds a player spends laying out a season, for the trace's clock: the season itself is
+// timed by the simulation.
+const LAYOUT_S = 8;
 
-// ---- what a player reads off the glass ---------------------------------------------------------
-function median(a) { if (!a.length) return 0; const b = a.slice().sort((p, q) => p - q); return b[b.length >> 1]; }
-function look(W) {
-  const xs = W.herd.map((g) => S.px(g.x));
-  const hx = median(xs);
-  const reach = median(W.herd.map((g) => S.reachG(g)));
-  const bulk = median(W.herd.map((g) => g.bulk));
-  const full = median(W.herd.map((g) => (g.e10 * 100) / S.maxE(g)));
-  const st = W.stalkers.map((s) => ({ x: S.px(s.x), reach: S.reachS(s), jaw: s.jaw, hunting: s.state === 'hunt' }));
-  const near = st.filter((s) => Math.abs(s.x - hx) < 90);
-  const killers = st.filter((s) => !W.sw.jaw || s.jaw >= bulk);
-  const nearKillers = near.filter((s) => !W.sw.jaw || s.jaw >= bulk);
-  const sReach = st.reduce((m, s) => Math.max(m, s.reach), 0);
-  const day = W.t / S.DAY;
-  const def = W.def;
-  const winterSoon = def.winter && day >= def.winter[0] - 3 && day < def.winter[1];
-  const floodSoon = def.flood && day >= def.flood[0] - 4 && day < def.flood[1];
-  return { hx, reach, bulk, full, st, near, killers, nearKillers, sReach, day, winterSoon, floodSoon };
+// Simple layouts, one letter a slot: plots (P), rocks (R), pools (W), bare floor (.).
+const ARCH = ['PPPPPPPP', 'P.P.P.P.', 'PPWPPWPP', 'WPPPPPPW', 'PWPWPWPW', 'PPPWWPPP', 'PWPPPPWP', 'WWPPPPWW',
+  'PPPPPPWW', 'WWPPPPPP', 'PWPPWPPW', 'PPP..PPP'];
+
+function runSeason(W) { S.begin(W); while (W.phase === 'run' && !W.over) S.step(W); }
+
+// What a season is about, as a player reads it off the forecast.
+function seasonKey(def, i) {
+  const s = def.seasons[i];
+  if (!s) return 'end';
+  const lines = (s.stalkers || []).map((a) => `${a.line}${a.from ? 'R' : 'L'}`).join('+');
+  return s.kind + (lines ? '+' + lines : '');
 }
-// The water level whose deepest point a stalker can't stand in, but the herd can.
 
 // ---- the bots ----------------------------------------------------------------------------------
-// Each is a function (W, mem, tr, levers) called every step; it acts through the sim's controls
-// and records each choice in the trace.
-function idleBot() {}
+// Each returns the layout it wants this season (a string); the harness applies it within the
+// change budget.
+function idleBot(W) { return S.layoutString(W.layout); }
 
-function randomBot(W, mem, tr) {
-  if (W.t < (mem.next || 0)) return;
-  const r = W.rand;
-  mem.next = W.t + 60 + (r() % 240);
-  const pick = r() % 3;
-  if (pick === 0) { const x = S.LEFT + (r() % (S.RIGHT - S.LEFT)); S.setLamp(W, x); tr.decision(T(W), { choice: 'lamp-random', lever: 'lamp', situation: 'random' }); }
-  else if (pick === 1) { S.setBeam(W, r() & 1); tr.decision(T(W), { choice: `beam-${W.lamp.beam}`, lever: 'beam', situation: 'random' }); }
-  else { S.setWater(W, r() % S.WATER_LEVELS); tr.decision(T(W), { choice: `water-${W.level}`, lever: 'water', situation: 'random' }); }
+function randomBot(W) {
+  const L = W.layout.slice();
+  for (let k = 0; k < S.CHANGES; k++) L[S.rnd(W) % S.SLOTS] = S.rnd(W) % 4;
+  return S.layoutString(L);
 }
 
-// One plan, the same in every scenario, with one beam and one water level: the lamp either
-// follows the herd or is set once on it and left there (Henry won Big Jaws that way, 2026-12-04).
-// One bot for each simple plan the three controls allow; the gate holds the best of them.
-function fixedPlan(beam, water, park = false) {
-  return function fixedBot(W, mem, tr) {
-    if (!mem.set) {
-      mem.set = true;
-      S.setBeam(W, beam);
-      if (water !== null) S.setWater(W, water);
-      tr.decision(T(W), { choice: `plan-b${beam}-w${water}`, lever: 'beam', situation: 'start' });
+// One layout, aimed at from the start and then left alone.
+function fixedPlan(target) { return () => target; }
+
+// Looks ahead: for each simple layout (and the one in place), plays this season and the next on a
+// copy of the tank with fresh dice, and keeps the one that leaves the most alive. It sees what a
+// player sees: the herd, the floor and the forecast.
+function adaptiveBot(W, mem, levers) {
+  const allowed = (s) => Array.from(s).every((c, i) => c === '.' || W.layout[i] === S.parseLayout(c)[0] || LEVERS.some((l) => levers.includes(l) && LETTER[l] === c));
+  const here = S.layoutString(W.layout);
+  const seen = new Set();
+  let best = here, bv = -1e9;
+  for (const c of [here, ...ARCH]) {
+    if (!allowed(c)) continue;
+    const X0 = S.clone(W);
+    S.applyLayout(X0, c);
+    const reached = S.layoutString(X0.layout);
+    if (seen.has(reached)) continue;
+    seen.add(reached);
+    let v = 0;
+    for (let r = 0; r < 2; r++) {
+      const X = S.clone(W);
+      X.rs = (W.rs ^ (0x9e3779b9 * (r + 1 + W.season * 7))) >>> 0 || 1;
+      for (let h = 0; h < 2 && !X.over; h++) { S.applyLayout(X, c); runSeason(X); }
+      v += X.why === 'extinct' ? -50 : X.herd.length;
     }
-    if (park) {
-      if (!mem.parked && W.t >= 30) { mem.parked = true; S.setLamp(W, look(W).hx); }
-    } else if (W.t % 15 === 0) {
-      const { hx } = look(W);
-      S.setLamp(W, hx);
-    }
-  };
+    if (v > bv) { bv = v; best = reached; }
+  }
+  return best;
 }
 
-// The adapting bot reads the glass and the forecast of arrivals. It walls stalkers off with deep
-// water when they're across the pool, leads the herd across (water down, lamp ahead) before a
-// wave lands on its side, draws stalkers off with the light when they're among the herd, narrows
-// the beam for winter, and moves the herd onto high ground before a flood.
-function maxDepth(level) { return 2 + 4 * level; }
-function wallLevel(reach) { for (let l = 0; l < S.WATER_LEVELS; l++) if (maxDepth(l) > reach + 1) return l; return S.WATER_LEVELS - 1; }
-function pct(a, q) { if (!a.length) return 0; const b = a.slice().sort((p, r) => p - r); return b[Math.min(b.length - 1, Math.floor(b.length * q))]; }
-function goodBot(W, mem, tr, levers) {
-  const has = (l) => levers.includes(l);
-  if (W.t % 15 !== 0) return;
-  const L = look(W);
-  const side = (x) => (x < 200 ? 0 : 1);
-  const herdSide = side(L.hx);
-  const def = W.def;
-  const pending = def.stalkers.filter((s, i) => !W.spawned[i]);
-  const soon = pending.filter((s) => s.day - L.day <= 2.5).filter((s) => !W.sw.jaw || s.jaw[1] >= L.bulk);
-  const hereK = L.killers.filter((s) => side(s.x) === herdSide);
-  const thereK = L.killers.filter((s) => side(s.x) !== herdSide);
-  const soonHere = soon.filter((s) => s.from === herdSide);
-  const reachAll = Math.max(L.sReach, ...soon.map((s) => 3 + 2 * s.legs[1]), 0);
-  const reaches = W.herd.map((g) => S.reachG(g));
-  const tallReach = pct(reaches, 0.6);
-  const tall = tallReach > L.sReach + 2;
-  // what's coming that only a trait can answer
-  const bigJawsAhead = pending.some((s) => s.jaw[0] >= 6) ;
-  const winterAhead = def.winter && L.day < def.winter[0];
-  let mode, lampX = L.hx, beam = W.lamp.beam, water = W.level;
-  // the dim beam hides the herd only if stalkers hunt by the light; otherwise feed them well
-  const hide = W.sw.sight ? 0 : 1;
-  const shelf = def.terrain === 'shelf';
-  const lead = (to) => (L.full < 30 ? L.hx : to > L.hx ? Math.min(to, L.hx + 40) : Math.max(to, L.hx - 40));
-  if (L.floodSoon && shelf && thereK.length && herdSide === 0) {
-    mode = 'wall'; water = wallLevel(reachAll); beam = 1;   // starve them out before crossing
-  } else if (L.floodSoon && shelf) {
-    const onShelf = W.herd.filter((g) => S.px(g.x) >= 300).length;
-    if (onShelf * 3 < W.herd.length * 2) { mode = 'cross-shelf'; lampX = lead(350); water = 0; beam = 1; }
-    else { mode = 'shelf'; lampX = 350; beam = 1; if (!W.flooding) water = thereK.length ? wallLevel(reachAll) : 2; }
-  } else if (hereK.length && L.killers.every((s) => s.jaw <= L.bulk + 1) && !bigJawsAhead) {
-    // small jaws: feed rich and bright so the bigger ones breed; they shrug the bites off
-    mode = 'outgrow'; beam = 1;
-  } else if (hereK.length && thereK.length || (hereK.length && tall)) {
-    // among stalkers: stand where they can't, keep the light dim
-    mode = 'refuge'; beam = hide;
-    lampX = herdSide ? 272 : 128;   // feed them beside the deep water
-    water = wallLevel(L.sReach);
-    if (S.WATER_LEVELS - 1 > water && maxDepth(water) <= L.sReach + 3) water++;
-  } else if (soonHere.length && !hereK.length && !thereK.length && !bigJawsAhead) {
-    mode = 'cross'; lampX = lead(herdSide ? 80 : 320); water = 0; beam = 1;
-  } else if (thereK.length && !hereK.length) {
-    mode = 'wall'; water = wallLevel(reachAll); beam = 1;
-  } else if (hereK.length) {
-    const near = hereK.filter((s) => Math.abs(s.x - L.hx) < 90);
-    if (near.length && L.full > 35 && W.sw.sight) {
-      mode = 'lure';
-      const sx = median(near.map((s) => s.x));
-      const dir = sx >= L.hx ? 1 : -1;
-      lampX = Math.max(S.LEFT, Math.min(S.RIGHT, sx + dir * 70));
-      if (Math.abs(lampX - L.hx) < 60) lampX = L.hx - dir * 100;
-    } else mode = 'feed-wary';
-    beam = hide;
-  } else if (bigJawsAhead) {
-    // breed legs: light on the far bank, water just deep enough that only the taller ones wade
-    // across to it; once most are over and fed, do it again the other way, a little deeper
-    mode = 'breed-legs';
-    if (mem.breedTo === undefined) { mem.breedTo = herdSide ? 0 : 1; mem.breedLevel = 2; }
-    const over = W.herd.filter((g) => side(S.px(g.x)) === mem.breedTo);
-    const overFull = median(over.map((g) => (g.e10 * 100) / S.maxE(g)));
-    if (over.length * 10 >= W.herd.length * 7 && overFull > 60 && L.day < 4) {
-      mem.breedTo = 1 - mem.breedTo;
-      mem.breedLevel = Math.min(S.WATER_LEVELS - 1, mem.breedLevel + 1);
-    }
-    water = mem.breedLevel;
-    beam = 1;
-    const stay = W.herd.filter((g) => side(S.px(g.x)) !== mem.breedTo);
-    const edge = mem.breedTo ? 132 : 268, far = mem.breedTo ? 270 : 130;
-    const stayX = median(stay.map((g) => S.px(g.x)));
-    if (L.full < 35 && stay.length > over.length) { lampX = L.hx; mode = 'breed-legs:feed'; }
-    else if (stay.length > over.length && Math.abs(stayX - edge) > 30) { lampX = lead(edge); mode = 'breed-legs:to-edge'; }
-    else { lampX = over.length >= 3 ? Math.max(far - 20, Math.min(far + 20, median(over.map((g) => S.px(g.x))))) : far; mode = `breed-legs:across-${mem.breedTo}`; }
-  } else if (winterAhead || W.winter) {
-    mode = 'breed-bulk'; beam = 1; water = Math.min(water, 3);
-  } else {
-    mode = 'feed'; beam = 1;
-  }
-  const situation = `${def.id}:${mode}:${W.winter ? 'winter' : W.flooding ? 'flood' : 'plain'}:${tall ? 'tall' : 'short'}`;
-  const arrived = W.spawned.filter(Boolean).length;
-  const fresh = arrived !== (mem.arrived || 0);
-  mem.arrived = arrived;
-  if (has('lamp')) {
-    if (mode !== mem.mode || fresh) tr.decision(T(W), { choice: `lamp-${mode}`, lever: 'lamp', situation });
-    else if (Math.abs(lampX - W.lamp.target) > 8) tr.decision(T(W), { choice: 'lamp-follow', lever: 'lamp', situation, forced: true });
-    S.setLamp(W, lampX);
-  }
-  mem.mode = mode;
-  // a plan playing out with nothing to adjust: the player watches the line change
-  mem.watching = ['feed', 'outgrow', 'wall', 'breed-bulk', 'shelf', 'refuge'].includes(mode);
-  if (has('beam') && beam !== W.lamp.beam) { S.setBeam(W, beam); tr.decision(T(W), { choice: `beam-${beam ? 'narrow' : 'wide'}`, lever: 'beam', situation }); }
-  if (has('water') && water !== W.level) { S.setWater(W, water); tr.decision(T(W), { choice: `water-${water}`, lever: 'water', situation }); }
+// Plays the guided first season as it teaches (a plot where the arrow points), then plays on.
+function newcomerBot(W, mem, levers) {
+  if (W.scenarioIndex === 0 && W.season === 0) return 'PP.P.P..';
+  if (W.scenarioIndex === 0 && W.season === 1) return 'PP.P.PW.';
+  return adaptiveBot(W, mem, levers);
 }
 
-// Plays the guided first minute as it teaches (move the lamp onto the herd), then plays on.
-function newcomerBot(W, mem, tr, levers) {
-  if (W.scenarioIndex === 0 && !mem.taught) {
-    mem.read = (mem.read || 0) + 1;
-    if (mem.read < 90) return; // reading the screen
-    const { hx } = look(W);
-    S.setLamp(W, hx);
-    tr.decision(T(W), { choice: 'lamp-onto-herd', lever: 'lamp', situation: 'teach' });
-    mem.taught = true;
-    return;
-  }
-  goodBot(W, mem, tr, levers);
-}
-
-const FIXED = {
-  'fixed-wide': fixedPlan(0, null), 'fixed-narrow': fixedPlan(1, null),
-  'fixed-wide-deep': fixedPlan(0, 6), 'fixed-narrow-deep': fixedPlan(1, 6),
-  'fixed-wide-dry': fixedPlan(0, 0), 'fixed-narrow-dry': fixedPlan(1, 0),
-  'fixed-once-wide': fixedPlan(0, null, true), 'fixed-once-narrow': fixedPlan(1, null, true),
-  'fixed-once-wide-deep': fixedPlan(0, 6, true), 'fixed-once-narrow-deep': fixedPlan(1, 6, true),
-  'fixed-once-wide-dry': fixedPlan(0, 0, true), 'fixed-once-narrow-dry': fixedPlan(1, 0, true),
-};
-const BOTS = { idle: idleBot, random: randomBot, ...FIXED, good: goodBot, adaptive: goodBot, newcomer: newcomerBot };
+const FIXED = {};
+for (const a of ARCH) FIXED[`fixed-once-${a.replace(/\./g, '_')}`] = fixedPlan(a);
+const BOTS = { idle: idleBot, random: randomBot, ...FIXED, adaptive: adaptiveBot, newcomer: newcomerBot };
 
 // ---- one game --------------------------------------------------------------------------------
 function play(bot, scenario, seed, { leversOff = [], mechanicsOff = [] } = {}) {
   const switches = {};
   for (const m of mechanicsOff) switches[m] = false;
   const W = S.create(scenario, seed, switches);
-  const tr = new Trace({ game: 'selection', bot, seed, scenario: S.SCENARIOS[scenario].id, levers_off: leversOff, mechanics_off: mechanicsOff });
+  const def = W.def;
+  const tr = new Trace({ game: 'selection', bot, seed, scenario: def.id, levers_off: leversOff, mechanics_off: mechanicsOff });
   const levers = LEVERS.filter((l) => !leversOff.includes(l));
   const mem = {};
   const seen = new Set();
   let core = false;
-  const rule = (name) => { if (!seen.has('r:' + name)) { seen.add('r:' + name); tr.rule(T(W), name); } };
-  const mech = (name) => { const k = 'm:' + name + ':' + (W.t >> 5); if (!seen.has(k)) { seen.add(k); tr.mechanic(T(W), name); } };
-  let grew = false, watching = false;
+  let laid = 0;   // layout phases so far
+  const T = () => Math.round(((W.t / S.TICKS) + laid * LAYOUT_S) * 10) / 10;
+  const rule = (name) => { if (!seen.has('r:' + name)) { seen.add('r:' + name); tr.rule(T(), name); } };
+  const mech = (name) => { const k = 'm:' + name + ':' + (W.t >> 6); if (!seen.has(k)) { seen.add(k); tr.mechanic(T(), name); } };
+  const plan = [];
   while (!W.over) {
-    // The page holds the world still in the guided minute until the lamp first moves.
-    if (bot === 'newcomer' && scenario === 0) W.hold = !mem.taught;
-    BOTS[bot](W, mem, tr, levers);
-    if (!!mem.watching !== watching) { watching = !!mem.watching; tr.watch(T(W), watching ? 'start' : 'end'); }
-    S.step(W);
-    if (!grew && !W.hold) {
-      for (const g of W.herd) if (g.eating) { grew = true; rule('light-grows-food'); break; }
+    // the layout phase: read the forecast and the herd, change up to three slots
+    const t0 = T();
+    const before = W.layout.slice();
+    let want = BOTS[bot](W, mem, levers);
+    // a lever taken away: those slots can't be placed
+    want = Array.from(want).map((c, i) => (LEVERS.some((l) => !levers.includes(l) && LETTER[l] === c) && before[i] !== S.parseLayout(c)[0] ? '.PRW'[before[i]] : c)).join('');
+    S.applyLayout(W, want);
+    const situation = `${def.id}:${seasonKey(def, W.season)}>${seasonKey(def, W.season + 1)}`;
+    // one decision per kind of feature placed this season (where the plots go, where the pools go)
+    const placed = {};
+    for (let i = 0; i < S.SLOTS; i++) {
+      if (W.layout[i] === before[i]) continue;
+      (placed[S.KINDS[W.layout[i]]] ||= []).push(i);
     }
-    for (const e of S.takeEvents(W)) {
-      if (e.k === 'birth') { rule('young-like-parents'); if (e.gen >= 2) mech('inherit'); }
-      if (e.k === 'spot') { rule('stalkers-hunt'); mech('sight'); if (!core) { core = true; tr.core(T(W)); } }
-      if (e.k === 'block') mech('jaw');
-      if (e.k === 'refuge') mech('refuge');
-      if (e.k === 'death' && e.cause === 'frozen') mech('cold');
+    let n = 0;
+    for (const [kind, slots] of Object.entries(placed)) {
+      n++;
+      tr.decision(t0 + n * 2, { choice: `${kind}@${slots.join('')}`, lever: kind === 'empty' ? 'clear' : kind, situation });
     }
+    if (!n) tr.decision(t0 + 2, { choice: 'keep', lever: 'keep', situation });
+    plan.push(S.layoutString(W.layout));
+    laid++;
+    // the season: nothing to do but watch
+    tr.watch(T(), 'start');
+    S.begin(W);
+    while (W.phase === 'run' && !W.over) {
+      S.step(W);
+      for (const e of S.takeEvents(W)) {
+        if (e.k === 'birth') { rule('young-like-parents'); if (e.gen >= 2) mech('inherit'); if (!core) { core = true; tr.core(T()); } }
+        if (e.k === 'spot') rule('stalkers-hunt');
+        if (e.k === 'hide') mech('hide');
+        if (e.k === 'block') mech('jaw');
+        if (e.k === 'refuge') mech('wade');
+        if (e.k === 'death' && e.cause === 'frozen') mech('cold');
+      }
+      for (const g of W.herd) if (g.eating && !seen.has('r:plots-grow-food')) rule('plots-grow-food');
+    }
+    tr.watch(T(), 'end');
   }
-  if (watching) tr.watch(T(W), 'end');
   const outcome = W.over === 'win' ? 'win' : 'loss';
-  const tl = S.traits(W);
-  tr.result(T(W), outcome, { score: W.herd.length, why: W.why, gen: W.maxGen, deaths: W.deaths,
-    legs: +S.meanOf(W.herd, 'legs').toFixed(2), bulk: +S.meanOf(W.herd, 'bulk').toFixed(2), stalkers: W.stalkers.length, stalkJaw: tl.stalkJaw });
-  return { tr, W };
+  tr.result(T(), outcome, { score: W.herd.length, why: W.why, gen: W.maxGen, deaths: W.deaths, plan: plan.join('>'),
+    legs: +S.meanOf(W.herd, 'legs').toFixed(2), size: +S.meanOf(W.herd, 'size').toFixed(2), stalkers: W.stalkers.length });
+  return { tr, W, plan };
 }
 
-module.exports = { play, BOTS, LEVERS, MECHANICS, look };
+module.exports = { play, BOTS, LEVERS, MECHANICS, ARCH };
 
 // ---- all the traces the gates read -----------------------------------------------------------
 if (require.main === module) {
   const summaryOnly = process.argv.includes('--summary');
   const only = process.argv.find((a) => a.startsWith('--bots='));
+  const part = (process.argv.find((a) => a.startsWith('--part=')) || '--part=0/1').slice(7).split('/').map(Number);
   const out = path.join(__dirname, '..', 'traces');
   const fs = require('fs');
-  if (!summaryOnly) { fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true }); }
-  const SEEDS = +(process.env.SEEDS || 16);
+  if (!summaryOnly && part[0] === 0 && !process.argv.includes('--keep')) { fs.rmSync(out, { recursive: true, force: true }); }
+  fs.mkdirSync(out, { recursive: true });
+  const SEEDS = +(process.env.SEEDS || 12);
   const runs = [];
-  const add = (bot, opts = {}) => {
-    for (let sc = 0; sc < S.SCENARIOS.length; sc++) for (let seed = 1; seed <= SEEDS; seed++) runs.push({ bot, sc, seed, opts });
+  const add = (bot, opts = {}, seeds = SEEDS) => {
+    for (let sc = 0; sc < S.SCENARIOS.length; sc++) for (let seed = 1; seed <= seeds; seed++) runs.push({ bot, sc, seed, opts });
   };
-  const bots = only ? only.slice(7).split(',') : ['idle', 'random', ...Object.keys(FIXED), 'good', 'adaptive', 'newcomer'];
+  const bots = only ? only.slice(7).split(',') : ['idle', 'random', ...Object.keys(FIXED), 'adaptive', 'newcomer'];
   for (const bot of bots) add(bot);
   if (!only || process.argv.includes('--switches')) {
-    for (const l of LEVERS) add('good', { leversOff: [l] });
-    for (const m of MECHANICS) add('good', { mechanicsOff: [m] });
+    for (const l of LEVERS) add('adaptive', { leversOff: [l] });
+    for (const m of MECHANICS) add('adaptive', { mechanicsOff: [m] });
   }
   const table = {};
-  for (const r of runs) {
-    if (r.bot === 'newcomer' && r.sc > 0) continue;
+  runs.forEach((r, k) => {
+    if (k % part[1] !== part[0]) return;
+    if (r.bot === 'newcomer' && r.sc > 0) return;
     const { tr, W } = play(r.bot, r.sc, r.seed, r.opts);
     const label = r.bot + (r.opts.leversOff ? ' -' + r.opts.leversOff.join(',') : '') + (r.opts.mechanicsOff ? ' ~' + r.opts.mechanicsOff.join(',') : '');
-    const row = (table[label] ||= S.SCENARIOS.map(() => ({ win: 0, n: 0, score: 0, ext: 0, legs: 0, bulk: 0 })));
+    const row = (table[label] ||= S.SCENARIOS.map(() => ({ win: 0, n: 0, score: 0, ext: 0, legs: 0, size: 0 })));
     const c = row[r.sc];
     c.n++; c.score += W.herd.length;
     if (W.over === 'win') c.win++;
     if (W.why === 'extinct') c.ext++;
-    c.legs += S.meanOf(W.herd, 'legs'); c.bulk += S.meanOf(W.herd, 'bulk');
-    if (!summaryOnly) tr.save(path.join(out, `${label.replace(/[ ,~]+/g, '_')}-${S.SCENARIOS[r.sc].id}-${r.seed}.jsonl`));
-  }
-  console.log(''.padEnd(24), S.SCENARIOS.map((s) => s.id.padEnd(22)).join(''));
+    c.legs += S.meanOf(W.herd, 'legs'); c.size += S.meanOf(W.herd, 'size');
+    if (!summaryOnly) {
+      const file = (lab) => path.join(out, `${lab.replace(/[ ,~]+/g, '_')}-${S.SCENARIOS[r.sc].id}-${r.seed}.jsonl`);
+      tr.save(file(label));
+      // the adapting bot is also the "good" bot the lever and mechanic checks compare against
+      if (r.bot === 'adaptive') {
+        tr.events[0].bot = 'good';
+        tr.save(file(label.replace(/^adaptive/, 'good')));
+      }
+    }
+  });
+  console.log(''.padEnd(30), S.SCENARIOS.map((s) => s.id.padEnd(20)).join(''));
   for (const [label, row] of Object.entries(table)) {
-    console.log(label.padEnd(24), row.map((c) => (c.n ? `${c.win}/${c.n} x${c.ext} s${Math.round(c.score / c.n)} L${(c.legs / c.n).toFixed(1)} B${(c.bulk / c.n).toFixed(1)}` : '-').padEnd(22)).join(''));
+    console.log(label.padEnd(30), row.map((c) => (c.n ? `${c.win}/${c.n} x${c.ext} s${Math.round(c.score / c.n)} L${(c.legs / c.n).toFixed(1)} Z${(c.size / c.n).toFixed(1)}` : '-').padEnd(20)).join(''));
   }
 }
