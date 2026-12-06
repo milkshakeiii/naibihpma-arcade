@@ -177,6 +177,7 @@ const Selection = (() => {
   ]);
   const SKULL = grid(['.ccccc.', 'cdddddc', 'dkdkdkd', 'cdddddc', '.cdcdc.', '..c.c..', '.......']);
   const BONE = grid(['dd...dd', 'dcd.dcd', '.dcdcd.', '..dcd..', '.dcdcd.', 'dcd.dcd', 'dd...dd']);
+  const GRAVE = grid(['..ddd..', '.dcccd.', '.dckcd.', '.dcccd.', '.dckcd.', '.dcccd.', 'kkkkkkk']);
   const FLAKE = grid(['d..d..d', '.c.d.c.', '..cdc..', 'ddddddd', '..cdc..', '.c.d.c.', 'd..d..d']);
   const BUBBLE = grid(['.ddd...', 'd..cd..', 'd...d..', '.ddd.c.', '....cdc', '..c..c.', '.cdc...']);
   const LEAF = grid(['....dd.', '..dddc.', '.dddcc.', '.ddcc..', 'dcc....', 'c......', '.......']);
@@ -228,7 +229,8 @@ const Selection = (() => {
   const TOOLS = [
     { id: 'plot', kind: S.PLOT, key: '1', label: 'PLOT' },
     { id: 'pool', kind: S.POOL, key: '2', label: 'POOL' },
-    { id: 'clear', kind: S.EMPTY, key: '3', label: 'CLEAR' },
+    { id: 'pods', kind: S.TALL, key: '3', label: 'PODS' },
+    { id: 'clear', kind: S.EMPTY, key: '4', label: 'CLEAR' },
   ];
   const KIND_NAME = { calm: 'SPRING', winter: 'WINTER', flood: 'FLOOD', drought: 'DROUGHT' };
   // Where the teaching points: a plot in the middle, then a pool on the side the stalkers come from.
@@ -287,13 +289,12 @@ const Selection = (() => {
       const list = [];
       let y = 16;
       if (this.W.phase === 'layout' && !this.W.over) {
-        for (let i = 0; i < 2; i++) {
+        for (let i = 0; i < 4; i++) {
           const t = TOOLS[i];
           list.push({ id: t.id, label: t.label, x: x0 + (i & 1) * (half + 4), y, w: half, h: big, on: this.tool === t.kind });
+          if (i & 1) y += big + 4;
         }
-        y += big + 4;
-        list.push({ id: 'clear', label: 'CLEAR', x: x0, y, w: half, h: small, on: this.tool === S.EMPTY },
-          { id: 'reset', label: 'RESET', x: x0 + half + 4, y, w: half, h: small });
+        list.push({ id: 'reset', label: 'RESET', x: x0, y, w: cw, h: small });
         y += small + 5;
         list.push({ id: 'go', label: 'GO', x: x0, y, w: cw, h: big, hot: true });
         y += big + 5;
@@ -332,7 +333,7 @@ const Selection = (() => {
         f.text(b.label, b.x + ((b.w - textWidth(b.label)) >> 1), b.y + ((b.h - 7) >> 1), b.on || b.hot ? WHITE : TEXT);
       }
       if (this.W.phase === 'layout' && !this.W.over) this.drawBudget(f, FB_W + 4, 5);
-      else f.text(`SEASON ${this.W.season + 1}`, FB_W + 4, 5, DIM);
+      else f.text(this.W.over ? 'OVER' : `SEASON ${this.W.season + 1}`, FB_W + 4, 5, DIM);
       return f;
     }
 
@@ -377,7 +378,7 @@ const Selection = (() => {
       };
       if (this.W.phase === 'layout' && !this.W.over) {
         for (const t of TOOLS) add(t.id, `${t.key} ${t.label}`, 3, 0, { on: this.tool === t.kind });
-        x += 64;
+        x += 10;
         add('reset', '⌫ RESET', 4);
         add('go', 'ENTER GO', 4, 0, { hot: true });
         add('note', 'F NOTE');
@@ -689,18 +690,22 @@ const Selection = (() => {
       if (this.feedback) this.drawBar();
     }
 
-    lampOn(i) { return this.W.layout[i] === S.PLOT; }
+    lampOn(i) { return S.grows(this.W.layout[i]); }
     drawTank() {
       const fb = this.fb, W = this.W;
       const RAIL = this.railY, top = RAIL + 7;
       const g = W.ground;
       const lay = this.layingOut();
-      const winter = W.phase === 'run' && W.cur.kind === 'winter';
-      const dry = W.phase === 'run' && W.cur.kind === 'drought';
+      // while laying out, the floor already shows the coming season: frosted plots before a
+      // winter, and before a drought every plant no pool waters browning
+      const kind = W.over ? '' : W.phase === 'run' ? W.cur.kind : S.current(W).kind;
+      const winter = kind === 'winter', dry = kind === 'drought';
+      const running = W.phase === 'run';
       // the back wall, lit in a cone under each plot's lamp (dithered between shades; no blending)
       for (let x = 0; x < FB_W; x++) {
         const gy = g[x];
         const slot = x >= S.LEFT && x < S.RIGHT ? S.slotOf(x) : -1;
+        const wet = W.sw.water && W.wet[x >> 2] && slot >= 0 && W.layout[slot] !== S.POOL;
         for (let y = TANK_TOP; y < gy; y++) {
           let shade = 0;
           if (y > top) {
@@ -723,10 +728,12 @@ const Selection = (() => {
           const d = y - gy;
           let c;
           if (d === 0) c = INK;
-          else if (d <= 2 && gy <= S.BANK) c = winter ? (d === 1 ? FROST[1] : FROST[0]) : dry ? (d === 1 ? SOIL[3] : SOIL[2]) : d === 1 ? MOSS[1] : MOSS[0];
+          else if (d <= 2 && gy <= S.BANK) c = winter ? (d === 1 ? FROST[1] : FROST[0]) : dry && !wet ? (d === 1 ? SOIL[3] : SOIL[2]) : d === 1 ? MOSS[1] : MOSS[0];
           else c = d < 6 ? SOIL[2] : d < 14 ? SOIL[1] : SOIL[0];
           if (d > 2 && ((x * 13 + y * 7) % 23) === 0) c = SOIL[3];
-          if (slot >= 0 && W.layout[slot] === S.PLOT && d > 0 && d <= 3 && gy <= S.BANK) c = d === 1 ? SOIL[3] : SOIL[2];
+          if (slot >= 0 && S.grows(W.layout[slot]) && d > 0 && d <= 3 && gy <= S.BANK) c = d === 1 ? (dry && !wet ? SOIL[3] : MOSS[1]) : SOIL[2];
+          // the damp a pool spreads into the soil beside it (what stays green in a drought)
+          if (wet && gy <= S.BANK && d >= 4 && d <= 9 && ((x + y * 3) & 3) === 0) c = WATER[1];
           fb.px[y * FB_W + x] = c;
         }
       }
@@ -736,8 +743,10 @@ const Selection = (() => {
         if (!b) continue;
         const x = c * S.CELL;
         const gy = g[x + 2];
+        const parched = dry && !(W.sw.water && W.wet[c]);
+        if (S.cellKind(W, c) === S.TALL) { this.drawPods(c, x, gy, b, winter, parched); continue; }
         const h = 1 + Math.floor((b * 9) / S.PLANT_MAX);
-        const ramp = winter ? [FROST[0], FROST[0], FROST[1], FROST[1]] : dry ? [SOIL[2], SOIL[3], AMBER[1], AMBER[2]] : PLANT;
+        const ramp = winter ? [FROST[0], FROST[0], FROST[1], FROST[1]] : parched ? [SOIL[2], SOIL[3], AMBER[1], AMBER[2]] : PLANT;
         for (const [ox, k] of [[1, 0], [3, 1]]) {
           const hh = Math.max(1, h - k * 2 + ((c + ox) & 1));
           for (let i = 1; i <= hh; i++) fb.pset(x + ox, gy - i, i === hh ? ramp[3] : i > hh - 3 ? ramp[2] : ramp[1]);
@@ -778,7 +787,7 @@ const Selection = (() => {
         if (wy + 1 < g[x]) fb.px[(wy + 1) * FB_W + x] = WATER[2];
       }
       // weather
-      if (winter) {
+      if (winter && running) {
         for (let i = 0; i < 70; i++) {
           const x = (i * 97 + ((this.frameNo * (1 + (i & 1))) >> 1) * (i % 3 - 1)) % FB_W;
           const y = TANK_TOP + 30 + ((i * 53 + this.frameNo * (1 + (i % 2))) % (TANK_BOT - TANK_TOP - 30));
@@ -811,6 +820,33 @@ const Selection = (() => {
       fb.rect(FB_W - 2, TANK_TOP, 1, TANK_BOT - TANK_TOP + 1, GLASS[0]);
     }
 
+    // A pod bush: a woody stem with hard pods on it, as many as the cell holds. Only a big mouth
+    // cracks them. They keep through the frost; a drought browns them unless a pool waters them.
+    drawPods(c, x, gy, b, winter, parched) {
+      const fb = this.fb;
+      // a cane every other cell, as tall as a big body's head; its leaves at the top
+      const h = 10 + Math.floor((b * 6) / S.PLANT_MAX) + (c % 3 === 0 ? 1 : 0);
+      const stem = parched ? SOIL[2] : SOIL[3];
+      const sx = x + 1 + ((c >> 1) & 1);
+      if (c & 1) {
+        for (let i = 1; i <= h - 3; i++) fb.pset(sx, gy - i, i < 3 ? SOIL[3] : stem);
+        return;
+      }
+      for (let i = 1; i <= h; i++) fb.pset(sx, gy - i, i > h - 3 ? (parched ? SOIL[3] : PLANT[2]) : i < 3 ? SOIL[3] : stem);
+      fb.pset(sx - 1, gy - h + 1, parched ? SOIL[3] : PLANT[1]); fb.pset(sx + 1, gy - h + 2, parched ? SOIL[3] : PLANT[1]);
+      // hard pods hang off the top of the cane: one for every few plant units
+      const pods = Math.min(3, b >> 2);
+      const pod = parched ? [SOIL[2], SOIL[3], AMBER[1]] : [AMBER[0], AMBER[2], AMBER[3]];
+      for (let k = 0; k < pods; k++) {
+        const py = gy - h + 2 + k * 3, left = (k & 1) === 0;
+        const px0 = left ? sx - 3 : sx + 1;
+        fb.pset(px0, py, INK); fb.pset(px0 + 1, py, pod[1]); fb.pset(px0 + 2, py, INK);
+        fb.pset(px0, py + 1, pod[1]); fb.pset(px0 + 1, py + 1, pod[2]); fb.pset(px0 + 2, py + 1, pod[1]);
+        fb.pset(px0 + 1, py + 2, pod[0]);
+      }
+      if (winter) { fb.pset(sx, gy - h - 1, SNOW); fb.pset(sx - 1, gy - h, SNOW); }
+    }
+
     drawSlots() {
       const fb = this.fb, W = this.W;
       const hover = this.touch ? -1 : this.slotAt(this.mouse[0], this.mouse[1]);
@@ -825,7 +861,7 @@ const Selection = (() => {
         for (let y = y0; y <= y1; y += 2) { fb.pset(x0, y, c); fb.pset(x1, y, c); }
         // what's in the slot, named (a ghost of the tool where the pointer is)
         const kind = sel && this.tool !== W.layout[i] ? this.tool : W.layout[i];
-        const name = ['', 'PLOT', 'ROCK', 'POOL'][kind] || (sel ? 'BARE' : '');
+        const name = ['', 'PLOT', 'ROCK', 'POOL', 'PODS'][kind] || (sel ? 'BARE' : '');
         if (name) fb.text(name, S.slotMid(i) - (textWidth(name) >> 1), y0 + 15, sel ? AMBER[3] : changed ? TEXT : DIM);
         if (changed) { fb.rect(x1 - 4, y0 + 2, 3, 3, AMBER[2]); fb.pset(x1 - 3, y0 + 3, WHITE); }
       }
@@ -858,14 +894,25 @@ const Selection = (() => {
           fb.pset(x0 + xx, y, edge ? INK : yy === 1 ? ramp[3] : yy >= bh - 2 ? ramp[1] : ramp[2]);
         }
       }
-      // head on the side it faces, lowered while eating
+      // head on the side it faces, lowered while eating; a big body has a big mouth, which is what
+      // cracks a pod
       const f = gz.dir > 0;
-      const hx = f ? x0 + bw - 2 : x0 - 2;
-      const hy = by - bh - 1 + (gz.eating ? 3 : 0);
-      fb.rect(hx, hy, 4, 4, INK);
-      fb.rect(hx + 1, hy + 1, 2, 2, ramp[2]);
-      fb.pset(f ? hx + 2 : hx + 1, hy + 1, WHITE);
+      const big = gz.size >= S.TALL_SIZE;
+      const hw = big ? 6 : 4, hh = big ? 5 : 4;
+      const hx = f ? x0 + bw - 2 : x0 - hw + 2;
+      const hy = by - bh - 1 + (gz.eating ? 3 : 0) - (big ? 1 : 0);
+      fb.rect(hx, hy, hw, hh, INK);
+      fb.rect(hx + 1, hy + 1, hw - 2, hh - 2, ramp[2]);
+      fb.pset(f ? hx + hw - 2 : hx + 1, hy + 1, WHITE);
+      if (big) for (let i = 1; i < hw - 1; i++) fb.pset(hx + i, hy + hh - 2, (i & 1) ? WHITE : ramp[1]);
       if (gz.flee && !gz.eating) { fb.pset(x, by - bh - 4, ramp[3]); fb.pset(x, by - bh - 5, ramp[3]); }
+      if (gz.stretch && !gz.balk) {
+        // pods overhead its little mouth can't crack: a pod over its head
+        const py = by - bh - 8 + (((this.frameNo >> 2) & 1) ? 0 : 1);
+        fb.rect(x - 2, py, 4, 3, INK);
+        fb.rect(x - 1, py, 2, 2, AMBER[2]);
+        fb.pset(x - 1, py, AMBER[3]);
+      }
       if (gz.balk) {
         // food across water too deep for its legs: a little wave over its head
         const wy = by - bh - 5, wx = x - 3;
@@ -929,7 +976,7 @@ const Selection = (() => {
         else if (m.kind === 'block') {
           const c = age < 8 ? WHITE : GRAY[3];
           for (const [dx, dy] of [[-3, 0], [3, 0], [0, -3], [-2, -2], [2, -2], [-2, 2], [2, 2]]) fb.pset(m.x + dx, m.y - 8 + dy, c);
-          if (age < 16 && m.word) fb.textShadow('BLOCK', clamp(m.x - 14, 4, FB_W - 34), m.y - 40, c);
+          if (age < 16 && m.word) fb.textShadow('TOO BIG', clamp(m.x - 20, 4, FB_W - 46), m.y - 22, c);
         } else if (m.kind === 'refuge') {
           const r = 2 + (age >> 2);
           for (let dx = -r; dx <= r; dx += 2) fb.pset(m.to !== undefined ? m.to + dx : m.x + dx, m.y, WATER[3]);
@@ -943,6 +990,13 @@ const Selection = (() => {
       }
     }
 
+    // A stalker's open jaw, small: for the line on the SIZE chart.
+    jawIcon(fb, x, y) {
+      fb.pset(x, y, HUNT[3]); fb.pset(x + 1, y, HUNT[3]); fb.pset(x + 2, y, HUNT[3]);
+      fb.pset(x, y + 1, WHITE); fb.pset(x + 2, y + 1, WHITE);
+      fb.pset(x, y + 3, WHITE); fb.pset(x + 2, y + 3, WHITE);
+      fb.pset(x, y + 4, HUNT[3]); fb.pset(x + 1, y + 4, HUNT[3]); fb.pset(x + 2, y + 4, HUNT[3]);
+    }
     // A season's kind as a small icon.
     kindIcon(fb, kind, x, y) {
       if (kind === 'winter') blit(fb, FLAKE, x, y, [ICE, ICE, SNOW, SNOW]);
@@ -1091,6 +1145,7 @@ const Selection = (() => {
       for (const st of W.stalkers) { d.jaw = Math.max(d.jaw, st.jaw); d.stalkLegs = Math.max(d.stalkLegs, st.legs); }
       if (!W.sw.jaw) d.jaw = d.jaw >= 0 ? S.MAXT : -1;
       d.rock = W.layout.includes(S.ROCK);
+      d.pods = W.layout.includes(S.TALL);
       d.pool = W.layout.includes(S.POOL);
       return d;
     }
@@ -1124,12 +1179,21 @@ const Selection = (() => {
       };
       const sizeMarks = [], legMarks = [];
       if (D.pool && W.sw.wade) legMarks.push([legsFor(S.POOL_D + 1), S.MAXT, WATER[3]]);
+      // pods on the floor: a mark under the sizes whose mouths crack them
+      if (D.pods && W.sw.reach) sizeMarks.push([S.TALL_SIZE, S.MAXT, AMBER[2]]);
+      const sizeX = 4 + textWidth('SIZE') + 4;
       let x = hist('SIZE', 4, tr.size, (v) => (D.jaw >= 0 && v <= D.jaw ? 'red' : D.cold && W.sw.cold && v < S.COLD_SIZE ? 'ice' : ''), sizeMarks);
+      if (D.jaw >= 0 && D.jaw < S.MAXT) {
+        // the stalkers' jaw as a line across the chart: everything left of it fits in their mouths
+        const jx = sizeX + (D.jaw + 1) * 5 - 1;
+        for (let y = y0 + 2; y <= y0 + 19; y += 2) fb.pset(jx, y, HUNT[3]);
+        this.jawIcon(fb, jx + 1, y0 + 1);
+      }
       x = hist('LEGS', x + 8, tr.legs, (v) => (D.flood && W.sw.wade && 3 + 2 * v < S.FLOOD_H ? 'sink' : ''), legMarks);
       // deaths this season, by cause
       x += 10;
       const d = W.seasonDeaths;
-      const tally = [[SKULL, GRAY, d.starved], [BONE, [HUNT[1], HUNT[2], HUNT[3], HUNT[3]], d.eaten], [BUBBLE, [WATER[2], WATER[2], WATER[3], WATER[3]], d.drowned], [FLAKE, [ICE, ICE, SNOW, SNOW], d.frozen]];
+      const tally = [[SKULL, GRAY, d.starved], [BONE, [HUNT[1], HUNT[2], HUNT[3], HUNT[3]], d.eaten], [BUBBLE, [WATER[2], WATER[2], WATER[3], WATER[3]], d.drowned], [FLAKE, [ICE, ICE, SNOW, SNOW], d.frozen], [GRAVE, GRAY, d.old]];
       for (const [spr, ramp, n] of tally) {
         blit(fb, spr, x, y0 + 7, ramp);
         const s = String(n);
@@ -1141,12 +1205,14 @@ const Selection = (() => {
     }
 
     panel(x, y, w, h) {
-      this.fb.dither(0, 14, FB_W, 244, INK);
+      // dim the tank behind a card, but not the forecast boxes, whose small text the dither garbles
+      const top = this.railY + 46;
+      this.fb.dither(0, top, FB_W, 258 - top, INK);
       this.fb.bevel(x, y, w, h, UI0, UI2, UI1);
     }
     deathRow(d, x, y, step) {
       const fb = this.fb;
-      for (const [spr, ramp, n] of [[SKULL, GRAY, d.starved], [BONE, [HUNT[1], HUNT[2], HUNT[3], HUNT[3]], d.eaten], [BUBBLE, [WATER[2], WATER[2], WATER[3], WATER[3]], d.drowned], [FLAKE, [ICE, ICE, SNOW, SNOW], d.frozen]]) {
+      for (const [spr, ramp, n] of [[SKULL, GRAY, d.starved], [BONE, [HUNT[1], HUNT[2], HUNT[3], HUNT[3]], d.eaten], [BUBBLE, [WATER[2], WATER[2], WATER[3], WATER[3]], d.drowned], [FLAKE, [ICE, ICE, SNOW, SNOW], d.frozen], [GRAVE, GRAY, d.old]]) {
         blit(fb, spr, x, y + 1, ramp);
         fb.text(String(n), x + 9, y, n ? TEXT : UI2);
         x += step;
@@ -1172,8 +1238,8 @@ const Selection = (() => {
         const h = W.history[W.history.length - 1];
         this.panel(90, cy + 10, 220, 82);
         fb.textCenter(`END OF SEASON ${h.season + 1}`, cx, cy + 20, TEXT);
-        fb.textCenter(`${h.start.n} → ${h.n} ALIVE`, cx, cy + 34, h.n >= h.start.n ? YOU[3] : HUNT[3]);
-        this.deathRow(h.deaths, 112, cy + 48, 48);
+        fb.textCenter(`${h.start.n} → ${h.n} ALIVE   ${h.born} BORN`, cx, cy + 34, h.n >= h.start.n ? YOU[3] : HUNT[3]);
+        this.deathRow(h.deaths, 104, cy + 48, 40);
         const f = (v) => v.toFixed(1);
         fb.text('SIZE', 108, cy + 62, DIM); fb.text(`${f(h.start.size)} → ${f(h.size)}`, 136, cy + 62, TEXT);
         fb.text('LEGS', 210, cy + 62, DIM); fb.text(`${f(h.start.legs)} → ${f(h.legs)}`, 238, cy + 62, TEXT);
@@ -1191,7 +1257,7 @@ const Selection = (() => {
         for (const h of W.history) {
           this.kindIcon(fb, h.kind, 74, y);
           fb.text(`${h.start.n}→${h.n}`, 86, y, h.n >= h.start.n ? TEXT : HUNT[3]);
-          this.deathRow(h.deaths, 146, y, 44);
+          this.deathRow(h.deaths, 140, y, 39);
           y += 10;
         }
         const hover = this.touch ? null : this.mouse;

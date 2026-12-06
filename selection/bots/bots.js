@@ -10,17 +10,20 @@ const path = require('path');
 const S = require('../web-js/sim.js');
 const { Trace } = require('../../autopilot/gates/trace.js');
 
-const LEVERS = ['plot', 'pool'];
-const MECHANICS = ['wade', 'jaw', 'cold', 'inherit'];
-const KIND_OF = { plot: S.PLOT, rock: S.ROCK, pool: S.POOL };
-const LETTER = { plot: 'P', rock: 'R', pool: 'W' };
+const LEVERS = ['plot', 'pool', 'tall'];
+const MECHANICS = ['wade', 'jaw', 'cold', 'inherit', 'reach', 'water'];
+const KIND_OF = { plot: S.PLOT, rock: S.ROCK, pool: S.POOL, tall: S.TALL };
+const LETTER = { plot: 'P', rock: 'R', pool: 'W', tall: 'T' };
 // Seconds a player spends laying out a season, for the trace's clock: the season itself is
 // timed by the simulation.
 const LAYOUT_S = 8;
+// How many seasons the adapting bot plays ahead on a copy of the tank.
+const HORIZON = +(process.env.HORIZON || 2);
 
-// Simple layouts, one letter a slot: plots (P), rocks (R), pools (W), bare floor (.).
+// Simple layouts, one letter a slot: plots (P), tall stalks (T), rocks (R), pools (W), bare floor (.).
 const ARCH = ['PPPPPPPP', 'P.P.P.P.', 'PPWPPWPP', 'WPPPPPPW', 'PWPWPWPW', 'PPPWWPPP', 'PWPPPPWP', 'WWPPPPWW',
-  'PPPPPPWW', 'WWPPPPPP', 'PWPPWPPW', 'PPP..PPP'];
+  'PPPPPPWW', 'WWPPPPPP', 'PWPPWPPW', 'PPP..PPP',
+  'TTTTTTTT', 'PWTTTTWP', 'TWTTTTWT', 'TTPPPPTT', 'PPTTTTPP', 'PWPTTPWP', 'TWPPPPWT', 'PTWPPWTP', 'PPWTTWPP', 'TWTWTWTW'];
 
 function runSeason(W) { S.begin(W); while (W.phase === 'run' && !W.over) S.step(W); }
 
@@ -39,7 +42,7 @@ function idleBot(W) { return S.layoutString(W.layout); }
 
 function randomBot(W) {
   const L = W.layout.slice();
-  for (let k = 0; k < S.CHANGES; k++) L[S.rnd(W) % S.SLOTS] = S.rnd(W) % 4;
+  for (let k = 0; k < S.CHANGES; k++) L[S.rnd(W) % S.SLOTS] = [S.EMPTY, S.PLOT, S.POOL, S.TALL][S.rnd(W) % 4];
   return S.layoutString(L);
 }
 
@@ -65,7 +68,7 @@ function adaptiveBot(W, mem, levers) {
     for (let r = 0; r < 2; r++) {
       const X = S.clone(W);
       X.rs = (W.rs ^ (0x9e3779b9 * (r + 1 + W.season * 7))) >>> 0 || 1;
-      for (let h = 0; h < 2 && !X.over; h++) { S.applyLayout(X, c); runSeason(X); }
+      for (let h = 0; h < HORIZON && !X.over; h++) { S.applyLayout(X, c); runSeason(X); }
       v += X.why === 'extinct' ? -50 : X.herd.length;
     }
     if (v > bv) { bv = v; best = reached; }
@@ -106,7 +109,7 @@ function play(bot, scenario, seed, { leversOff = [], mechanicsOff = [] } = {}) {
     const before = W.layout.slice();
     let want = BOTS[bot](W, mem, levers);
     // a lever taken away: those slots can't be placed
-    want = Array.from(want).map((c, i) => (LEVERS.some((l) => !levers.includes(l) && LETTER[l] === c) && before[i] !== S.parseLayout(c)[0] ? '.PRW'[before[i]] : c)).join('');
+    want = Array.from(want).map((c, i) => (LEVERS.some((l) => !levers.includes(l) && LETTER[l] === c) && before[i] !== S.parseLayout(c)[0] ? '.PRWT'[before[i]] : c)).join('');
     S.applyLayout(W, want);
     const situation = `${def.id}:${seasonKey(def, W.season)}>${seasonKey(def, W.season + 1)}`;
     // one decision per kind of feature placed this season (where the plots go, where the pools go)
@@ -135,6 +138,8 @@ function play(bot, scenario, seed, { leversOff = [], mechanicsOff = [] } = {}) {
         if (e.k === 'block') mech('jaw');
         if (e.k === 'refuge') mech('wade');
         if (e.k === 'death' && e.cause === 'frozen') mech('cold');
+        if (e.k === 'stretch') mech('reach');
+        if (e.k === 'dry') mech('water');
       }
       for (const g of W.herd) if (g.eating && !seen.has('r:plots-grow-food')) rule('plots-grow-food');
     }

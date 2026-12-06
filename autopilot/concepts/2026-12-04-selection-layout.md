@@ -51,3 +51,27 @@ What the next run should try (the core, not signals):
 - **Lean seasons with a layout answer,** so the season itself is a decision: in a drought, water plants by a pool (plots next to pools keep growing), in winter shelter (rocks, which then come back).
 - **Quieter churn:** fewer births that starve, so a skull means something went wrong.
 - **The jaw:** a stalker's jaw size drawn as a line across the SIZE chart, the same line as its jaw on the forecast card.
+
+## Run 8 (2026-12-06): pods, a drought answer, calmer births
+
+What was built:
+- **Pods** (`tall`, `T`): canes with hard pods only a size-4-or-bigger mouth cracks. They grow slower than a plot in spring but keep growing through winter, so the season before a winter is where you breed big. Small grazers under pods they can't crack show a pod over their head; a big grazer's head is drawn bigger. An amber mark under SIZE 4+ while pods are on the floor.
+- **Water in a drought:** plants within 20 px of a pool keep growing; everything else stops. The floor previews it while you lay out the drought (plants no pool waters turn brown), and damp soil shows beside every pool.
+- **Calmer births:** a birth needs a full patch (10 → 14 plant units) and fewer than two others within a body's length, and the young start fuller. Starved per spring season fell from 15 to 30 to about 2 to 10.
+- **The jaw** as a dotted red line across the SIZE chart with a jaw mark; "TOO BIG" instead of "BLOCK".
+- **Old age** has its own counter (a gravestone), and the season card says how many were born, so the numbers add up.
+- Scenarios: JAWS starts with a pod slot; HIGH WATER is spring+jaws, winter, flood, drought (a winter so alternating pools alone stop working: set once, they beat the adapting bot); BIG JAWS's third season is a drought with jaws. Targets 25, 24, 18, 23.
+
+Gates: all bot checks pass. The best set-once layout (TWTTTTWT) wins 0.21 of later scenarios; the adapting bot 0.58. Plots, pools and pods each cost 16 to 57% of score when taken away. The adapting bot is weak in BIG JAWS (a walls-and-plots layout set once does as well there); looking three seasons ahead didn't fix it.
+
+What the player decides each minute (LONG WINTER):
+- Minute 1, the first layout: jaws come from both sides. Pools one slot in on each side; plots for numbers or pods to start breeding big.
+- Minute 2, three changes before spring: the forecast shows two winters next. Turn plots into pods now so the herd is big by winter, and give up spring births to do it.
+- Minutes 3 and 4: winter twice. Plots frost over (shown on the floor while you lay it out); the herd lives on pods. One change left to spend: a pod where a wall stood, now the jaws are gone.
+- Set once and left: the best single layout (pods everywhere inside two walls) wins 3 of 8 LONG WINTER games; the adapting bot 7 of 8.
+
+Fresh players (three): all three said predators and winter were theirs to decide, and explained pods, jaw sizes and the cold. All three said flood and drought happened to them. Nobody used a plot behind a pool to breed long legs before a flood, and only one half-found the drought's answer. `shallow` and `water` fail; Selection stays `building`.
+
+Next: make the flood and the drought answerable on sight.
+- Drought: let a pool water its whole neighbouring slot (WET = a slot), so the rule is "a plot beside a pool stays green", one slot at a time, and mark watered slots with a drop in the layout view before a drought.
+- Flood: show the leg lever. A plot behind a pool already feeds only long legs; draw the herd's short-legged ones balking at the water's edge more plainly, or give the flood its own preview (water level drawn on the floor while laying out, with the LEGS line it drowns).

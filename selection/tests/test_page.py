@@ -93,6 +93,8 @@ def keys(page):
     assert g('cursor') == 1
     page.keyboard.press('2'); step(1)
     assert g('W.layout[1]') == 3, 'an arrow picks a slot, a number fills it'
+    page.keyboard.press('3'); step(1)
+    assert g('W.layout[1]') == 4, '3 plants pods'
     page.keyboard.press('1'); step(1)
     assert g('W.layout[1]') == 1
     page.keyboard.press('Backspace'); step(1)

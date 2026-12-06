@@ -1,7 +1,23 @@
 {
   "game": "selection",
-  "levers": ["plot", "pool"],
-  "mechanics": ["wade", "jaw", "cold", "inherit"],
-  "later_scenarios": ["jaws", "winter", "flood", "big-jaws"],
+  "levers": [
+    "plot",
+    "pool",
+    "tall"
+  ],
+  "mechanics": [
+    "wade",
+    "jaw",
+    "cold",
+    "inherit",
+    "reach",
+    "water"
+  ],
+  "later_scenarios": [
+    "jaws",
+    "winter",
+    "flood",
+    "big-jaws"
+  ],
   "build_game": false
 }

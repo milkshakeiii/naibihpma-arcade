@@ -1,22 +1,30 @@
 {
  "_player": {
   "choices_mattered": false,
-  "said": "layout rework, 2026-12-05, two fresh players (desktop, sideways phone). Both named pools against the jaws as a choice that mattered ('a second pool on Jaws gave zero predator kills'). Both said the lean seasons happened to them: 'Winter and drought losses felt like they just happened to me', 'long passive waits, unexplained skull deaths and swingy results made me feel like a spectator' (desktop); 'Overall, the season list mostly decided how a level went. My role was to grow numbers in spring and hope' (phone). Neither found a way to prepare for winter or drought."
+  "said": "pods round, 2026-12-06, three fresh players (desktop, sideways phone, desktop after the drought preview). All three said predators and winter were decided by their layout: 'For predators and winter, yes. For flood and drought, mostly it happened to me' (desktop 2); 'L3: pools on both sides in season 1, then converting to pods before the double winter. It was preparable' (desktop 1); 'level 3 went 19→42 through winter' (phone). All three said flood and drought happened to them: 'Drought decided everything, and I couldn't prepare for it' (phone); 'Flood and drought gave me no clue how to prepare. That felt unfair, not like a puzzle' (desktop 2). Up from the layout round, where all of winter and drought 'just happened'."
  },
  "wade": {
   "explained": true,
-  "said": "'red predators stop at it, show ?'; 'creatures won't cross it either, so food on the far side goes unused' (desktop); 'flood drowned 15, average legs rose 2.0 to 3.5, so long legs survive floods' (phone). Gap: neither saw that the long-legged waders walk through pools ('I couldn't tell why pools stopped jaws in JAWS but not in BIG JAWS')."
+  "said": "'Low jaws predators cannot cross a pool. They stop at the edge with a red ?'; 'Pools don't stop the tall predator, which walks through water' (desktop 2); 'Tall strider: wades straight through pools' (phone). Gap: nobody used a plot behind a pool to breed long legs before a flood ('pools didn't raise leg length for me')."
  },
  "jaw": {
-  "explained": false,
-  "said": "both saw BLOCK ('once a big creature showed BLOCK'; 'a BLOCK word popped up during jaw fights, with no explanation'); neither linked a stalker's jaw to the sizes it can eat, though the desktop player read the red bars as 'the part of the herd the next threat will hit'."
+  "explained": true,
+  "said": "'Tall red predator ... only eats small ones. A marker on the SIZE axis splits red from green bars at about size 4. TOO BIG floats over a creature it failed to eat' (desktop 2); 'It can't eat big creatures: TOO BIG popped up. It ate almost nothing once my herd was size 5 and up' (phone); 'only sizes 1 to 3 go red, with a marker at size 4 ... Being size 4 or more keeps a creature safe' (desktop 1)"
  },
  "cold": {
   "explained": true,
-  "said": "'Winter kills small creatures (snowflake counter)' (desktop); 'Winter kills small ones. Average size jumped from 3.2 to 4.9' (phone)"
+  "said": "'the SIZE bars below about 4-5 turn blue and those creatures freeze ... The only way to prepare is to grow size in the seasons before, with pods' (desktop 2); 'Winter: small creatures freeze' (phone)"
  },
  "inherit": {
   "explained": true,
-  "said": "'The SIZE/LEGS charts at the bottom shift over generations'; 'average legs rose from 2.0 to 3.5, so long legs survive floods' (phone)"
+  "said": "'Placing pods raised the average size every time (2.6→4.3 and similar)' (desktop 1); 'An all-pods spring starved the small ones but pushed average size from 2.4 to 4.2' (phone)"
+ },
+ "reach": {
+  "explained": true,
+  "said": "'PODS: tall stalks with orange pods. They only feed big creatures' (phone); 'An orange line under the large SIZE bins suggested they favour big creatures, and play confirmed it. With mostly pods, small ones starved' (desktop 2); 'Pods kept feeding in winter' (desktop 1)"
+ },
+ "water": {
+  "explained": false,
+  "said": "one partial: 'In a drought, pods next to a pool kept food longer' (phone). The two desktop players found no answer to a drought, the second one after the floor started previewing the drought (plants no pool waters turn brown while laying out): 'In drought the herd crowded around the pools, but that didn't save them'; 'Drought: pods and grass dry out ... I found no counter.'"
  }
 }

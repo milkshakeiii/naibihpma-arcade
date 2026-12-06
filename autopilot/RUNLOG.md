@@ -139,3 +139,27 @@ One entry per autopilot run, newest at the bottom: the date, the lane, the readi
   - Calm the starvation churn so a skull means something.
   - Draw a stalker's jaw as a line across the SIZE chart.
   - Then re-gate, run two fresh players, and publish only if they say their choices decided it.
+
+**2026-12-06, run 8 (build lane: Selection, a lever for size and answers to lean seasons), scheduled, in the cloud.**
+
+- **Took in:** nothing new since run 7. The hub's picks, verdicts and answers are empty. Selection's store has no feedback, and its play log still stops at 16:36 UTC on 2026-12-04. Pull request #1 has only the autopilot's own comments. `INGESTED` is unchanged.
+- **Set-up:** `add_repo` wasn't among this session's tools. The checkout was already cloned with push access, so the run went ahead on it.
+- **Reading taken:** `hub/ARTIFACT` holds an id the artifact store answers to, but the hub's listed link is https://claude.ai/artifact/T2C4uVZ4kZpLkqYh7vfqi9. Both stores were read, and both were empty.
+- **Added to Selection:**
+  - **Pods.** Canes with hard pods that only a big mouth (size 4 and up) cracks. They grow slower than plots in spring but keep growing through winter. So the season before a winter is where you breed big, at the cost of spring births. Small grazers under pods they can't crack show a pod over their heads.
+  - **Pools water a drought.** Plants beside a pool keep growing; the rest stop. While you lay out the floor, it shows the coming season: plots frost before a winter and brown before a drought.
+  - **Calmer births.** Starved deaths per spring fell from 15–30 to about 2–10.
+  - **Readable numbers.** The jaw is a dotted red line across the SIZE chart. "TOO BIG" replaces "BLOCK". Old age has its own counter. The season card says how many were born.
+  - **Scenarios.** HIGH WATER gained a winter, because alternating pools set once beat the adapting bot. BIG JAWS's third season is a drought. New targets.
+- **Gates: 32 of 34 pass**, over 2,652 bot games.
+  - Idle wins 0 and random 0.10. The best set-once layout (pods inside two walls) wins 0.21 of later scenarios; the adapting bot 0.58.
+  - Taking away plots, pools or pods costs 16%, 57% and 25% of score. Every mechanic changes outcomes.
+- **Fresh players: three** (desktop, sideways phone, then desktop again after a drought preview was added).
+  - All three called predators and winter their own decisions ("Level 3 went 19→42 through winter"). All three explained pods, jaw sizes and the cold back. Last run, winter "just happened".
+  - All three said flood and drought happened to them ("Drought decided everything, and I couldn't prepare for it"). So `shallow` and `water` fail, and Selection stays `building`. The preview link isn't republished, and still has the lamp version.
+  - Fixed after them: the text garbled behind cards, deaths that didn't add up, "TOO BIG" floating far from the bite, and the phone's season label after a level ends.
+- **Next run** (build lane, Selection; notes in `concepts/2026-12-04-selection-layout.md`):
+  - Make the drought answerable on sight: a pool waters its whole neighbouring slot, and a drop marks watered slots while laying out.
+  - Make the flood answerable: show the water line it will reach while laying out, and make a plot behind a pool read as "for long legs only".
+  - Then re-gate and run two fresh players. Publish only if they say flood and drought were theirs to decide too.
+  - Weak spots named: long watching per season (FAST helps), unlabeled death icons, and the adapting bot is weak in BIG JAWS.
