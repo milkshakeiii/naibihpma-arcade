@@ -27,7 +27,8 @@ const SelSim = (() => {
   const COLD_SIZE = 4;           // from this size up, winter's cold costs nothing
   const PODS_GROW = 10;           // steps per plant unit on a pod cane (a plot takes 7)
   const TALL_SIZE = 4;           // from this size up, a grazer reaches the heads of tall stalks
-  const WET = 20;                // in a drought, plants this close to a pool's edge keep growing
+  const WET = 1;                 // a pool waters the slots beside it: green through a drought, rotting in a flood
+  const ROT = 24;                // in a flood, steps per plant unit a waterlogged plant loses
   const KINDS = ['empty', 'plot', 'rock', 'pool', 'tall'];
   const E = 0, P = 1, R = 2, W_ = 3, T = 4;
   const grows = (k) => k === P || k === T;
@@ -67,7 +68,7 @@ const SelSim = (() => {
         { kind: 'winter' },
         { kind: 'winter' },
       ] },
-    { id: 'flood', name: 'HIGH WATER', target: 18, layout: 'P..P..P.',
+    { id: 'flood', name: 'HIGH WATER', target: 20, layout: 'P..P..P.',
       herd: { n: 16, size: [1, 4], legs: [1, 4] },
       seasons: [
         { kind: 'calm', stalkers: [line('jaws', 3, 0)] },
@@ -75,13 +76,13 @@ const SelSim = (() => {
         { kind: 'flood' },
         { kind: 'drought' },
       ] },
-    { id: 'big-jaws', name: 'BIG JAWS', target: 23, layout: 'P..P..P.',
+    { id: 'big-jaws', name: 'BIG JAWS', target: 19, layout: 'P..P..P.',
       herd: { n: 16, size: [1, 4], legs: [1, 4] },
       seasons: [
         { kind: 'calm' },
         { kind: 'winter' },
-        { kind: 'drought', stalkers: [line('jaws', 4, 0)] },
-        { kind: 'calm', stalkers: [line('jaws', 3, 1), line('waders', 2, 0)] },
+        { kind: 'drought', stalkers: [line('jaws', 2, 0), line('jaws', 2, 1)] },
+        { kind: 'flood', stalkers: [line('waders', 3, 1)] },
       ] },
   ];
 
@@ -110,16 +111,28 @@ const SelSim = (() => {
         g[slotX(i) + u] = BANK + Math.max(0, d);
       }
     }
-    // which plant cells a pool keeps watered through a drought
+    // which plant cells a pool keeps watered through a drought: every cell of the slots beside it
     for (let c = 0; c < NC; c++) {
       const x = c * CELL + 2;
-      let wet = 0;
-      for (let i = 0; i < SLOTS && !wet; i++) {
-        if (W.layout[i] !== W_) continue;
-        if (x >= slotX(i) - WET && x < slotX(i + 1) + WET) wet = 1;
-      }
-      W.wet[c] = wet;
+      W.wet[c] = x >= LEFT && x < RIGHT && slotWet(W, slotOf(x)) ? 1 : 0;
     }
+  }
+  // Is slot i watered through a drought (a pool in it or beside it)?
+  function slotWet(W, i) {
+    for (let j = Math.max(0, i - WET); j <= Math.min(SLOTS - 1, i + WET); j++) if (W.layout[j] === W_) return true;
+    return false;
+  }
+  // Which slots only long legs reach: the floor between pools splits into runs, and a run the
+  // herd mostly isn't in can be reached only by wading a pool (legs that stand in POOL_D).
+  function fenced(W) {
+    const run = new Array(SLOTS).fill(-1);
+    let r = -1;
+    for (let i = 0; i < SLOTS; i++) { if (W.layout[i] === W_) continue; if (i === 0 || W.layout[i - 1] === W_) r++; run[i] = r; }
+    const count = new Array(r + 1).fill(0);
+    for (const g of W.herd) { const k = run[slotOf(px(g.x))]; if (k >= 0) count[k]++; }
+    let main = 0;
+    for (let k = 1; k <= r; k++) if (count[k] > count[main]) main = k;
+    return run.map((k) => k >= 0 && k !== main);
   }
   const depthAt = (W, x) => Math.max(0, W.ground[clamp(x, 0, 399)] - W.waterY);
   // the deepest water between two points (what a walker must wade through)
@@ -226,6 +239,11 @@ const SelSim = (() => {
       for (let c = 0; c < NC; c++) if (grows(cellKind(W, c))) { if (W.wet[c]) wet++; else dry++; }
       if (dry) ev(W, { k: 'dry', dry, wet });
     }
+    if (W.cur.kind === 'flood' && W.sw.water) {
+      let soaked = 0;
+      for (let c = 0; c < NC; c++) if (grows(cellKind(W, c)) && W.wet[c]) soaked++;
+      if (soaked) ev(W, { k: 'soak', soaked });
+    }
   }
   // Creatures left standing where a pool was dug walk out to where they can stand.
   function settle(W) {
@@ -293,14 +311,17 @@ const SelSim = (() => {
     }
 
     // plants grow on plots, a little grass on bare floor
-    // a drought dries out every plant a pool doesn't water (without that rule, all grow slowly)
+    // a drought dries out every plant a pool doesn't water (without that rule, all grow slowly);
+    // a flood waterlogs the plants a pool waters, so they rot while the rest keep growing
     const dry = cur.kind === 'drought';
+    const soak = cur.kind === 'flood' && W.sw.water;
     const slow = cur.kind === 'winter' ? 4 : dry && !W.sw.water ? 3 : 1;
     for (let c = 0; c < NC; c++) {
       const k = cellKind(W, c);
       if (grows(k)) {
         if (depthAt(W, c * CELL + 2) > FLOOD_H) continue;
         if (dry && W.sw.water && !W.wet[c]) continue;
+        if (soak && W.wet[c]) { if (++W.acc[c] >= ROT) { W.acc[c] = 0; if (W.plants[c]) W.plants[c]--; } continue; }
         // pods grow slower than a plot in spring, but the frost doesn't slow them
         const per = k === T && W.sw.reach ? (slow === 4 ? 10 : PODS_GROW * (slow === 3 ? 2 : 1)) : 7 * slow;
         if (++W.acc[c] >= per) { W.acc[c] = 0; if (W.plants[c] < PLANT_MAX) W.plants[c]++; }
@@ -647,7 +668,7 @@ const SelSim = (() => {
     SUB, STEPS, TICKS, SEASON, LEFT, RIGHT, BANK, TOP, FLOOR, SLOTS, SLOT_W, CELL, NC, PLANT_MAX, GRASS_MAX, MAXT,
     POOL_D, FLOOD_H, HIDE_SIZE, ROCK_ROOM, CHANGES, COLD_SIZE, TALL_SIZE, WET, KINDS, EMPTY: E, PLOT: P, ROCK: R, POOL: W_, TALL: T,
     SCENARIOS, LINES, budget, create, step, begin, setSlot, applyLayout, changes, current, takeEvents, depthAt, clone, rnd,
-    reachOf, speedG, speedS, maxE, grows, canEat, cellKind, traits, meanOf, px, standY, slotOf, slotX, slotMid, parseLayout, layoutString, rockRoom,
+    reachOf, speedG, speedS, maxE, grows, canEat, cellKind, traits, meanOf, px, standY, slotOf, slotX, slotMid, parseLayout, layoutString, rockRoom, slotWet, fenced,
   };
 })();
 

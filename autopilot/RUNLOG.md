@@ -163,3 +163,40 @@ One entry per autopilot run, newest at the bottom: the date, the lane, the readi
   - Make the flood answerable: show the water line it will reach while laying out, and make a plot behind a pool read as "for long legs only".
   - Then re-gate and run two fresh players. Publish only if they say flood and drought were theirs to decide too.
   - Weak spots named: long watching per season (FAST helps), unlabeled death icons, and the adapting bot is weak in BIG JAWS.
+
+**2026-12-07, run 9 (build lane: Selection, flood and drought answerable on sight), scheduled, in the cloud.**
+
+- **Took in:** nothing new since run 8. The hub's picks, verdicts and answers are empty (both ids). Selection's store has no feedback, and its play log still stops at 16:36 UTC on 2026-12-04. Pull request #1 has only the autopilot's own comments. `INGESTED` is unchanged.
+- **Set-up:** `add_repo` wasn't among this session's tools. The checkout was already cloned with push access, so the run went ahead on it.
+- **Changes to Selection:**
+  - **A pool waters the whole slot on each side of it.** In a drought, those slots stay green and the rest stop growing. In a flood, the plants in those slots rot while the rest grow. It's one rule that cuts both ways, so HIGH WATER's flood and then drought pull the layout in opposite directions, with three changes in between.
+  - **While you lay out, the tank shows the coming season:**
+    - Before a drought: a drop on watered plant slots, a dry mark on the rest.
+    - Before a flood: the line the water will reach, a bubble over every grazer whose legs are too short, and a wave and grey plants on the slots that will rot.
+    - Before a winter: a flake over every grazer too small to keep warm.
+  - **The flood is drawn as a line across the LEGS chart,** the way the jaw is drawn across SIZE.
+  - **"LEGS 4+"** appears under plant slots that sit across a pool from most of the herd.
+  - **Scenarios:**
+    - HIGH WATER's target is now 20.
+    - BIG JAWS is now spring, winter, a drought with jaws from both sides, then a flood with waders. Its target is 19. Walling only the left, set once, had beaten the adapting bot there.
+  - `bots.js --scenarios=N --keep` replays one scenario.
+- **Gates:** every bot check passes, over 2,652 games.
+  - The best set-once layout wins 0.21 of later scenarios; the adapting bot wins 0.71.
+  - In HIGH WATER the best set-once layout averages 16 alive against the target of 20. The adapting bot averages 25.
+  - `water` and `cold` change outcomes only thinly (score 3% and 2%).
+- **Fresh players: two** (desktop, and a sideways phone).
+  - The drought is now theirs: "Put plots right next to a pool. Creatures gathered there and survived."
+  - Winter and the flood still mostly happened to them:
+    - Winter: the flakes come only while laying out the winter itself, a season too late for pods ("the snowflake warnings came after I'd already committed").
+    - Flood: the wave marks were read as "which slots flood", not as rot ("I didn't feel in control").
+  - So `shallow` and `water` still fail, and Selection stays `building`. The preview link isn't republished; it still has the lamp version.
+- **Weak spots both players named:**
+  - The five death icons are never named.
+  - Old age (the tombstone) kills 7 to 9 in late seasons and reads as a mystery.
+  - The phone player misread the stalker line's arrow and lost HIGH WATER's spring to jaws twice.
+- **Next run** (build lane, Selection; notes in `concepts/2026-12-04-selection-layout.md`):
+  - Show the at-risk marks for the season after the one being laid out too, fainter, so the player has a season of lead time.
+  - Name the deaths where the counts sit.
+  - Quiet old age, or tie it to the layout.
+  - Make rotting plants sink and brown under the water.
+  - Then two fresh players; publish only if winter and the flood read as theirs.

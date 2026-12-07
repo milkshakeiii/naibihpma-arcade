@@ -1,11 +1,11 @@
 {
  "_player": {
   "choices_mattered": false,
-  "said": "pods round, 2026-12-06, three fresh players (desktop, sideways phone, desktop after the drought preview). All three said predators and winter were decided by their layout: 'For predators and winter, yes. For flood and drought, mostly it happened to me' (desktop 2); 'L3: pools on both sides in season 1, then converting to pods before the double winter. It was preparable' (desktop 1); 'level 3 went 19→42 through winter' (phone). All three said flood and drought happened to them: 'Drought decided everything, and I couldn't prepare for it' (phone); 'Flood and drought gave me no clue how to prepare. That felt unfair, not like a puzzle' (desktop 2). Up from the layout round, where all of winter and drought 'just happened'."
+  "said": "wet-slots round, 2026-12-07, two fresh players (desktop; sideways phone), each through FIRST LIGHT, HIGH WATER and BIG JAWS. Drought is now theirs: 'Drought: yes, clearly. Put plots right next to a pool. Creatures gathered there and survived' (desktop). Predators and spring were theirs once the forecast was read. Winter and flood still mostly happened to them: 'Winter: only a little ... real preparation would need generations of pods earlier' (desktop); 'The snowflake warnings came after I'd already committed' (phone); 'Flood: weakly. The preview marks which slots flood, and I put plots on the unmarked middle. I still lost 7 to sweeping and 8 to the tombstone-like cause, so I didn't feel in control' (desktop). Both: the five death icons are never named, and old age (the tombstone) read as an unexplained late killer."
  },
  "wade": {
   "explained": true,
-  "said": "'Low jaws predators cannot cross a pool. They stop at the edge with a red ?'; 'Pools don't stop the tall predator, which walks through water' (desktop 2); 'Tall strider: wades straight through pools' (phone). Gap: nobody used a plot behind a pool to breed long legs before a flood ('pools didn't raise leg length for me')."
+  "said": "'Low jaws predators cannot cross a pool. They stop at the edge with a red ?'; 'Pools don't stop the tall predator, which walks through water' (desktop 2); 'Tall strider: wades straight through pools' (phone). Gap: nobody used a plot behind a pool to breed long legs before a flood ('pools didn't raise leg length for me'). 2026-12-07: 'Plots beyond it get a LEGS 4+ label, so short-legged creatures can't cross. Predators stop at its edge with a ?' (desktop)."
  },
  "jaw": {
   "explained": true,
@@ -25,6 +25,6 @@
  },
  "water": {
   "explained": false,
-  "said": "one partial: 'In a drought, pods next to a pool kept food longer' (phone). The two desktop players found no answer to a drought, the second one after the floor started previewing the drought (plants no pool waters turn brown while laying out): 'In drought the herd crowded around the pools, but that didn't save them'; 'Drought: pods and grass dry out ... I found no counter.'"
+  "said": "half: the drought came back right, 'In a drought, plots next to a pool get a water-drop mark and stay green; the others get a sun mark and wither' (desktop); the phone player only 'pools seemed to matter'. The flood half did not: the desktop player read the wave marks as 'a preview shows which slots will flood' and found 'my pods at slot 1 seemed to vanish during the HIGH WATER flood. Unexplained', though it acted on the marks (plots on the unmarked middle)."
  }
 }

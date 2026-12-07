@@ -5,6 +5,7 @@
 //   node bots/bots.js                 write every trace to traces/ and print a summary
 //   node bots/bots.js --summary       only the summary
 //   node bots/bots.js --part=0/2      run every other game (for two processes at once)
+//   node bots/bots.js --scenarios=4 --keep   replay one scenario's games, keeping the rest
 'use strict';
 const path = require('path');
 const S = require('../web-js/sim.js');
@@ -139,7 +140,7 @@ function play(bot, scenario, seed, { leversOff = [], mechanicsOff = [] } = {}) {
         if (e.k === 'refuge') mech('wade');
         if (e.k === 'death' && e.cause === 'frozen') mech('cold');
         if (e.k === 'stretch') mech('reach');
-        if (e.k === 'dry') mech('water');
+        if (e.k === 'dry' || e.k === 'soak') mech('water');
       }
       for (const g of W.herd) if (g.eating && !seen.has('r:plots-grow-food')) rule('plots-grow-food');
     }
@@ -163,9 +164,12 @@ if (require.main === module) {
   if (!summaryOnly && part[0] === 0 && !process.argv.includes('--keep')) { fs.rmSync(out, { recursive: true, force: true }); }
   fs.mkdirSync(out, { recursive: true });
   const SEEDS = +(process.env.SEEDS || 12);
+  // --scenarios=4 replays only those scenarios (with --keep, the others' traces stay)
+  const scArg = process.argv.find((a) => a.startsWith('--scenarios='));
+  const onlySc = scArg ? scArg.slice(12).split(',').map(Number) : null;
   const runs = [];
   const add = (bot, opts = {}, seeds = SEEDS) => {
-    for (let sc = 0; sc < S.SCENARIOS.length; sc++) for (let seed = 1; seed <= seeds; seed++) runs.push({ bot, sc, seed, opts });
+    for (let sc = 0; sc < S.SCENARIOS.length; sc++) if (!onlySc || onlySc.includes(sc)) for (let seed = 1; seed <= seeds; seed++) runs.push({ bot, sc, seed, opts });
   };
   const bots = only ? only.slice(7).split(',') : ['idle', 'random', ...Object.keys(FIXED), 'adaptive', 'newcomer'];
   for (const bot of bots) add(bot);

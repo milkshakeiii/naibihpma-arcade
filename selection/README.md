@@ -1,6 +1,6 @@
 # Selection
 
-An autopilot game (`autopilot/QUEUE.md`), built on Henry's evolving-terrarium idea: a side-view tank where a grazing line and a stalking line both really evolve. You never touch a creature. Before each season you lay out the tank's floor, eight slots of plots (food under a lamp anyone can graze), pods (canes with hard pods only a big mouth cracks, which keep growing through the frost) and pools (water only long legs can stand in, which keeps the plants beside it green through a drought), changing at most three slots a season after a free first layout. Then the season runs with no input, and you watch who eats, who is caught, who drowns or freezes, and how the herd's size and legs shift. Each scenario is a forecast of four seasons (spring, winter, flood, drought, and stalker lines coming in from one side), and the goal is a number alive at the end. One self-contained JavaScript page; no soundtrack.
+An autopilot game (`autopilot/QUEUE.md`), built on Henry's evolving-terrarium idea: a side-view tank where a grazing line and a stalking line both really evolve. You never touch a creature. Before each season you lay out the tank's floor, eight slots of plots (food under a lamp anyone can graze), pods (canes with hard pods only a big mouth cracks, which keep growing through the frost) and pools (water only long legs can stand in; the slots beside a pool stay green through a drought and rot in a flood), changing at most three slots a season after a free first layout. Then the season runs with no input, and you watch who eats, who is caught, who drowns or freezes, and how the herd's size and legs shift. Each scenario is a forecast of four seasons (spring, winter, flood, drought, and stalker lines coming in from one side), and the goal is a number alive at the end. One self-contained JavaScript page; no soundtrack.
 
 This is the "layout, then watch" rework Henry chose on 2026-12-04, after the lamp version (in git history) left him "just shine the light and that's it". Notes: `autopilot/concepts/2026-12-04-selection-layout.md`.
 
@@ -15,6 +15,7 @@ This is the "layout, then watch" rework Henry chose on 2026-12-04, after the lam
 ```
 python3 -I web-js/build.py                      # index.html
 node bots/bots.js --part=0/2 & node bots/bots.js --part=1/2 --keep   # traces/ (ignored by git), ~13 min; HORIZON=3 makes the adapting bot look further ahead
+node bots/bots.js --scenarios=4 --keep          # replay one scenario's games after changing only it
 python3 -I ../autopilot/gates/gates.py traces --config gates.json --explained explained.json
 python3 -I tests/test_page.py                   # guided scenario by mouse, keys and the note bar, an upright phone by taps
 python3 -I tests/snap.py <dir> [--phone]        # screenshots at 3x

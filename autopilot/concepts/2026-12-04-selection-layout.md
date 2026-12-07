@@ -75,3 +75,32 @@ Fresh players (three): all three said predators and winter were theirs to decide
 Next: make the flood and the drought answerable on sight.
 - Drought: let a pool water its whole neighbouring slot (WET = a slot), so the rule is "a plot beside a pool stays green", one slot at a time, and mark watered slots with a drop in the layout view before a drought.
 - Flood: show the leg lever. A plot behind a pool already feeds only long legs; draw the herd's short-legged ones balking at the water's edge more plainly, or give the flood its own preview (water level drawn on the floor while laying out, with the LEGS line it drowns).
+
+## Run 9 (2026-12-07): wet slots, rot in a flood, the coming season on the tank
+
+What was built:
+- **A pool waters the slots beside it, whole.** In a drought those slots keep growing and the rest stop; in a flood the plants in those slots rot (lose a unit every 24 steps) while the rest grow. One rule, read both ways, so a flood followed by a drought (HIGH WATER) pulls the layout two ways with three changes between.
+- **While laying out, the tank shows the coming season.** Before a drought: a drop on every plant slot a pool waters, a dry mark on the rest (the browning was already there). Before a flood: the line the water will reach, dotted across the tank; a bubble over every grazer whose legs are too short; a wave on every plant slot that will rot, and those plants drawn grey. Before a winter: a flake over every grazer too small to keep warm.
+- **The flood as a line across the LEGS chart**, like the jaw across SIZE; the bars it drowns in brighter blue.
+- **"LEGS 4+" under plant slots across a pool from where most of the herd stands** (only legs that stand in a pool reach them).
+- **Scenarios:** HIGH WATER's target 18 → 20 (pools set once got easy once the wet reach grew). BIG JAWS is now spring, winter, drought with jaws from both sides, and a flood with waders from the right; target 19. Before, walling only the left (WWPPPPPP) set once beat the adapting bot there.
+
+Gates: every bot check passes. The best set-once layout (TWTTTTWT) wins 0.21 of later scenarios; the adapting bot 0.71. In HIGH WATER the best set-once layout reaches the target in 3 of 12 games, in BIG JAWS 0 of 12. `water` and `cold` change outcomes only thinly (score 3% and 2%; they pass on shifted choices).
+
+What the player decides each minute (HIGH WATER):
+- Minute 1, the free layout: jaws come in from the left. Pools as a wall on that side; plots for numbers or pods toward the winter.
+- Minute 2, before the winter: turn plots into pods so the herd is big (flakes over the small ones show who's at risk), or keep plots for births.
+- Minute 3, before the flood: the plants beside each pool will rot (grey, wave marks), and short legs drown (bubbles). Move food away from the pools, or let a pool go.
+- Minute 4, before the drought, three changes later: the opposite. Only plants beside a pool grow. Rebuild around the pools you kept.
+- Set once and left: the best single layout (TWPPPPWT) averages 16 alive against a target of 20; the adapting bot 25.
+
+Fresh players (two: desktop, sideways phone): the drought is now theirs ("Put plots right next to a pool. Creatures gathered there and survived"). Winter and the flood still mostly happened to them:
+- Winter: the flakes appear only while laying out the winter itself, when pods are a season too late ("the snowflake warnings came after I'd already committed").
+- Flood: the desktop player used the marks (plots on the unmarked middle) but read them as "which slots flood", and lost 7 to drowning and 8 to old age without knowing why ("I didn't feel in control").
+- Both: the five death icons are never named; the tombstone (old age) killed 7 to 9 a late season and read as a mystery. The phone player misread the stalker line's arrow and was wiped out by jaws in HIGH WATER's spring twice.
+
+Next:
+- **Lead time.** Show the at-risk marks for the season after the one being laid out too (fainter), so pods go in a season before the winter and long legs a season before the flood.
+- **Name the deaths** where the numbers sit (season card and panel): starved, eaten, drowned, frozen, old.
+- **Old age** in late seasons: either quieter, or tie it to something the layout decides.
+- **The rot:** make the plants visibly sink and brown under the water as they rot, so it isn't read as the slot flooding.
