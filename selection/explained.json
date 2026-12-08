@@ -1,30 +1,30 @@
 {
  "_player": {
   "choices_mattered": false,
-  "said": "wet-slots round, 2026-12-07, two fresh players (desktop; sideways phone), each through FIRST LIGHT, HIGH WATER and BIG JAWS. Drought is now theirs: 'Drought: yes, clearly. Put plots right next to a pool. Creatures gathered there and survived' (desktop). Predators and spring were theirs once the forecast was read. Winter and flood still mostly happened to them: 'Winter: only a little ... real preparation would need generations of pods earlier' (desktop); 'The snowflake warnings came after I'd already committed' (phone); 'Flood: weakly. The preview marks which slots flood, and I put plots on the unmarked middle. I still lost 7 to sweeping and 8 to the tombstone-like cause, so I didn't feel in control' (desktop). Both: the five death icons are never named, and old age (the tombstone) read as an unexplained late killer."
+  "said": "lead-time round, 2026-12-08, two fresh players (desktop; upright phone), FIRST LIGHT, JAWS, (phone: LONG WINTER), HIGH WATER, BIG JAWS. Winter is now theirs: 'Winter: yes. Switch to pods, and push size up a season earlier' (desktop); 'Winter: yes. Build pods one or two seasons ahead so the herd is big' (phone). Drought theirs: 'Pools next to food slots, as long as the herd's legs can reach them'. Flood still not: 'Flood: only by having long legs beforehand. Nothing you place on the flood turn seems to help' (desktop); 'Flood: I found no counter; it only seems preparable through leg length bred earlier' (phone). New: the herd starving in a corner while predators hold the plots read as a hidden rule: 'the predators make everyone starve in a corner and nobody tells you why' (phone); 'Big outcomes often happened to me ... I have no idea whether that was skill' (desktop). Phone won 1 of 7 tries."
  },
  "wade": {
   "explained": true,
-  "said": "'Low jaws predators cannot cross a pool. They stop at the edge with a red ?'; 'Pools don't stop the tall predator, which walks through water' (desktop 2); 'Tall strider: wades straight through pools' (phone). Gap: nobody used a plot behind a pool to breed long legs before a flood ('pools didn't raise leg length for me'). 2026-12-07: 'Plots beyond it get a LEGS 4+ label, so short-legged creatures can't cross. Predators stop at its edge with a ?' (desktop)."
+  "said": "'Low jaws predators cannot cross a pool. They stop at the edge with a red ?'; 'Pools don't stop the tall predator, which walks through water' (desktop 2); 'Tall strider: wades straight through pools' (phone). Gap: nobody used a plot behind a pool to breed long legs before a flood ('pools didn't raise leg length for me'). 2026-12-07: 'Plots beyond it get a LEGS 4+ label, so short-legged creatures can't cross. Predators stop at its edge with a ?' (desktop). 2026-12-08: 'It holds back short-legged red predators (they stop with a ?). Tall-legged predators walk straight through. Slots on the far side get a LEGS 4+ tag' (phone)."
  },
  "jaw": {
   "explained": true,
-  "said": "'Tall red predator ... only eats small ones. A marker on the SIZE axis splits red from green bars at about size 4. TOO BIG floats over a creature it failed to eat' (desktop 2); 'It can't eat big creatures: TOO BIG popped up. It ate almost nothing once my herd was size 5 and up' (phone); 'only sizes 1 to 3 go red, with a marker at size 4 ... Being size 4 or more keeps a creature safe' (desktop 1)"
+  "said": "'Tall red predator ... only eats small ones. A marker on the SIZE axis splits red from green bars at about size 4. TOO BIG floats over a creature it failed to eat' (desktop 2); 'It can't eat big creatures: TOO BIG popped up. It ate almost nothing once my herd was size 5 and up' (phone); 'only sizes 1 to 3 go red, with a marker at size 4 ... Being size 4 or more keeps a creature safe' (desktop 1) 2026-12-08: 'A small low one eats small grazers. Bigger ones got TOO BIG. The size chart turns red over the sizes at risk' (desktop); 'TOO BIG means it won't eat that one. The SIZE bars turn red for the sizes at risk' (phone)."
  },
  "cold": {
   "explained": true,
-  "said": "'the SIZE bars below about 4-5 turn blue and those creatures freeze ... The only way to prepare is to grow size in the seasons before, with pods' (desktop 2); 'Winter: small creatures freeze' (phone)"
+  "said": "'the SIZE bars below about 4-5 turn blue and those creatures freeze ... The only way to prepare is to grow size in the seasons before, with pods' (desktop 2); 'Winter: small creatures freeze' (phone) 2026-12-08: 'Winter freezes small creatures. Snowflakes appear over the ones at risk before it starts' (desktop)."
  },
  "inherit": {
   "explained": true,
-  "said": "'Placing pods raised the average size every time (2.6→4.3 and similar)' (desktop 1); 'An all-pods spring starved the small ones but pushed average size from 2.4 to 4.2' (phone)"
+  "said": "'Placing pods raised the average size every time (2.6→4.3 and similar)' (desktop 1); 'An all-pods spring starved the small ones but pushed average size from 2.4 to 4.2' (phone) 2026-12-08: 'pools early fenced in the centre, but that bred short legs (3.5→1.6) and small size' (desktop)."
  },
  "reach": {
   "explained": true,
-  "said": "'PODS: tall stalks with orange pods. They only feed big creatures' (phone); 'An orange line under the large SIZE bins suggested they favour big creatures, and play confirmed it. With mostly pods, small ones starved' (desktop 2); 'Pods kept feeding in winter' (desktop 1)"
+  "said": "'PODS: tall stalks with orange pods. They only feed big creatures' (phone); 'An orange line under the large SIZE bins suggested they favour big creatures, and play confirmed it. With mostly pods, small ones starved' (desktop 2); 'Pods kept feeding in winter' (desktop 1) 2026-12-08: 'PODS: orange seed stalks. They seemed to push SIZE up, and they kept feeding the herd through winter' (desktop); 'orange stalks that survive winter. They seem to raise size' (phone). Gap: neither said outright that only big mouths crack them."
  },
  "water": {
   "explained": false,
-  "said": "half: the drought came back right, 'In a drought, plots next to a pool get a water-drop mark and stay green; the others get a sun mark and wither' (desktop); the phone player only 'pools seemed to matter'. The flood half did not: the desktop player read the wave marks as 'a preview shows which slots will flood' and found 'my pods at slot 1 seemed to vanish during the HIGH WATER flood. Unexplained', though it acted on the marks (plots on the unmarked middle)."
+  "said": "2026-12-08: the drought half came back from both ('It waters the slots next to it during a drought', desktop; 'only watered slots stay green', phone) and so did drowning ('Short-legged creatures drown; long-legged ones were fine', desktop). The rot half did not: neither mentioned plants beside a pool rotting in a flood, and the desktop player said 'nothing you place on the flood turn seems to help'. Both found the slot icons too small to read."
  }
 }

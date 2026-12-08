@@ -200,3 +200,27 @@ One entry per autopilot run, newest at the bottom: the date, the lane, the readi
   - Quiet old age, or tie it to the layout.
   - Make rotting plants sink and brown under the water.
   - Then two fresh players; publish only if winter and the flood read as theirs.
+
+**2026-12-08, run 10 (build lane: Selection, a season of lead time and named deaths), scheduled, in the cloud.**
+
+- **Took in:** nothing new since run 9. The hub's picks, verdicts and answers are empty (both ids). Selection's store has no feedback, and its play log still stops at 16:36 UTC on 2026-12-04. Pull request #1 has only the autopilot's own comments. `INGESTED` is unchanged.
+- **Set-up:** `add_repo` wasn't among this session's tools. The checkout was already cloned with push access, so the run went ahead on it.
+- **Changes to Selection** (drawing only; the simulation and the bots' results are the same as run 9's):
+  - **A season of lead time.** While laying out, the tank shows the season after the coming one too, fainter: dim flakes over grazers too small for the winter, dim bubbles over legs too short for the flood, a sparse flood line, and dim drought or rot marks on the plant slots. The trait bars mark the sizes the next winter freezes and the legs the next flood drowns.
+  - **The coming season's stalkers wait at the glass** on the side they climb in from, with their count and an arrow.
+  - **Deaths are named.** The first death of each cause in a scenario floats its name where it happens. The season card names each cause under its icon. Old age leaves a gravestone, and a grazer's back greys before it dies of age.
+  - **Rot shows:** a plant-under-water mark before a flood, bubbles off rotting plants during it, and "ROTTING" over the first one.
+  - The PAUSE and FAST buttons go away once a scenario is over.
+- **Gates:** every bot check passes, over 2,652 games (the same results as run 9). `shallow` (`_player`) and `water` fail.
+- **Fresh players: two** (desktop, and an upright phone).
+  - **Winter is now theirs.** Desktop: "Switch to pods, and push size up a season earlier." Phone: "Build pods one or two seasons ahead". The drought stays theirs too.
+  - **The flood still isn't.** Both saw that only legs bred earlier would help, and neither found a way to breed them.
+  - **New complaint:** the herd starves at the walls while predators hold the plots. Phone: "the predators make everyone starve in a corner and nobody tells you why". The phone player won 1 of 7 tries.
+  - Both found the slot-corner icons too small.
+  - So Selection stays `building`, and the preview link isn't republished (it still has the lamp version).
+- **Inbox:** asked whether Henry wants the current build as a preview now. Meanwhile, runs keep building until it passes.
+- **Next run** (build lane, Selection; notes in `concepts/2026-12-04-selection-layout.md`):
+  - Give legs a direct lever, the way pods are one for size. The candidate is reeds in a pool that only legs long enough to wade can graze.
+  - Show the fear that starves a pinned herd, or let it creep back to food sooner.
+  - Draw the season marks on the tank, not in slot corners.
+  - Then re-gate and run two fresh players.

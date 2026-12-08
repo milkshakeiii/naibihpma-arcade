@@ -185,6 +185,8 @@ const Selection = (() => {
   const WAVE = grid(['.......', '.dd....', 'd..d..d', '....dd.', '.dd....', 'd..d..d', '....dd.']);
   const DROP = grid(['..k..', '.kdk.', '.kdk.', 'kdcdk', 'kcwck', 'kcccb', '.kkk.']);
   const DRY = grid(['k.k.k', '.kdk.', 'kdcdk', '.kdk.', 'k.k.k']);
+  // a leaf gone soft and drooping under the water: what a flood does to plants a pool waters
+  const ROTLEAF = grid(['.bb..bb', 'b..bb..', '...d...', '..ddd..', '.d.c.d.', 'd..c..d', '.aaaaa.']);
   const SUN = grid(['d..d..d', '.d.d.d.', '..ddd..', 'dddcddd', '..ddd..', '.d.d.d.', 'd..d..d']);
   const HERD_ICON = grid(['.....kk.', '.kkkkdck', 'kddddcwk', 'kccccck.', '.kbbbk..', '.b..b...', '.b..b...', '.b..b...']);
   const POINTER = grid([
@@ -235,6 +237,13 @@ const Selection = (() => {
     { id: 'pods', kind: S.TALL, key: '3', label: 'PODS' },
     { id: 'clear', kind: S.EMPTY, key: '4', label: 'CLEAR' },
   ];
+  // each cause of death: its mark and its name
+  const DEATH = {
+    starved: [SKULL, GRAY], eaten: [BONE, [HUNT[1], HUNT[2], HUNT[3], HUNT[3]]], drowned: [BUBBLE, [WATER[2], WATER[2], WATER[3], WATER[3]]],
+    frozen: [FLAKE, [ICE, ICE, SNOW, SNOW]], old: [GRAVE, GRAY],
+  };
+  const DEATH_NAME = { starved: 'STARVED', eaten: 'EATEN', drowned: 'DROWNED', frozen: 'FROZEN', old: 'OLD AGE' };
+  const CAUSES = ['starved', 'eaten', 'drowned', 'frozen', 'old'];
   const KIND_NAME = { calm: 'SPRING', winter: 'WINTER', flood: 'FLOOD', drought: 'DROUGHT' };
   // Where the teaching points: a plot in the middle, then a pool on the side the stalkers come from.
   const TEACH_PLOT = 3, TEACH_POOL = 6;
@@ -301,7 +310,7 @@ const Selection = (() => {
         y += small + 5;
         list.push({ id: 'go', label: 'GO', x: x0, y, w: cw, h: big, hot: true });
         y += big + 5;
-      } else {
+      } else if (!this.W.over) {
         list.push({ id: 'pause', label: this.paused ? 'GO' : 'PAUSE', x: x0, y, w: cw, h: big, on: this.paused });
         y += big + 5;
         list.push({ id: 'fast', label: 'FAST', x: x0, y, w: cw, h: big, on: this.fast });
@@ -349,6 +358,7 @@ const Selection = (() => {
       this.marks = [];
       this.lastX = new Map();
       this.puzzled = new Map();
+      this.named = new Set();
       this.tool = S.PLOT;
       this.cursor = -1;
       this.startTraits = { legs: S.meanOf(this.W.herd, 'legs'), size: S.meanOf(this.W.herd, 'size') };
@@ -386,8 +396,11 @@ const Selection = (() => {
         add('go', 'ENTER GO', 4, 0, { hot: true });
         add('note', 'F NOTE');
       } else {
-        add('pause', this.paused ? 'SPC GO' : 'SPC PAUSE', 3, 61, { on: this.paused });
-        add('fast', this.fast ? 'T FAST' : 'T NORMAL', 3, 55, { on: this.fast });
+        // once the scenario is over, only the note is left down here
+        if (!this.W.over) {
+          add('pause', this.paused ? 'SPC GO' : 'SPC PAUSE', 3, 61, { on: this.paused });
+          add('fast', this.fast ? 'T FAST' : 'T NORMAL', 3, 55, { on: this.fast });
+        }
         x = FB_W - 4 - (textWidth('F NOTE') + 8);
         add('note', 'F NOTE');
       }
@@ -626,7 +639,12 @@ const Selection = (() => {
             if (e.cause === 'eaten') this.sfx |= SFX.EATEN;
             else if (e.cause === 'drowned') this.sfx |= SFX.DROWN;
             else if (e.cause === 'frozen') this.sfx |= SFX.FROZEN;
-            if (e.cause !== 'old') this.marks.push({ kind: e.cause, x: e.x, y: e.y, t: this.frameNo, life: 40 });
+            {
+              // the first death of each cause in a scenario is named where it happens
+              const word = !this.named.has(e.cause);
+              if (word) this.named.add(e.cause);
+              this.marks.push({ kind: e.cause, x: e.x, y: e.y, t: this.frameNo, life: word ? 45 : e.cause === 'old' ? 24 : 40, word });
+            }
             break;
           case 'stalker-death':
             if (e.cause !== 'old') this.marks.push({ kind: e.cause, x: e.x, y: e.y, red: true, t: this.frameNo, life: 40 });
@@ -646,6 +664,17 @@ const Selection = (() => {
             this.marks.push({ kind: 'refuge', x: e.x, y: e.y, to: e.to, t: this.frameNo, life: 24 });
             break;
           case 'arrive': this.sfx |= SFX.WAVE; break;
+          case 'soak': {
+            // the first flood of a scenario names what it does to the plants beside a pool
+            if (this.named.has('rot')) break;
+            this.named.add('rot');
+            for (let i = 0; i < S.SLOTS; i++) {
+              if (!S.grows(W.layout[i]) || !S.slotWet(W, i)) continue;
+              this.marks.push({ kind: 'rot', x: S.slotMid(i), y: S.BANK - 26, t: this.frameNo, life: 60 });
+              break;
+            }
+            break;
+          }
           case 'season':
             if (e.kind === 'winter') this.sfx |= SFX.WINTER;
             if (e.kind === 'flood') this.sfx |= SFX.FLOOD;
@@ -694,6 +723,11 @@ const Selection = (() => {
     }
 
     lampOn(i) { return S.grows(this.W.layout[i]); }
+    // The kind of the season after the one being laid out, or '' at the last.
+    nextKind() {
+      const W = this.W, s = W.over ? null : W.def.seasons[W.season + 1];
+      return s ? s.kind : '';
+    }
     drawTank() {
       const fb = this.fb, W = this.W;
       const RAIL = this.railY, top = RAIL + 7;
@@ -807,7 +841,17 @@ const Selection = (() => {
           if (y < Math.min(g[x], W.waterY) && y > this.railY + 40) { fb.pset(x, y, WATER[3]); fb.pset(x - 1, y - 1, WATER[2]); }
         }
       }
-      if (lay) this.drawOutlook(kind);
+      // plants a pool waters rot under a flood: bubbles of rot rise off them
+      if (running && flood && W.sw.water) {
+        for (let c = 0; c < S.NC; c++) {
+          if (!W.plants[c] || !W.wet[c] || !S.grows(S.cellKind(W, c))) continue;
+          const ph = (this.frameNo + c * 7) % 24;
+          if (ph >= 12 || (c % 3)) continue;
+          const y = g[c * S.CELL + 2] - 2 - ph;
+          if (y > W.waterY) fb.pset(c * S.CELL + 1 + (ph & 1), y, ph < 4 ? SOIL[3] : GRAY[2]);
+        }
+      }
+      if (lay) this.drawOutlook(kind, this.nextKind());
       this.drawMarks();
       // the lid, with a lamp over each plot
       fb.rect(0, RAIL, FB_W, 1, GLASS[0]);
@@ -829,22 +873,40 @@ const Selection = (() => {
     // While laying out: what the coming season will do, shown on the tank itself. Before a flood,
     // the line the water will rise to, and a bubble over every grazer whose legs are too short to
     // stand in it; before a winter, a flake over every grazer too small to keep warm.
-    drawOutlook(kind) {
+    // The season after it shows too, fainter (a dim flake, a dim bubble, a sparse water line), so a
+    // herd can be bred for a winter or a flood a season ahead.
+    drawOutlook(kind, next) {
       const fb = this.fb, W = this.W;
-      if (kind === 'flood' && W.sw.wade) {
+      const floodLine = (dim) => {
         const fy = S.BANK - S.FLOOD_H;
         for (let x = 2; x < FB_W - 2; x++) {
           if (W.ground[x] <= fy) continue;
-          if (((x + (this.frameNo >> 2)) % 4) < 2) fb.pset(x, fy, WATER[3]);
-          for (let y = fy + 2; y < W.ground[x]; y += 2) if (((x + y) & 3) === 0 && fb.px[y * FB_W + x] !== INK) fb.pset(x, y, WATER[1]);
+          if (dim ? ((x + (this.frameNo >> 2)) % 8) === 0 : ((x + (this.frameNo >> 2)) % 4) < 2) fb.pset(x, fy, dim ? WATER[2] : WATER[3]);
+          if (!dim) for (let y = fy + 2; y < W.ground[x]; y += 2) if (((x + y) & 3) === 0 && fb.px[y * FB_W + x] !== INK) fb.pset(x, y, WATER[1]);
         }
-        blit(fb, WAVE, 4, fy - 9, [WATER[2], WATER[2], WATER[3], WATER[3]]);
+        blit(fb, WAVE, 4, fy - 9, dim ? WATER : [WATER[2], WATER[2], WATER[3], WATER[3]]);
+      };
+      if (kind === 'flood' && W.sw.wade) floodLine(false);
+      else if (next === 'flood' && W.sw.wade) floodLine(true);
+      // the coming season's stalkers wait at the glass on the side they climb in from
+      const side = [0, 0];
+      for (const a of S.current(W).stalkers || []) {
+        const k = a.from ? 1 : 0, w = 18;
+        const x = a.from ? S.RIGHT - 16 - side[k] * w : S.LEFT + 2 + side[k] * w;
+        side[k]++;
+        this.lineIcon(fb, a, x, S.BANK - 8, !!a.from);
+        const label = a.from ? `←${a.n}` : `${a.n}→`;
+        fb.textShadow(label, x + (a.from ? -4 : 2), S.BANK - 30, HUNT[3]);
       }
+      const drowns = (gz) => W.sw.wade && S.reachOf(gz) < S.FLOOD_H;
+      const freezes = (gz) => W.sw.cold && gz.size < S.COLD_SIZE;
       for (const gz of W.herd) {
         const x = clamp(px(gz.x) + ((gz.id * 5) % 7) - 3, 2, FB_W - 3), foot = W.ground[clamp(px(gz.x), 0, 399)];
         const top = foot - (2 + gz.legs * 2) - (4 + (gz.size >> 1));
-        if (kind === 'flood' && W.sw.wade && S.reachOf(gz) < S.FLOOD_H) blit(fb, BUBBLE, x - 3, top - 10, [WATER[2], WATER[2], WATER[3], WATER[3]]);
-        else if (kind === 'winter' && W.sw.cold && gz.size < S.COLD_SIZE) blit(fb, FLAKE, x - 3, top - 10, [ICE, ICE, SNOW, SNOW]);
+        if (kind === 'flood' && drowns(gz)) blit(fb, BUBBLE, x - 3, top - 10, [WATER[2], WATER[2], WATER[3], WATER[3]]);
+        else if (kind === 'winter' && freezes(gz)) blit(fb, FLAKE, x - 3, top - 10, [ICE, ICE, SNOW, SNOW]);
+        else if (next === 'flood' && drowns(gz)) blit(fb, BUBBLE, x - 3, top - 10, [WATER[1], WATER[1], WATER[2], WATER[2]]);
+        else if (next === 'winter' && freezes(gz)) blit(fb, FLAKE, x - 3, top - 10, [FROST[0], FROST[0], FROST[1], FROST[1]]);
       }
     }
 
@@ -881,6 +943,7 @@ const Selection = (() => {
       const hover = this.touch ? -1 : this.slotAt(this.mouse[0], this.mouse[1]);
       const y0 = S.BANK + 7, y1 = TANK_BOT - 2;
       const dry = S.current(W).kind === 'drought', flood = S.current(W).kind === 'flood';
+      const next = this.nextKind();
       const fence = S.fenced(W);
       for (let i = 0; i < S.SLOTS; i++) {
         const x0 = S.slotX(i) + 1, x1 = S.slotX(i + 1) - 2;
@@ -902,7 +965,14 @@ const Selection = (() => {
           if (S.slotWet(W, i)) blit(fb, DROP, x0 + 3, y0 + 3, [WATER[1], WATER[2], WATER[3], WATER[3]]);
           else blit(fb, DRY, x0 + 3, y0 + 4, [SOIL[2], AMBER[1], AMBER[2], AMBER[3]]);
         }
-        if (flood && grows && W.sw.water && S.slotWet(W, i)) blit(fb, WAVE, x0 + 2, y0 + 2, [GRAY[1], GRAY[2], WATER[2], WATER[3]]);
+        if (flood && grows && W.sw.water && S.slotWet(W, i)) blit(fb, ROTLEAF, x0 + 3, y0 + 3, [SOIL[2], WATER[3], GRAY[2], SOIL[3]]);
+        // the season after, fainter, at the slot's right
+        if (grows && W.sw.water) {
+          if (next === 'drought' && !dry) {
+            if (S.slotWet(W, i)) blit(fb, DROP, x1 - 7, y0 + 12, [WATER[0], WATER[1], WATER[2], WATER[2]]);
+            else blit(fb, DRY, x1 - 7, y0 + 13, [SOIL[1], SOIL[2], SOIL[3], SOIL[3]]);
+          } else if (next === 'flood' && !flood && S.slotWet(W, i)) blit(fb, ROTLEAF, x1 - 8, y0 + 12, [SOIL[1], WATER[2], GRAY[1], SOIL[2]]);
+        }
         // food only long legs reach: across a pool from where the herd is
         if (grows && fence[i] && W.sw.wade) {
           const t = 'LEGS 4+';
@@ -926,6 +996,8 @@ const Selection = (() => {
       const walk = this.moving(gz) && (this.frameNo & 2);
       const hungry = gz.e * 4 < S.maxE(gz);
       const ramp = hungry ? [GRAY[0], GRAY[1], GRAY[2], GRAY[3]] : YOU;
+      // in its last stretch of life, its back goes grey
+      const old = gz.age > gz.life - 160;
       for (const [lx, lift] of [[x0 + 2, walk ? 1 : 0], [x0 + bw - 3, walk ? 0 : 1]]) {
         for (let y = by; y < foot - (lift ? 1 : 0); y++) { fb.pset(lx, y, ramp[1]); fb.pset(lx + 1, y, INK); }
         fb.pset(lx, foot - 1 - (lift ? 1 : 0), ramp[2]);
@@ -935,7 +1007,7 @@ const Selection = (() => {
         const inset = (yy === 0 || yy === bh - 1) ? 1 : 0;
         for (let xx = inset; xx < bw - inset; xx++) {
           const edge = xx === inset || xx === bw - 1 - inset || yy === 0 || yy === bh - 1;
-          fb.pset(x0 + xx, y, edge ? INK : yy === 1 ? ramp[3] : yy >= bh - 2 ? ramp[1] : ramp[2]);
+          fb.pset(x0 + xx, y, edge ? INK : yy === 1 ? (old && (xx & 1) ? GRAY[3] : ramp[3]) : yy >= bh - 2 ? ramp[1] : ramp[2]);
         }
       }
       // head on the side it faces, lowered while eating; a big body has a big mouth, which is what
@@ -1013,11 +1085,15 @@ const Selection = (() => {
           const c = age < 5 ? YOU[3] : YOU[2];
           const yy = m.y - 10 - rise;
           fb.pset(m.x, yy, c); fb.pset(m.x - 1, yy, c); fb.pset(m.x + 1, yy, c); fb.pset(m.x, yy - 1, c); fb.pset(m.x, yy + 1, c);
-        } else if (m.kind === 'eaten') blit(fb, BONE, m.x - 3, m.y - 14 - rise, [HUNT[1], HUNT[2], HUNT[3], HUNT[3]]);
-        else if (m.kind === 'starved') blit(fb, SKULL, m.x - 3, m.y - 14 - rise, m.red ? [HUNT[0], HUNT[1], HUNT[2], HUNT[3]] : GRAY);
-        else if (m.kind === 'frozen') blit(fb, FLAKE, m.x - 3, m.y - 14 - rise, [ICE, ICE, SNOW, SNOW]);
-        else if (m.kind === 'drowned') blit(fb, BUBBLE, m.x - 3, m.y - 14 - rise * 2, [WATER[2], WATER[2], WATER[3], WATER[3]]);
-        else if (m.kind === 'block') {
+        } else if (DEATH[m.kind]) {
+          const [spr, ramp] = DEATH[m.kind];
+          const y = m.y - 14 - (m.kind === 'drowned' ? rise * 2 : rise);
+          blit(fb, spr, m.x - 3, y, m.red && m.kind === 'starved' ? [HUNT[0], HUNT[1], HUNT[2], HUNT[3]] : ramp);
+          if (m.word && age < 36) {
+            const w = DEATH_NAME[m.kind];
+            fb.textShadow(w, clamp(m.x - (textWidth(w) >> 1), 4, FB_W - 4 - textWidth(w)), y - 10, ramp[3] === GRAY[3] ? TEXT : ramp[3]);
+          }
+        } else if (m.kind === 'block') {
           const c = age < 8 ? WHITE : GRAY[3];
           for (const [dx, dy] of [[-3, 0], [3, 0], [0, -3], [-2, -2], [2, -2], [-2, 2], [2, 2]]) fb.pset(m.x + dx, m.y - 8 + dy, c);
           if (age < 16 && m.word) fb.textShadow('TOO BIG', clamp(m.x - 20, 4, FB_W - 46), m.y - 22, c);
@@ -1027,6 +1103,8 @@ const Selection = (() => {
         } else if (m.kind === 'hide') {
           const r = 3 + age;
           for (const dx of [-r, r]) { fb.pset(m.x + dx, m.y + 4, GRAY[3]); fb.pset(m.x + dx, m.y + 3, GRAY[2]); }
+        } else if (m.kind === 'rot') {
+          if (age > 8) fb.textShadow('ROTTING', clamp(m.x - 20, 4, FB_W - 46), m.y - (age >> 3), SOIL[3]);
         } else if (m.kind === 'placed') {
           const r = 6 + age * 3;
           for (let dx = -r; dx <= r; dx += 3) fb.pset(m.x + dx, m.y - 1 - (age >> 1), AMBER[3]);
@@ -1225,6 +1303,10 @@ const Selection = (() => {
       if (D.pool && W.sw.wade) legMarks.push([legsFor(S.POOL_D + 1), S.MAXT, WATER[3]]);
       // pods on the floor: a mark under the sizes whose mouths crack them
       if (D.pods && W.sw.reach) sizeMarks.push([S.TALL_SIZE, S.MAXT, AMBER[2]]);
+      // the season after this one, ahead of time: the sizes its cold freezes, the legs its flood drowns
+      const next = this.nextKind();
+      if (next === 'winter' && !D.cold && W.sw.cold) sizeMarks.push([0, S.COLD_SIZE - 1, ICE]);
+      if (next === 'flood' && !D.flood && W.sw.wade) legMarks.push([0, legsFor(S.FLOOD_H) - 1, WATER[2]]);
       const sizeX = 4 + textWidth('SIZE') + 4;
       let x = hist('SIZE', 4, tr.size, (v) => (D.jaw >= 0 && v <= D.jaw ? 'red' : D.cold && W.sw.cold && v < S.COLD_SIZE ? 'ice' : ''), sizeMarks);
       if (D.jaw >= 0 && D.jaw < S.MAXT) {
@@ -1244,8 +1326,8 @@ const Selection = (() => {
       // deaths this season, by cause
       x += 10;
       const d = W.seasonDeaths;
-      const tally = [[SKULL, GRAY, d.starved], [BONE, [HUNT[1], HUNT[2], HUNT[3], HUNT[3]], d.eaten], [BUBBLE, [WATER[2], WATER[2], WATER[3], WATER[3]], d.drowned], [FLAKE, [ICE, ICE, SNOW, SNOW], d.frozen], [GRAVE, GRAY, d.old]];
-      for (const [spr, ramp, n] of tally) {
+      for (const k of CAUSES) {
+        const [spr, ramp] = DEATH[k], n = d[k];
         blit(fb, spr, x, y0 + 7, ramp);
         const s = String(n);
         fb.text(s, x + 9, y0 + 7, n ? TEXT : UI2);
@@ -1261,11 +1343,17 @@ const Selection = (() => {
       this.fb.dither(0, top, FB_W, 258 - top, INK);
       this.fb.bevel(x, y, w, h, UI0, UI2, UI1);
     }
-    deathRow(d, x, y, step) {
+    // Deaths by cause in a row; with `names`, each cause's name under it.
+    deathRow(d, x, y, step, names) {
       const fb = this.fb;
-      for (const [spr, ramp, n] of [[SKULL, GRAY, d.starved], [BONE, [HUNT[1], HUNT[2], HUNT[3], HUNT[3]], d.eaten], [BUBBLE, [WATER[2], WATER[2], WATER[3], WATER[3]], d.drowned], [FLAKE, [ICE, ICE, SNOW, SNOW], d.frozen], [GRAVE, GRAY, d.old]]) {
+      for (const k of CAUSES) {
+        const [spr, ramp] = DEATH[k], n = d[k];
         blit(fb, spr, x, y + 1, ramp);
         fb.text(String(n), x + 9, y, n ? TEXT : UI2);
+        if (names) {
+          const w = DEATH_NAME[k], cx = x + 8;
+          fb.text(w, cx - (textWidth(w) >> 1), y + 11, n ? DIM : UI2);
+        }
         x += step;
       }
     }
@@ -1287,14 +1375,14 @@ const Selection = (() => {
       }
       if (c.kind === 'season') {
         const h = W.history[W.history.length - 1];
-        this.panel(90, cy + 10, 220, 82);
+        this.panel(74, cy + 10, 252, 94);
         fb.textCenter(`END OF SEASON ${h.season + 1}`, cx, cy + 20, TEXT);
         fb.textCenter(`${h.start.n} → ${h.n} ALIVE   ${h.born} BORN`, cx, cy + 34, h.n >= h.start.n ? YOU[3] : HUNT[3]);
-        this.deathRow(h.deaths, 104, cy + 48, 40);
+        this.deathRow(h.deaths, 94, cy + 48, 44, true);
         const f = (v) => v.toFixed(1);
-        fb.text('SIZE', 108, cy + 62, DIM); fb.text(`${f(h.start.size)} → ${f(h.size)}`, 136, cy + 62, TEXT);
-        fb.text('LEGS', 210, cy + 62, DIM); fb.text(`${f(h.start.legs)} → ${f(h.legs)}`, 238, cy + 62, TEXT);
-        fb.textCenter(hint, cx, cy + 76, DIM);
+        fb.text('SIZE', 108, cy + 74, DIM); fb.text(`${f(h.start.size)} → ${f(h.size)}`, 136, cy + 74, TEXT);
+        fb.text('LEGS', 210, cy + 74, DIM); fb.text(`${f(h.start.legs)} → ${f(h.legs)}`, 238, cy + 74, TEXT);
+        fb.textCenter(hint, cx, cy + 88, DIM);
         return;
       }
       if (c.kind === 'result') {

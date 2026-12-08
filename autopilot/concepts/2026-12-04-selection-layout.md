@@ -104,3 +104,26 @@ Next:
 - **Name the deaths** where the numbers sit (season card and panel): starved, eaten, drowned, frozen, old.
 - **Old age** in late seasons: either quieter, or tie it to something the layout decides.
 - **The rot:** make the plants visibly sink and brown under the water as they rot, so it isn't read as the slot flooding.
+
+## Run 10 (2026-12-08): a season of lead time, deaths named
+
+What was built (drawing only; the simulation is unchanged, so the bot traces are the same as run 9's):
+- **The season after, fainter.** While laying out, the tank shows the season after the coming one as well: dim flakes over grazers too small for a winter, dim bubbles over legs too short for a flood, a sparse flood line, a dim drop or dry mark (drought) or rotting-plant mark (flood) at each plant slot's right. Under the trait bars, an ice mark under the sizes the next winter freezes and a water mark under the legs the next flood drowns.
+- **The coming season's stalkers wait at the glass** on the side they climb in from, with their count and an arrow ("3→").
+- **Deaths named.** The first death of each cause in a scenario floats its name (STARVED, EATEN, DROWNED, FROZEN, OLD AGE) where it happens; the season card names each cause under its icon. Old age now leaves a gravestone mark, and a grazer's back goes grey in its last stretch.
+- **Rot.** The flood's mark is a plant under a wave; rotting plants give off bubbles during the flood, and the first flood floats "ROTTING" over the first slot it rots.
+- The PAUSE and FAST buttons are gone once a scenario is over.
+
+What the player decides each minute (HIGH WATER): as in run 9, but the winter's flakes and the flood's bubbles now show while laying out the season before, so pods go in a season ahead, and long legs could be bred a season ahead.
+
+Fresh players (two: desktop, upright phone):
+- **Winter is now theirs:** "Switch to pods, and push size up a season earlier" (desktop); "Build pods one or two seasons ahead so the herd is big" (phone). The drought stays theirs.
+- **The flood is still not:** both saw that only legs bred earlier would help, and neither found how to breed them ("Nothing you place on the flood turn seems to help"; "I found no counter"). Nobody used a plot behind a pool, and the adapting bot's leg means stay near 3, so the leg lever is weak in the simulation too.
+- **New complaint: fear starvation.** Predators roam to the plots, the herd flees to the walls and starves with food on the field. "The predators make everyone starve in a corner and nobody tells you why" (phone). The phone player won 1 of 7 tries.
+- Both found the slot-corner icons too small to read.
+- `shallow` and `water` fail; Selection stays `building`.
+
+Next:
+- **A direct lever for legs,** the way pods are one for size: candidate, reeds growing in a pool that only legs long enough to wade there can graze, so a pool both walls off short jaws and breeds long legs before a flood. Re-gate `water` and `wade` after, and check the set-once plans.
+- **Show the fear:** a herd pinned at the wall by a predator on the plots should look frightened (cowering, eyes on the predator), so "starved" in a predator season reads as the predator's doing, and a pool wall reads as the answer. Or let frightened grazers creep back to food sooner.
+- **Bigger marks:** draw the season marks on the tank (over the plants) rather than in the slot corners.
