@@ -4,7 +4,7 @@
 // can wade), and then watch the season run: who eats, who hides, who is caught, who breeds.
 //
 // Integer-only and deterministic: positions in 1/16 px. Switches turn each mechanic off for the
-// gates: hide, wade, jaw, cold, inherit.
+// gates: hide, wade, jaw, cold, inherit, reach, water, reeds.
 const SelSim = (() => {
   'use strict';
   const SUB = 16;
@@ -29,6 +29,9 @@ const SelSim = (() => {
   const TALL_SIZE = 4;           // from this size up, a grazer reaches the heads of tall stalks
   const WET = 1;                 // a pool waters the slots beside it: green through a drought, rotting in a flood
   const ROT = 24;                // in a flood, steps per plant unit a waterlogged plant loses
+  const REED_D = 8;              // reeds grow where a pool is at least this deep: only legs 3+ stand there
+  const REED_GROW = 8;           // steps per plant unit on a reed
+  const SCARED = 150;            // steps a grazer stays scared after a stalker came at it
   const KINDS = ['empty', 'plot', 'rock', 'pool', 'tall'];
   const E = 0, P = 1, R = 2, W_ = 3, T = 4;
   const grows = (k) => k === P || k === T;
@@ -46,21 +49,24 @@ const SelSim = (() => {
   };
   const line = (name, n, from) => ({ ...LINES[name], line: name, n, from });
   const SCENARIOS = [
-    { id: 'first-light', name: 'FIRST LIGHT', target: 14, layout: 'P.......',
+    // the guided level: played exactly as taught (one plot, then one pool) it wins 37 of 40
+    { id: 'first-light', name: 'FIRST LIGHT', target: 12, layout: 'P.......',
       herd: { n: 12, size: [1, 4], legs: [1, 4] },
       seasons: [
         { kind: 'calm' },
         { kind: 'calm', stalkers: [line('snappers', 2, 1)] },
       ] },
-    { id: 'jaws', name: 'JAWS', target: 25, layout: 'P..T..P.',
+    // ends on a flood: pods beside the pools that walled the jaws out rot, and only legs bred long
+    // in the reeds stand in it (a pods-inside-two-pools layout set once had won it with a winter)
+    { id: 'jaws', name: 'JAWS', target: 36, layout: 'P..T..P.',
       herd: { n: 16, size: [1, 4], legs: [1, 4] },
       seasons: [
         { kind: 'calm' },
         { kind: 'calm', stalkers: [line('jaws', 3, 1)] },
         { kind: 'calm', stalkers: [line('waders', 3, 0)] },
-        { kind: 'winter' },
+        { kind: 'flood' },
       ] },
-    { id: 'winter', name: 'LONG WINTER', target: 24, layout: 'P..P..P.',
+    { id: 'winter', name: 'LONG WINTER', target: 27, layout: 'P..P..P.',
       herd: { n: 16, size: [1, 4], legs: [1, 4] },
       seasons: [
         { kind: 'calm', stalkers: [line('jaws', 2, 0), line('jaws', 2, 1)] },
@@ -68,7 +74,7 @@ const SelSim = (() => {
         { kind: 'winter' },
         { kind: 'winter' },
       ] },
-    { id: 'flood', name: 'HIGH WATER', target: 20, layout: 'P..P..P.',
+    { id: 'flood', name: 'HIGH WATER', target: 31, layout: 'P..P..P.',
       herd: { n: 16, size: [1, 4], legs: [1, 4] },
       seasons: [
         { kind: 'calm', stalkers: [line('jaws', 3, 0)] },
@@ -146,7 +152,7 @@ const SelSim = (() => {
   // ---- creating a world ------------------------------------------------------------------------
   function create(scenario, seed, switches = {}) {
     const def = SCENARIOS[scenario];
-    const sw = { hide: true, wade: true, jaw: true, cold: true, inherit: true, reach: true, water: true, ...switches };
+    const sw = { hide: true, wade: true, jaw: true, cold: true, inherit: true, reach: true, water: true, reeds: true, ...switches };
     const W = {
       def, scenarioIndex: scenario, seed, sw, rs: ((seed * 2654435761) ^ (scenario * 97 + 13)) >>> 0 || 1,
       t: 0, season: 0, st: 0, phase: 'layout', over: null, why: '',
@@ -156,7 +162,7 @@ const SelSim = (() => {
       herd: [], stalkers: [], nextId: 1,
       events: [], deaths: { eaten: 0, starved: 0, drowned: 0, frozen: 0, old: 0 },
       seasonDeaths: { eaten: 0, starved: 0, drowned: 0, frozen: 0, old: 0 },
-      births: 0, blocks: 0, hides: 0, kills: 0, maxGen: 0, pending: 0,
+      births: 0, blocks: 0, hides: 0, kills: 0, maxGen: 0, pending: 0, seasonAfraid: 0,
       history: [], first: {},
     };
     W.cur = current(W);
@@ -178,7 +184,7 @@ const SelSim = (() => {
   }
   function grazer(W, x, size, legs, gen) {
     return { id: W.nextId++, x: x * SUB, dir: rnd(W) & 1 ? 1 : -1, size, legs, e: 0, age: 0, gen,
-      tx: -1, scan: rnd(W) % 6, drown: 0, flee: 0, blocked: 0, blockedBy: 0, eating: 0, bite: 0, hidden: -1, calm: 0,
+      tx: -1, scan: rnd(W) % 6, drown: 0, flee: 0, blocked: 0, blockedBy: 0, eating: 0, bite: 0, hidden: -1, calm: 0, scared: 0,
       life: 1100 + (rnd(W) % 500) };
   }
   function stalker(W, x, legs, jaw, gen) {
@@ -192,6 +198,8 @@ const SelSim = (() => {
   const speedS = (s) => 18 + s.legs;
   const upkeepG = (W, g) => 3 + g.size + g.legs + (W.cur.kind === 'winter' && W.sw.cold ? Math.max(0, COLD_SIZE - g.size) * 5 : 0);
   const cellKind = (W, c) => { const x = c * CELL + 2; return x < LEFT || x >= RIGHT ? -1 : W.layout[slotOf(x)]; };
+  // Reeds: in the deep middle of a pool, where only long legs can stand to graze them.
+  const reedCell = (W, c) => W.sw.reeds && cellKind(W, c) === W_ && W.ground[c * CELL + 2] - BANK >= REED_D;
   // Tall stalks hold their heads up where only a big body reaches.
   const canEat = (W, g, c) => !(W.sw.reach && g.size < TALL_SIZE && cellKind(W, c) === T);
 
@@ -223,6 +231,9 @@ const SelSim = (() => {
     buildGround(W);
     for (let c = 0; c < NC; c++) {
       const k = cellKind(W, c);
+      // a pool kept from last season keeps its reeds; a pool just dug starts bare
+      const keep = reedCell(W, c) && W.start[slotOf(c * CELL + 2)] === W_;
+      if (keep) continue;
       if (!grows(k) && W.plants[c] > GRASS_MAX) W.plants[c] = k === E ? GRASS_MAX : 0;
       if (k === R || k === W_) W.plants[c] = 0;
     }
@@ -231,6 +242,7 @@ const SelSim = (() => {
     W.phase = 'run';
     W.st = 0;
     W.seasonDeaths = { eaten: 0, starved: 0, drowned: 0, frozen: 0, old: 0 };
+    W.seasonAfraid = 0;
     W.arrived = false;
     W.seasonStart = { n: W.herd.length, size: meanOf(W.herd, 'size'), legs: meanOf(W.herd, 'legs'), births: W.births };
     ev(W, { k: 'season', season: W.season, kind: W.cur.kind });
@@ -276,7 +288,10 @@ const SelSim = (() => {
     g.dead = cause;
     W.deaths[cause]++;
     W.seasonDeaths[cause]++;
-    ev(W, { k: 'death', cause, x: px(g.x), y: standY(W, g), size: g.size, legs: g.legs });
+    // starved while a stalker kept it off the food
+    const afraid = cause === 'starved' && g.scared > 0;
+    if (afraid) W.seasonAfraid++;
+    ev(W, { k: 'death', cause, x: px(g.x), y: standY(W, g), size: g.size, legs: g.legs, afraid });
   }
   function standY(W, c) { return W.ground[clamp(px(c.x), 0, 399)]; }
 
@@ -325,6 +340,11 @@ const SelSim = (() => {
         // pods grow slower than a plot in spring, but the frost doesn't slow them
         const per = k === T && W.sw.reach ? (slow === 4 ? 10 : PODS_GROW * (slow === 3 ? 2 : 1)) : 7 * slow;
         if (++W.acc[c] >= per) { W.acc[c] = 0; if (W.plants[c] < PLANT_MAX) W.plants[c]++; }
+      } else if (reedCell(W, c)) {
+        // reeds stand in their own pool: a drought doesn't touch them, a flood drowns them
+        if (W.waterY < BANK) continue;
+        const per = REED_GROW * (slow === 4 ? 4 : 1);
+        if (++W.acc[c] >= per) { W.acc[c] = 0; if (W.plants[c] < PLANT_MAX) W.plants[c]++; }
       } else if (k === E) {
         if (dry && W.sw.water && !W.wet[c]) continue;
         if (++W.acc[c] >= 50 * slow) { W.acc[c] = 0; if (W.plants[c] < GRASS_MAX) W.plants[c]++; }
@@ -347,7 +367,7 @@ const SelSim = (() => {
 
   function endSeason(W) {
     W.history.push({ season: W.season, kind: W.cur.kind, layout: layoutString(W.layout), n: W.herd.length,
-      size: meanOf(W.herd, 'size'), legs: meanOf(W.herd, 'legs'), deaths: { ...W.seasonDeaths }, start: W.seasonStart,
+      size: meanOf(W.herd, 'size'), legs: meanOf(W.herd, 'legs'), deaths: { ...W.seasonDeaths }, afraid: W.seasonAfraid, start: W.seasonStart,
       born: W.births - W.seasonStart.births });
     if (W.over) return;
     W.season++;
@@ -425,6 +445,7 @@ const SelSim = (() => {
     }
     if (threat) {
       g.eating = 0;
+      g.scared = SCARED;
       if (!g.flee) g.flee = 1;
       const sx = px(threat.x), sr = reachOf(threat);
       const notPast = (c) => !((c - x) * (sx - x) > 0 && Math.abs(sx - x) <= Math.abs(c - x) + 4);
@@ -462,6 +483,7 @@ const SelSim = (() => {
       return;
     }
     g.flee = 0;
+    if (g.scared > 0) g.scared--;
     const mx = maxE(g);
     // births only on rich, uncrowded pasture: a grazed-down or crowded patch stops breeding
     // before its young would starve
@@ -469,7 +491,14 @@ const SelSim = (() => {
       && W.herd.length + W.pending < HERD_CAP && crowd(W, g, x) < CROWD) {
       const h = W.def.herd;
       const child = grazer(W, clamp(x + (rnd(W) % 5) - 2, LEFT, RIGHT), childTrait(W, g.size, h.size), childTrait(W, g.legs, h.legs), g.gen + 1);
-      if (depthAt(W, px(child.x)) > reachOf(child) && W.sw.wade) child.x = g.x;
+      // born in the reeds with legs too short for them: it wades to the nearest ground it can stand on
+      if (W.sw.wade && depthAt(W, px(child.x)) > reachOf(child)) {
+        const cx = px(child.x);
+        for (let d = 1; d < 60; d++) {
+          const nx = [cx - d, cx + d].find((v) => v >= LEFT && v <= RIGHT && depthAt(W, v) <= reachOf(child));
+          if (nx !== undefined) { child.x = nx * SUB; break; }
+        }
+      }
       child.e = (maxE(child) * 60) / 100 | 0;
       g.e -= child.e + 300;
       g.birth = child;
@@ -518,6 +547,7 @@ const SelSim = (() => {
           const take = Math.min(W.plants[c], 1 + (g.size >> 1));
           W.plants[c] -= take;
           g.e += 55 * take;
+          if (reedCell(W, c)) { ev(W, { k: 'reed', x, legs: g.legs }); firstTime(W, 'reed', { x }); }
         }
         g.eating = 4;
         return;
@@ -668,6 +698,7 @@ const SelSim = (() => {
     SUB, STEPS, TICKS, SEASON, LEFT, RIGHT, BANK, TOP, FLOOR, SLOTS, SLOT_W, CELL, NC, PLANT_MAX, GRASS_MAX, MAXT,
     POOL_D, FLOOD_H, HIDE_SIZE, ROCK_ROOM, CHANGES, COLD_SIZE, TALL_SIZE, WET, KINDS, EMPTY: E, PLOT: P, ROCK: R, POOL: W_, TALL: T,
     SCENARIOS, LINES, budget, create, step, begin, setSlot, applyLayout, changes, current, takeEvents, depthAt, clone, rnd,
+    REED_D, SCARED, reedCell,
     reachOf, speedG, speedS, maxE, grows, canEat, cellKind, traits, meanOf, px, standY, slotOf, slotX, slotMid, parseLayout, layoutString, rockRoom, slotWet, fenced,
   };
 })();

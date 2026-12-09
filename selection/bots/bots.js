@@ -12,7 +12,7 @@ const S = require('../web-js/sim.js');
 const { Trace } = require('../../autopilot/gates/trace.js');
 
 const LEVERS = ['plot', 'pool', 'tall'];
-const MECHANICS = ['wade', 'jaw', 'cold', 'inherit', 'reach', 'water'];
+const MECHANICS = ['wade', 'jaw', 'cold', 'inherit', 'reach', 'water', 'reeds'];
 const KIND_OF = { plot: S.PLOT, rock: S.ROCK, pool: S.POOL, tall: S.TALL };
 const LETTER = { plot: 'P', rock: 'R', pool: 'W', tall: 'T' };
 // Seconds a player spends laying out a season, for the trace's clock: the season itself is
@@ -141,6 +141,7 @@ function play(bot, scenario, seed, { leversOff = [], mechanicsOff = [] } = {}) {
         if (e.k === 'death' && e.cause === 'frozen') mech('cold');
         if (e.k === 'stretch') mech('reach');
         if (e.k === 'dry' || e.k === 'soak') mech('water');
+        if (e.k === 'reed') mech('reeds');
       }
       for (const g of W.herd) if (g.eating && !seen.has('r:plots-grow-food')) rule('plots-grow-food');
     }

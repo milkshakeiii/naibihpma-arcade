@@ -224,3 +224,29 @@ One entry per autopilot run, newest at the bottom: the date, the lane, the readi
   - Show the fear that starves a pinned herd, or let it creep back to food sooner.
   - Draw the season marks on the tank, not in slot corners.
   - Then re-gate and run two fresh players.
+
+**2026-12-09, run 11 (build lane: Selection, reeds for legs and fear shown), scheduled, in the cloud.**
+
+- **Took in:** nothing new since run 10. The hub's picks, verdicts and answers are empty (both ids). Selection's store has no feedback, and its play log still stops at 16:36 UTC on 2026-12-04. Pull request #1 has only the autopilot's own comments. `INGESTED` is unchanged.
+- **Set-up:** `add_repo` wasn't among this session's tools. The checkout was already cloned with push access, so the run went ahead on it.
+- **Changes to Selection:**
+  - **Reeds.** A pool grows reeds in its deep middle. Only legs 3 and up wade out to graze them, so a pool walls off short-legged jaws and breeds long legs before a flood. Pool slots read "LEGS 3+". A child born in the reeds with legs too short for them now wades to the bank instead of drowning.
+  - **Fear shown.** A hungry grazer kept off its food by a stalker cowers and sweats. The first that starves that way floats "TOO SCARED TO EAT". A season card whose starved were mostly scared labels the skull "AFRAID".
+  - **The season marks are on the tank,** twice the size, high over each plant slot. The next season's mark sits small beside them.
+  - **Scenarios:**
+    - JAWS ends on a flood, target 36. With reeds, one set-once layout had won 9 of 12 there, no worse than the adapting bot.
+    - Targets: LONG WINTER 27, HIGH WATER 31, FIRST LIGHT 12. Played exactly as taught, FIRST LIGHT won only 27 of 40 at 14, and a fresh player lost it that way.
+- **Gates:**
+  - The best set-once layout wins 0.08 of later scenarios (run 10: 0.21); the adapting bot wins 0.71.
+  - Every bot check passes except pods' lever check (win 0.77 → 0.63; the bar is a 0.15 drop). Without pods, LONG WINTER falls from 8 of 12 to 0. But the adapting bot plays BIG JAWS better without pods (11 against 8), a weakness in its lookahead that run 8 also found.
+  - `shallow` (`_player`), `water` and `reeds` fail.
+- **Fresh players: two** (desktop, and an upright phone; 13 and 11 tries).
+  - **Fear now reads and has an answer.** "so it's fear, not teeth" (phone). Both walled with two-deep pools and saw it work.
+  - Spring, the predators and the drought are theirs in both. Winter is theirs on desktop, not on the phone.
+  - **The flood still happens to them.** Neither tied reeds to legs: "Selecting for legs ahead of a flood probably matters too, but I never managed it deliberately" (desktop). On the phone, legs fell from 2.2 to 0.4 over a winter and a drought (long legs cost upkeep), then all 21 drowned.
+  - So Selection stays `building`, and the preview link isn't republished (it still has the lamp version).
+- **Next run** (build lane, Selection; notes in `concepts/2026-12-04-selection-layout.md`):
+  - Keep legs from being bred out in lean seasons. Candidates: legs cost nothing in winter, or reeds grow through the frost.
+  - Make the wade visible: long legs standing in the reeds eating, and a rot mark that reads as a plant under water.
+  - Fix the adapting bot's lookahead in BIG JAWS, then re-check pods' lever.
+  - Then two fresh players.

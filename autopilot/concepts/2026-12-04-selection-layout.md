@@ -127,3 +127,35 @@ Next:
 - **A direct lever for legs,** the way pods are one for size: candidate, reeds growing in a pool that only legs long enough to wade there can graze, so a pool both walls off short jaws and breeds long legs before a flood. Re-gate `water` and `wade` after, and check the set-once plans.
 - **Show the fear:** a herd pinned at the wall by a predator on the plots should look frightened (cowering, eyes on the predator), so "starved" in a predator season reads as the predator's doing, and a pool wall reads as the answer. Or let frightened grazers creep back to food sooner.
 - **Bigger marks:** draw the season marks on the tank (over the plants) rather than in the slot corners.
+
+## Run 11 (2026-12-09): reeds for legs, fear shown, marks on the tank
+
+What was built:
+- **Reeds** (`reeds`): a pool grows reeds where it is 8 deep or more (its middle 8 cells), 1 unit per 8 steps, none under a flood. Only a grazer whose legs stand in that depth (legs 3 and up) wades out to them, so a pool walls off short-legged jaws and breeds long legs before a flood. A pool kept from last season keeps its reeds; a new one starts bare. A child born in the reeds with legs too short for them wades to the nearest ground it can stand on (before, it stayed where it was born and could drown). Pool slots read "LEGS 3+" while laying out, and the LEGS chart's pool mark starts at 3.
+- **Fear shown.** A grazer a stalker came at stays scared for 150 steps. Hungry and scared, it cowers (legs bent, a drop of sweat, its eye wide). The first one that starves scared floats "TOO SCARED TO EAT", and a season card whose starved were mostly scared labels the skull "AFRAID", with a sweat drop.
+- **Season marks on the tank:** the coming season's drop, dry or rot mark is drawn twice the size, high over each plant slot with a dotted line down to it; the season after's mark sits small beside it. The slot corners are clear.
+- **Scenarios:** JAWS now ends on a flood instead of a winter, target 36. LONG WINTER's target is 27, HIGH WATER's 31. FIRST LIGHT's is 12: played exactly as taught (one plot, one pool) it wins 37 of 40 seeds; at 14 it won 27 of 40, and a fresh player lost it that way.
+
+Why JAWS changed: with reeds, pools set once inside pods (TWTTTTWT) won 9 of 12 JAWS and 8 of 12 LONG WINTER, and in JAWS the adapting bot did no better (26.5 alive against 27.8). That layout answered jaws, waders and the winter at once, and run 10's code already let it win 5 of 12. Ending JAWS on a flood rots the pods beside the walls and drowns short legs: the adapting bot averages 44 alive (never under 35), every set-once layout 27 or fewer. Slower reed growth (16 to 40 steps) didn't change the set-once results.
+
+Gates: every bot check passes except pods' lever check (below). The best set-once layout (PPWPPWPP) wins 0.08 of later scenarios; the adapting bot 0.71. Plots, pools and reeds cost 25%, 56% and 9% of score when taken away. Pods fail their lever check (win 0.77 → 0.63, score 8%; bars 0.15 and 10%): without pods LONG WINTER falls from 8 of 12 to 0, but the adapting bot plays BIG JAWS better without them (11 of 12 against 8), the same lookahead weakness run 8 found there.
+
+What the player decides each minute (JAWS):
+- Minute 1, the free layout: plots for numbers, and a pool on the right where the jaws will climb in.
+- Minute 2, before the jaws: the right side walled; the reeds in that pool start breeding legs.
+- Minute 3, before the waders, which walk through pools and eat sizes 3 and under: pods to breed big, at the cost of births.
+- Minute 4, before the flood: the plants beside each pool will rot, and short legs drown. Move food off the pools' sides; keep the pools whose reeds bred the legs.
+- Set once and left: the best single layout reaches the target of 36 in 3 of 12; the adapting bot in 10 of 12.
+
+Fresh players (two: desktop, upright phone; 13 and 11 tries over all five levels):
+- **Fear reads, and has an answer:** "so it's fear, not teeth" (phone). Both walled with two-deep pools and saw it work ("pools at 2/4/7 kept 24→24", desktop).
+- Spring, the predators and the drought are theirs in both. Winter is theirs on desktop, not on the phone ("I found nothing that raises size besides deaths").
+- **The flood still happens to them.** Neither tied reeds to legs: "Selecting for legs ahead of a flood probably matters too, but I never managed it deliberately" (desktop). The phone player saw legs fall 2.2 → 1.3 → 0.4 over BIG JAWS's winter and drought, then all 21 drowned: long legs cost upkeep, so lean seasons breed them out, and nothing on screen says so.
+- Also named: hovering a slot shows the tool, not what's there; snowflake clusters over a crowded herd blur into white blobs; floating words overlap; the pre-flood rot mark reads as "a branch or fork with blue drops"; the result card is partly hidden under the note bar.
+- `shallow` (`_player`), `water` and `reeds` fail, and so does pods' lever check; Selection stays `building`.
+
+Next:
+- **Legs that last through lean seasons.** Long legs costing upkeep in winter and a drought undoes the reeds before the flood. Candidates: legs cost nothing in a winter (the cold already picks on size), or reeds keep growing through the frost the way pods do. Then check the set-once plans again.
+- **Show the reeds feeding long legs:** a short-legged grazer balking at the reeds' edge already shows a wave; make the wade visible (a long-legged one standing in the water eating, a "LEGS 3+" floating over the first), and draw the rot mark as a plant under water, not a fork.
+- **The adapting bot in BIG JAWS:** it does better with pods taken away. Fix its lookahead there (it plays pods before the winter and pays for it in the drought), then re-check pods' lever.
+- Small: hover shows what's in the slot with the tool as a ghost beside it; thin the snowflakes over a crowded herd.
