@@ -250,3 +250,38 @@ One entry per autopilot run, newest at the bottom: the date, the lane, the readi
   - Make the wade visible: long legs standing in the reeds eating, and a rot mark that reads as a plant under water.
   - Fix the adapting bot's lookahead in BIG JAWS, then re-check pods' lever.
   - Then two fresh players.
+
+**2026-12-10, run 12 (build lane: Selection, pools keep the flood low, plots frost over), scheduled, in the cloud.**
+
+- **Took in:** nothing new since run 11. The hub's picks, verdicts and answers are empty (both ids). Selection's store has no feedback, and its play log still stops at 16:36 UTC on 2026-12-04. Pull request #1 has only the autopilot's own comments. `INGESTED` is unchanged.
+- **Set-up:** `add_repo` wasn't among this session's tools. The checkout was already cloned with push access, so the run went ahead on it.
+- **Reading taken:** five rounds of signals hadn't made the flood a decision. So this run changed the core: something placed before a flood now changes the flood itself, instead of only another way to breed legs.
+- **Changes to Selection:**
+  - **Every pool keeps a flood lower.** With no pool, legs 4+ stand. Each pool takes it down a step, to everyone standing at four. But the food beside each pool rots. So the answer is to cluster the pools away from the food, or dig fewer and breed longer legs.
+    - While laying out, the flood line moves as pools go in and out, with "FLOOD LOWER" or "FLOOD HIGHER" and "LEGS n+" by the glass.
+    - Water pours into the pools from the line.
+  - **Plots frost over** in a winter and grow nothing; pods keep growing. Before, the adapting bot did better in BIG JAWS without pods. Now pods are the winter's food in every winter.
+  - **The slots say what the coming season does to their food:** ROTS, WATERED, DRIES, FROSTS. The rot icon over the tank is gone; nobody could read it.
+  - Smaller changes: hover names what's in a slot, flakes and bubbles thin out over a crowd, and "LONG LEGS ONLY" floats over the first grazer in the reeds.
+  - Targets: JAWS 27, BIG JAWS 22.
+- **Gates:** every bot check passes, pods' lever check included (win 0.72 → 0.53, score 22%).
+  - The best set-once layout wins 0.15 of later scenarios; the adapting bot wins 0.65.
+  - `shallow` (`_player`) and `reeds` fail. `water` and the new `drink` are explained back.
+- **Fresh players:** two rounds of two (desktop, and an upright phone; 10 to 12 tries each).
+  - **Round 1** (before the slot words): pools lowering the flood read at once, and drowning fell to 0. Then the herd starved ("30→0"), and nobody saw why.
+  - **Round 2:** the rot read in both, with the slot words.
+    - The phone player won JAWS on the trade-off ("Clearing one pool for pods ... won Jaws, 47→27") and called the flood "a trade-off".
+    - The desktop player: "Adding pools to reach LEGS 1+ cut drowning to 0, but rotted the food ... Flood: mostly happened to me."
+    - Nobody tried clustering the pools away from the food.
+  - Spring, the predators and the drought were theirs in all four. Winter was theirs on desktop and partly on the phone.
+  - Also named:
+    - The thinned flakes and bubbles read as a count that came up short.
+    - A retry starts from a different herd.
+    - Old age is a big killer with no answer.
+    - A pool on the very edge slot doesn't stop stalkers.
+  - So Selection stays `building`, and the preview link isn't republished (it still has the lamp version).
+- **Next run** (build lane, Selection; notes in `concepts/2026-12-04-selection-layout.md`):
+  - Make the flood's strong play findable: clustered pools, food away from them. Or soften rot so spread pools lose some food, not all of it.
+  - One mark per grazer at risk.
+  - The same herd on a retry.
+  - Then two fresh players.

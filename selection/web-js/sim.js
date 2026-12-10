@@ -4,7 +4,7 @@
 // can wade), and then watch the season run: who eats, who hides, who is caught, who breeds.
 //
 // Integer-only and deterministic: positions in 1/16 px. Switches turn each mechanic off for the
-// gates: hide, wade, jaw, cold, inherit, reach, water, reeds.
+// gates: hide, wade, jaw, cold, inherit, reach, water, reeds, drink.
 const SelSim = (() => {
   'use strict';
   const SUB = 16;
@@ -20,7 +20,10 @@ const SelSim = (() => {
   const MAXT = 7;                // traits run 0..7
   const HERD_CAP = 48, STALK_CAP = 8;
   const POOL_D = 10;             // a pool's depth in its middle
-  const FLOOD_H = 7;             // how far a flood lifts the water over the floor
+  const FLOOD_H = 7;             // how far a flood lifts the water over the floor (without the drink rule)
+  const FLOOD_MAX = 11;          // with it: how far a flood lifts the water with no pool dug
+  const DRINK = 2;               // how much lower each pool keeps it (the flood fills the pools first)
+  const FLOOD_MIN = 3;           // however many pools
   const HIDE_SIZE = 2;           // the biggest body that fits under a rock
   const ROCK_ROOM = 8;           // how many fit under one rock
   const CHANGES = 3;             // slots the player may change before each season
@@ -58,7 +61,7 @@ const SelSim = (() => {
       ] },
     // ends on a flood: pods beside the pools that walled the jaws out rot, and only legs bred long
     // in the reeds stand in it (a pods-inside-two-pools layout set once had won it with a winter)
-    { id: 'jaws', name: 'JAWS', target: 36, layout: 'P..T..P.',
+    { id: 'jaws', name: 'JAWS', target: 27, layout: 'P..T..P.',
       herd: { n: 16, size: [1, 4], legs: [1, 4] },
       seasons: [
         { kind: 'calm' },
@@ -82,7 +85,7 @@ const SelSim = (() => {
         { kind: 'flood' },
         { kind: 'drought' },
       ] },
-    { id: 'big-jaws', name: 'BIG JAWS', target: 19, layout: 'P..P..P.',
+    { id: 'big-jaws', name: 'BIG JAWS', target: 22, layout: 'P..P..P.',
       herd: { n: 16, size: [1, 4], legs: [1, 4] },
       seasons: [
         { kind: 'calm' },
@@ -140,6 +143,14 @@ const SelSim = (() => {
     for (let k = 1; k <= r; k++) if (count[k] > count[main]) main = k;
     return run.map((k) => k >= 0 && k !== main);
   }
+  // How far the coming (or running) flood lifts the water over the floor: every pool on the floor
+  // takes some of it, so the more pools, the lower it rises.
+  function floodH(W) {
+    if (!W.sw.drink) return FLOOD_H;
+    let n = 0;
+    for (let i = 0; i < SLOTS; i++) if (W.layout[i] === W_) n++;
+    return Math.max(FLOOD_MIN, FLOOD_MAX - DRINK * n);
+  }
   const depthAt = (W, x) => Math.max(0, W.ground[clamp(x, 0, 399)] - W.waterY);
   // the deepest water between two points (what a walker must wade through)
   function deepest(W, a, b) {
@@ -152,12 +163,12 @@ const SelSim = (() => {
   // ---- creating a world ------------------------------------------------------------------------
   function create(scenario, seed, switches = {}) {
     const def = SCENARIOS[scenario];
-    const sw = { hide: true, wade: true, jaw: true, cold: true, inherit: true, reach: true, water: true, reeds: true, ...switches };
+    const sw = { hide: true, wade: true, jaw: true, cold: true, inherit: true, reach: true, water: true, reeds: true, drink: true, ...switches };
     const W = {
       def, scenarioIndex: scenario, seed, sw, rs: ((seed * 2654435761) ^ (scenario * 97 + 13)) >>> 0 || 1,
       t: 0, season: 0, st: 0, phase: 'layout', over: null, why: '',
       layout: parseLayout(def.layout), start: parseLayout(def.layout),
-      ground: new Int16Array(400), waterY: BANK, waterBase: BANK,
+      ground: new Int16Array(400), waterY: BANK, waterBase: BANK, floodH: FLOOD_H,
       plants: new Uint8Array(NC), acc: new Uint8Array(NC), wet: new Uint8Array(NC),
       herd: [], stalkers: [], nextId: 1,
       events: [], deaths: { eaten: 0, starved: 0, drowned: 0, frozen: 0, old: 0 },
@@ -239,6 +250,7 @@ const SelSim = (() => {
     }
     settle(W);
     W.cur = current(W);
+    W.floodH = floodH(W);
     W.phase = 'run';
     W.st = 0;
     W.seasonDeaths = { eaten: 0, starved: 0, drowned: 0, frozen: 0, old: 0 };
@@ -251,6 +263,7 @@ const SelSim = (() => {
       for (let c = 0; c < NC; c++) if (grows(cellKind(W, c))) { if (W.wet[c]) wet++; else dry++; }
       if (dry) ev(W, { k: 'dry', dry, wet });
     }
+    if (W.cur.kind === 'flood' && W.sw.drink && W.floodH < FLOOD_MAX) ev(W, { k: 'drink', h: W.floodH });
     if (W.cur.kind === 'flood' && W.sw.water) {
       let soaked = 0;
       for (let c = 0; c < NC; c++) if (grows(cellKind(W, c)) && W.wet[c]) soaked++;
@@ -305,8 +318,9 @@ const SelSim = (() => {
     // the water: a flood rises over the first quarter, holds, and falls away at the end
     let wy = BANK;
     if (cur.kind === 'flood') {
-      const rise = Math.min(FLOOD_H, Math.floor((W.st * FLOOD_H * 4) / SEASON));
-      const fall = Math.max(0, Math.floor(((W.st - (SEASON * 4) / 5) * FLOOD_H * 5) / SEASON));
+      const fh = W.floodH;
+      const rise = Math.min(fh, Math.floor((W.st * fh * 4) / SEASON));
+      const fall = Math.max(0, Math.floor(((W.st - (SEASON * 4) / 5) * fh * 5) / SEASON));
       wy = BANK - Math.max(0, rise - fall);
     }
     if (wy !== W.waterY) { if (wy < W.waterY && !W.first.flood) firstTime(W, 'flood'); W.waterY = wy; }
@@ -334,10 +348,12 @@ const SelSim = (() => {
     for (let c = 0; c < NC; c++) {
       const k = cellKind(W, c);
       if (grows(k)) {
-        if (depthAt(W, c * CELL + 2) > FLOOD_H) continue;
+        if (depthAt(W, c * CELL + 2) > W.floodH) continue;
         if (dry && W.sw.water && !W.wet[c]) continue;
         if (soak && W.wet[c]) { if (++W.acc[c] >= ROT) { W.acc[c] = 0; if (W.plants[c]) W.plants[c]--; } continue; }
         // pods grow slower than a plot in spring, but the frost doesn't slow them
+        // a plot frosts over in winter and grows nothing; pods keep growing through it
+        if (slow === 4 && !(k === T && W.sw.reach)) continue;
         const per = k === T && W.sw.reach ? (slow === 4 ? 10 : PODS_GROW * (slow === 3 ? 2 : 1)) : 7 * slow;
         if (++W.acc[c] >= per) { W.acc[c] = 0; if (W.plants[c] < PLANT_MAX) W.plants[c]++; }
       } else if (reedCell(W, c)) {
@@ -697,7 +713,7 @@ const SelSim = (() => {
   return {
     SUB, STEPS, TICKS, SEASON, LEFT, RIGHT, BANK, TOP, FLOOR, SLOTS, SLOT_W, CELL, NC, PLANT_MAX, GRASS_MAX, MAXT,
     POOL_D, FLOOD_H, HIDE_SIZE, ROCK_ROOM, CHANGES, COLD_SIZE, TALL_SIZE, WET, KINDS, EMPTY: E, PLOT: P, ROCK: R, POOL: W_, TALL: T,
-    SCENARIOS, LINES, budget, create, step, begin, setSlot, applyLayout, changes, current, takeEvents, depthAt, clone, rnd,
+    SCENARIOS, LINES, floodH, FLOOD_MAX, DRINK, FLOOD_MIN, budget, create, step, begin, setSlot, applyLayout, changes, current, takeEvents, depthAt, clone, rnd,
     REED_D, SCARED, reedCell,
     reachOf, speedG, speedS, maxE, grows, canEat, cellKind, traits, meanOf, px, standY, slotOf, slotX, slotMid, parseLayout, layoutString, rockRoom, slotWet, fenced,
   };

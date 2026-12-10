@@ -12,7 +12,7 @@ const S = require('../web-js/sim.js');
 const { Trace } = require('../../autopilot/gates/trace.js');
 
 const LEVERS = ['plot', 'pool', 'tall'];
-const MECHANICS = ['wade', 'jaw', 'cold', 'inherit', 'reach', 'water', 'reeds'];
+const MECHANICS = ['wade', 'jaw', 'cold', 'inherit', 'reach', 'water', 'reeds', 'drink'];
 const KIND_OF = { plot: S.PLOT, rock: S.ROCK, pool: S.POOL, tall: S.TALL };
 const LETTER = { plot: 'P', rock: 'R', pool: 'W', tall: 'T' };
 // Seconds a player spends laying out a season, for the trace's clock: the season itself is
@@ -24,7 +24,8 @@ const HORIZON = +(process.env.HORIZON || 2);
 // Simple layouts, one letter a slot: plots (P), tall stalks (T), rocks (R), pools (W), bare floor (.).
 const ARCH = ['PPPPPPPP', 'P.P.P.P.', 'PPWPPWPP', 'WPPPPPPW', 'PWPWPWPW', 'PPPWWPPP', 'PWPPPPWP', 'WWPPPPWW',
   'PPPPPPWW', 'WWPPPPPP', 'PWPPWPPW', 'PPP..PPP',
-  'TTTTTTTT', 'PWTTTTWP', 'TWTTTTWT', 'TTPPPPTT', 'PPTTTTPP', 'PWPTTPWP', 'TWPPPPWT', 'PTWPPWTP', 'PPWTTWPP', 'TWTWTWTW'];
+  'TTTTTTTT', 'PWTTTTWP', 'TWTTTTWT', 'TTPPPPTT', 'PPTTTTPP', 'PWPTTPWP', 'TWPPPPWT', 'PTWPPWTP', 'PPWTTWPP', 'TWTWTWTW',
+  'WWWPPPPP', 'PPPPPWWW', 'WWWWPPPP', 'PPPPWWWW', 'WWPPPPPW', 'WWTTTTWW', 'WWWTTTTT'];
 
 function runSeason(W) { S.begin(W); while (W.phase === 'run' && !W.over) S.step(W); }
 
@@ -142,6 +143,7 @@ function play(bot, scenario, seed, { leversOff = [], mechanicsOff = [] } = {}) {
         if (e.k === 'stretch') mech('reach');
         if (e.k === 'dry' || e.k === 'soak') mech('water');
         if (e.k === 'reed') mech('reeds');
+        if (e.k === 'drink') mech('drink');
       }
       for (const g of W.herd) if (g.eating && !seen.has('r:plots-grow-food')) rule('plots-grow-food');
     }

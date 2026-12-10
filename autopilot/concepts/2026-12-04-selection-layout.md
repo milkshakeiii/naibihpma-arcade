@@ -159,3 +159,36 @@ Next:
 - **Show the reeds feeding long legs:** a short-legged grazer balking at the reeds' edge already shows a wave; make the wade visible (a long-legged one standing in the water eating, a "LEGS 3+" floating over the first), and draw the rot mark as a plant under water, not a fork.
 - **The adapting bot in BIG JAWS:** it does better with pods taken away. Fix its lookahead there (it plays pods before the winter and pays for it in the drought), then re-check pods' lever.
 - Small: hover shows what's in the slot with the tool as a ghost beside it; thin the snowflakes over a crowded herd.
+
+## Run 12 (2026-12-10): pools keep the flood low, plots frost over
+
+Why: five runs of signals hadn't made the flood a decision, because its only answer was breeding legs, which is slow and weak. In the simulation, pools move LEGS about as much as pods move SIZE in a calm season (alternating pools 2.2 → 3.2 over three springs against plots 2.2 → 1.7), but nothing a player places before a flood changed the flood itself. And the adapting bot drowned 20 a game in JAWS and still won by breeding back: the flood culled, then didn't matter.
+
+What was built:
+- **Pools keep a flood low** (`drink`). A flood lifts the water 11 px over the floor with no pool dug, and 2 px less for each pool, down to 3: no pools, legs 4+ stand; two pools, legs 2+ (the old flood); four pools, everyone stands. But the slots beside each pool rot in the flood, so the answer is clustering pools away from the food, or fewer pools and longer legs. Spread pools (PWPPWPWP) starve a full herd to nothing in one flood; clustered (WWWPPPPP) keep 30 of 44.
+  - While laying out a flood, the line moves as pools go in and out, with "FLOOD LOWER" or "FLOOD HIGHER" and an arrow, and "LEGS n+" (or "ALL STAND") by the wave at the glass. Water pours into each pool from the line, and again while the flood rises.
+- **Plots frost over** in a winter and grow nothing; pods keep growing. Before, plots grew at a quarter, enough that the adapting bot played BIG JAWS better without pods. Now pods are the winter's food everywhere: without them LONG WINTER falls from 7 of 12 to 0 and BIG JAWS from 7 to 4. A flake over each plot slot while laying out a winter.
+- **The slots say what the coming season does to their food:** ROTS (flood, beside a pool), WATERED or DRIES (drought), FROSTS (winter, plots). The rot icon over the tank is gone: round 1's players read it as "a gauge" and "a perch or bucket".
+- Hover names what's in a slot, with the tool above it ("→POOL"). Flakes and bubbles over a crowded herd thin out (one per few). The first grazer out in the reeds floats "LONG LEGS ONLY".
+- Targets: JAWS 27 (was 36; the adapting bot averaged 30 with the drink rule), BIG JAWS 22 (was 19; walls on both sides set once had averaged 18). The fixed plans gained seven clustered-pool layouts.
+
+Gates: every bot check passes, pods' lever too (win 0.72 → 0.53, score 22%). The best set-once layout (PPPPPWWW) wins 0.15 of later scenarios; the adapting bot 0.65. `drink` explained back by all four players. `shallow` (`_player`) and `reeds` fail.
+
+What the player decides each minute (HIGH WATER):
+- Minute 1, the free layout: pools as a wall one slot in from the left, where the jaws climb in; plots for numbers.
+- Minute 2, before the winter: plots will grow nothing (FROSTS). Turn plots into pods, and give up births to do it.
+- Minute 3, before the flood: how many pools, and where. Each one lowers the water a step (LEGS 3+ → 2+ → 1+), and every food slot beside one ROTS. Cluster the pools at one side and keep the food at the other, or keep two pools and accept the drowned.
+- Minute 4, before the drought, three changes later: the opposite. Only food beside a pool is WATERED. Spread the pools back between the food.
+- Set once and left: no single layout reaches 31 in any of 12 games (the best, WPPPPPPW, averages 21 alive; at most 1 of 12 for any other); the adapting bot does in 7 of 12, averaging 31.
+
+Fresh players (two rounds of two, desktop and upright phone, 10 to 12 tries each):
+- Round 1 (before the slot words): both saw that pools lower the flood ("LEGS 3+ → 1+ → ALL STAND") and cut drowning to 0, then watched the herd starve ("28→5", "30→0", "24→0, all starved"), with nothing read as the cause. The rot icon didn't read. Flood: "no, I found nothing that worked".
+- Round 2 (with ROTS/WATERED/FROSTS): the rule read in both. The phone player won JAWS on the trade ("Clearing one pool for pods (LEGS 3+, more food) won Jaws, 47→27") and called the flood "yes, but it's a trade-off". The desktop player: "Adding pools to reach LEGS 1+ cut drowning to 0, but rotted the food ... Flood: mostly happened to me. I never kept a population through a flood." Nobody tried clustering pools away from the food.
+- Winter: theirs on desktop ("48→30, then 30→27 in the second winter. That was the win"); partly on the phone ("I never found a way to stop most of the freezing").
+- Also named: previews undercount (the thinned flakes and bubbles read as a count: "about 9 snowflakes and 24 froze"); retries start from a different herd, so the same layout gives 38 one time and 30 the next; old age the biggest killer in some seasons (13 to 20) with nothing to do about it; a pool on the very edge slot lets stalkers climb in past it; "TOO SCARED TO EAT" over "EATEN"; LEGS 3+/4+ still unexplained; a tap on a creature places the tool in its slot.
+
+Next:
+- **The flood's answer has to be findable:** clustering pools away from food is the strong play and nobody tried it. Candidates: rot only the slot right beside a pool's deep side; or show the flood line and ROTS changing together as you drag a pool; or a softer rot (food beside a pool stops growing instead of rotting) so spread pools lose some, not all.
+- **Count, don't thin:** one mark per grazer at risk, or a number by the mark.
+- **The same herd on a retry,** so a layout can be compared with the last try.
+- Then two fresh players.

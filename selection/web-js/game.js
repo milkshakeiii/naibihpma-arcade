@@ -193,8 +193,6 @@ const Selection = (() => {
   const WAVE = grid(['.......', '.dd....', 'd..d..d', '....dd.', '.dd....', 'd..d..d', '....dd.']);
   const DROP = grid(['..k..', '.kdk.', '.kdk.', 'kdcdk', 'kcwck', 'kcccb', '.kkk.']);
   const DRY = grid(['k.k.k', '.kdk.', 'kdcdk', '.kdk.', 'k.k.k']);
-  // a leaf gone soft and drooping under the water: what a flood does to plants a pool waters
-  const ROTLEAF = grid(['.bb..bb', 'b..bb..', '...d...', '..ddd..', '.d.c.d.', 'd..c..d', '.aaaaa.']);
   const SUN = grid(['d..d..d', '.d.d.d.', '..ddd..', 'dddcddd', '..ddd..', '.d.d.d.', 'd..d..d']);
   const HERD_ICON = grid(['.....kk.', '.kkkkdck', 'kddddcwk', 'kccccck.', '.kbbbk..', '.b..b...', '.b..b...', '.b..b...']);
   const POINTER = grid([
@@ -497,9 +495,15 @@ const Selection = (() => {
     place(i, kind) {
       const W = this.W;
       if (W.layout[i] === kind) return;
+      const fh0 = S.floodH(W);
       if (S.setSlot(W, i, kind)) {
         this.sfx |= SFX.PLACE;
         this.marks.push({ kind: 'placed', x: S.slotMid(i), y: S.BANK, t: this.frameNo, life: 8 });
+        const fl = S.current(W).kind === 'flood' || this.nextKind() === 'flood';
+        if (fl && W.sw.drink && W.sw.wade && fh0 !== S.floodH(W)) {
+          this.marks = this.marks.filter((m) => m.kind !== 'flood-shift');
+          this.marks.push({ kind: 'flood-shift', up: S.floodH(W) > fh0, x: S.slotMid(i), t: this.frameNo, life: 16 });
+        }
         if (this.teach === 1 && kind === S.PLOT) this.teach = 2;
         if (this.teach === 4 && kind === S.POOL) this.teach = 5;
       } else {
@@ -675,6 +679,13 @@ const Selection = (() => {
             this.marks.push({ kind: 'refuge', x: e.x, y: e.y, to: e.to, t: this.frameNo, life: 24 });
             break;
           case 'arrive': this.sfx |= SFX.WAVE; break;
+          case 'first':
+            // the first grazer out in the reeds: only long legs stand there
+            if (e.what === 'reed' && !this.named.has('reed')) {
+              this.named.add('reed');
+              this.marks.push({ kind: 'word', text: 'LONG LEGS ONLY', x: e.x, y: S.BANK - 34, t: this.frameNo, life: 50 });
+            }
+            break;
           case 'soak': {
             // the first flood of a scenario names what it does to the plants beside a pool
             if (this.named.has('rot')) break;
@@ -734,6 +745,9 @@ const Selection = (() => {
     }
 
     lampOn(i) { return S.grows(this.W.layout[i]); }
+    // How high the flood rises over the floor: the running one, or, while laying out, the one the
+    // pools on the floor now would leave.
+    floodNow() { const W = this.W; return W.phase === 'run' ? W.floodH : S.floodH(W); }
     // The kind of the season after the one being laid out, or '' at the last.
     nextKind() {
       const W = this.W, s = W.over ? null : W.def.seasons[W.season + 1];
@@ -853,6 +867,17 @@ const Selection = (() => {
           if (y < Math.min(g[x], W.waterY) && y > this.railY + 40) { fb.pset(x, y, WATER[3]); fb.pset(x - 1, y - 1, WATER[2]); }
         }
       }
+      // while a flood rises, it pours into the pools first
+      if (running && flood && W.sw.drink && W.st < S.SEASON / 4) {
+        for (let i = 0; i < S.SLOTS; i++) {
+          if (W.layout[i] !== S.POOL) continue;
+          const mx = S.slotMid(i);
+          for (const ox of [-9, -3, 3, 9]) {
+            const ph = (this.frameNo * 2 + ox * 3 + i * 5) & 7;
+            for (let y = this.railY + 40 + ph; y < S.BANK; y += 8) { fb.pset(mx + ox, y, WATER[3]); fb.pset(mx + ox, y - 1, WATER[2]); }
+          }
+        }
+      }
       // plants a pool waters rot under a flood: bubbles of rot rise off them
       if (running && flood && W.sw.water) {
         for (let c = 0; c < S.NC; c++) {
@@ -890,13 +915,28 @@ const Selection = (() => {
     drawOutlook(kind, next) {
       const fb = this.fb, W = this.W;
       const floodLine = (dim) => {
-        const fy = S.BANK - S.FLOOD_H;
+        const fy = S.BANK - this.floodNow();
         for (let x = 2; x < FB_W - 2; x++) {
           if (W.ground[x] <= fy) continue;
           if (dim ? ((x + (this.frameNo >> 2)) % 8) === 0 : ((x + (this.frameNo >> 2)) % 4) < 2) fb.pset(x, fy, dim ? WATER[2] : WATER[3]);
           if (!dim) for (let y = fy + 2; y < W.ground[x]; y += 2) if (((x + y) & 3) === 0 && fb.px[y * FB_W + x] !== INK) fb.pset(x, y, WATER[1]);
         }
         blit(fb, WAVE, 4, fy - 9, dim ? WATER : [WATER[2], WATER[2], WATER[3], WATER[3]]);
+        if (!dim) {
+          // which legs stand in it: the shorter ones drown
+          const fh = this.floodNow(), need = Math.max(0, Math.ceil((fh - 3) / 2));
+          const t = need ? `LEGS ${need}+` : 'ALL STAND';
+          fb.textShadow(t, 4, fy - 20, WATER[3]);
+        }
+        // the flood fills the pools first: water pours down into each one from the line
+        if (W.sw.drink) for (let i = 0; i < S.SLOTS; i++) {
+          if (W.layout[i] !== S.POOL) continue;
+          const mx = S.slotMid(i);
+          for (const ox of [-9, -3, 3, 9]) {
+            const ph = (this.frameNo + ox * 3 + i * 5) & 7;
+            for (let y = fy + 1 + ph; y < S.BANK + 4; y += 8) { fb.pset(mx + ox, y, dim ? WATER[2] : WATER[3]); if (!dim) fb.pset(mx + ox, y - 1, WATER[2]); }
+          }
+        }
       };
       if (kind === 'flood' && W.sw.wade) floodLine(false);
       else if (next === 'flood' && W.sw.wade) floodLine(true);
@@ -912,15 +952,16 @@ const Selection = (() => {
       }
       // over each plant slot, high on the tank where the plants and the herd don't cover it: what the
       // coming season does to it, twice the size, and beside it what the season after does, small
-      if (W.sw.water) {
+      {
         const my = S.BANK - 66;
         for (let i = 0; i < S.SLOTS; i++) {
           if (!S.grows(W.layout[i])) continue;
           const wet = S.slotWet(W, i), mx = S.slotMid(i);
           const mark = (k, big) => {
-            if (k === 'drought') return wet ? [DROP, big ? [WATER[1], WATER[2], WATER[3], WATER[3]] : [WATER[0], WATER[1], WATER[2], WATER[2]]]
+            if (k === 'drought' && W.sw.water) return wet ? [DROP, big ? [WATER[1], WATER[2], WATER[3], WATER[3]] : [WATER[0], WATER[1], WATER[2], WATER[2]]]
               : [DRY, big ? [SOIL[2], AMBER[1], AMBER[2], AMBER[3]] : [SOIL[1], SOIL[2], SOIL[3], SOIL[3]]];
-            if (k === 'flood' && wet) return [ROTLEAF, big ? [SOIL[2], WATER[3], GRAY[2], SOIL[3]] : [SOIL[1], WATER[2], GRAY[1], SOIL[2]]];
+            // a plot frosts over in a winter and grows nothing; pods keep growing
+            if (k === 'winter' && W.layout[i] === S.PLOT && W.sw.cold) return [FLAKE, big ? [ICE, ICE, SNOW, SNOW] : [FROST[0], FROST[0], FROST[1], FROST[1]]];
             return null;
           };
           const a = mark(kind, true), b = kind !== next ? mark(next, false) : null;
@@ -931,15 +972,21 @@ const Selection = (() => {
           }
           if (a) {
             // a thin dotted line down to the slot, so the mark reads as belonging to it
-            for (let y = my + a[0].h * 2 + 2; y < S.BANK - 20; y += 3) fb.pset(mx, y, a[0] === DROP ? WATER[2] : a[0] === DRY ? AMBER[1] : GRAY[2]);
+            for (let y = my + a[0].h * 2 + 2; y < S.BANK - 20; y += 3) fb.pset(mx, y, a[0] === DROP ? WATER[2] : a[0] === DRY ? AMBER[1] : a[0] === FLAKE ? ICE : GRAY[2]);
           }
         }
       }
-      const drowns = (gz) => W.sw.wade && S.reachOf(gz) < S.FLOOD_H;
+      const fh = this.floodNow();
+      const drowns = (gz) => W.sw.wade && S.reachOf(gz) < fh;
       const freezes = (gz) => W.sw.cold && gz.size < S.COLD_SIZE;
+      // over a crowded herd one mark stands for the few around it, so they don't blur together
+      const marked = [];
       for (const gz of W.herd) {
         const x = clamp(px(gz.x) + ((gz.id * 5) % 7) - 3, 2, FB_W - 3), foot = W.ground[clamp(px(gz.x), 0, 399)];
         const top = foot - (2 + gz.legs * 2) - (4 + (gz.size >> 1));
+        if (!(kind === 'flood' && drowns(gz)) && !(kind === 'winter' && freezes(gz)) && !(next === 'flood' && drowns(gz)) && !(next === 'winter' && freezes(gz))) continue;
+        if (marked.some(([mx, my]) => Math.abs(mx - x) < 7 && Math.abs(my - top) < 8)) continue;
+        marked.push([x, top]);
         if (kind === 'flood' && drowns(gz)) blit(fb, BUBBLE, x - 3, top - 10, [WATER[2], WATER[2], WATER[3], WATER[3]]);
         else if (kind === 'winter' && freezes(gz)) blit(fb, FLAKE, x - 3, top - 10, [ICE, ICE, SNOW, SNOW]);
         else if (next === 'flood' && drowns(gz)) blit(fb, BUBBLE, x - 3, top - 10, [WATER[1], WATER[1], WATER[2], WATER[2]]);
@@ -1008,14 +1055,26 @@ const Selection = (() => {
         const c = sel ? AMBER[3] : teachHere ? (((this.frameNo >> 3) & 1) ? AMBER[3] : AMBER[1]) : changed ? AMBER[1] : UI2;
         for (let x = x0; x <= x1; x += 2) { fb.pset(x, y0, c); fb.pset(x, y1, c); }
         for (let y = y0; y <= y1; y += 2) { fb.pset(x0, y, c); fb.pset(x1, y, c); }
-        // what's in the slot, named (a ghost of the tool where the pointer is)
-        const kind = sel && this.tool !== W.layout[i] ? this.tool : W.layout[i];
-        const name = ['', 'PLOT', 'ROCK', 'POOL', 'PODS'][kind] || (sel ? 'BARE' : '');
-        if (name) fb.text(name, S.slotMid(i) - (textWidth(name) >> 1), y0 + 15, sel ? AMBER[3] : changed ? TEXT : DIM);
+        // what's in the slot, named; where the pointer is, what the tool would make it, above
+        const NAMES = ['BARE', 'PLOT', 'ROCK', 'POOL', 'PODS'];
+        const name = W.layout[i] === S.EMPTY && !sel ? '' : NAMES[W.layout[i]];
+        if (name) fb.text(name, S.slotMid(i) - (textWidth(name) >> 1), y0 + 15, sel ? TEXT : changed ? TEXT : DIM);
+        if (sel && this.tool !== W.layout[i]) {
+          const t = '→' + NAMES[this.tool];
+          fb.text(t, S.slotMid(i) - (textWidth(t) >> 1), y0 + 5, AMBER[3]);
+        }
         if (changed) { fb.rect(x1 - 4, y0 + 2, 3, 3, AMBER[2]); fb.pset(x1 - 3, y0 + 3, WHITE); }
         const grows = S.grows(W.layout[i]);
-        // food only long legs reach: across a pool from where the herd is, or the reeds in a pool
-        if (grows && fence[i] && W.sw.wade) {
+        // what the coming season does to the food in this slot, in a word
+        const wet = S.slotWet(W, i);
+        const fate = !grows ? null
+          : flood && wet && W.sw.water ? ['ROTS', SOIL[3]]
+          : dry && W.sw.water ? (wet ? ['WATERED', WATER[3]] : ['DRIES', AMBER[2]])
+          : S.current(W).kind === 'winter' && W.layout[i] === S.PLOT && W.sw.cold ? ['FROSTS', ICE] : null;
+        if (fate) {
+          fb.text(fate[0], S.slotMid(i) - (textWidth(fate[0]) >> 1), y0 + 25, fate[1]);
+        } else if (grows && fence[i] && W.sw.wade) {
+          // food only long legs reach: across a pool from where the herd is, or the reeds in a pool
           const t = 'LEGS 4+';
           fb.text(t, S.slotMid(i) - (textWidth(t) >> 1), y0 + 25, WATER[3]);
         } else if (W.layout[i] === S.POOL && W.sw.reeds && W.sw.wade) {
@@ -1155,8 +1214,23 @@ const Selection = (() => {
         } else if (m.kind === 'hide') {
           const r = 3 + age;
           for (const dx of [-r, r]) { fb.pset(m.x + dx, m.y + 4, GRAY[3]); fb.pset(m.x + dx, m.y + 3, GRAY[2]); }
+        } else if (m.kind === 'word') {
+          if (age > 4) fb.textShadow(m.text, clamp(m.x - (textWidth(m.text) >> 1), 4, FB_W - 4 - textWidth(m.text)), m.y - (age >> 3), WATER[3]);
         } else if (m.kind === 'rot') {
           if (age > 8) fb.textShadow('ROTTING', clamp(m.x - 20, 4, FB_W - 46), m.y - (age >> 3), SOIL[3]);
+        } else if (m.kind === 'flood-shift') {
+          // the flood line moved: an arrow on it, by the wave at the glass, and one at the slot
+          const fy = S.BANK - this.floodNow();
+          const c = (age >> 1) & 1 ? WATER[3] : WHITE;
+          for (const ax of [7, m.x]) {
+            // an arrowhead pointing the way the line moved, with a short shaft
+            for (let k = 0; k < 4; k++) for (let dx = -k; dx <= k; dx++) fb.pset(ax + dx, m.up ? fy - 10 + k : fy - 3 - k, c);
+            for (let k = 0; k < 4; k++) fb.pset(ax, m.up ? fy - 6 + k : fy - 10 + k, c);
+          }
+          if (age < 14) {
+            const t = m.up ? 'FLOOD HIGHER' : 'FLOOD LOWER';
+            fb.textShadow(t, clamp(m.x - (textWidth(t) >> 1), 4, FB_W - 4 - textWidth(t)), fy - 30, WATER[3]);
+          }
         } else if (m.kind === 'placed') {
           const r = 6 + age * 3;
           for (let dx = -r; dx <= r; dx += 3) fb.pset(m.x + dx, m.y - 1 - (age >> 1), AMBER[3]);
@@ -1358,7 +1432,7 @@ const Selection = (() => {
       // the season after this one, ahead of time: the sizes its cold freezes, the legs its flood drowns
       const next = this.nextKind();
       if (next === 'winter' && !D.cold && W.sw.cold) sizeMarks.push([0, S.COLD_SIZE - 1, ICE]);
-      if (next === 'flood' && !D.flood && W.sw.wade) legMarks.push([0, legsFor(S.FLOOD_H) - 1, WATER[2]]);
+      if (next === 'flood' && !D.flood && W.sw.wade) legMarks.push([0, legsFor(this.floodNow()) - 1, WATER[2]]);
       const sizeX = 4 + textWidth('SIZE') + 4;
       let x = hist('SIZE', 4, tr.size, (v) => (D.jaw >= 0 && v <= D.jaw ? 'red' : D.cold && W.sw.cold && v < S.COLD_SIZE ? 'ice' : ''), sizeMarks);
       if (D.jaw >= 0 && D.jaw < S.MAXT) {
@@ -1368,10 +1442,10 @@ const Selection = (() => {
         this.jawIcon(fb, jx + 1, y0 + 1);
       }
       const legsX = x + 8 + textWidth('LEGS') + 4;
-      x = hist('LEGS', x + 8, tr.legs, (v) => (D.flood && W.sw.wade && 3 + 2 * v < S.FLOOD_H ? 'sink' : ''), legMarks);
+      x = hist('LEGS', x + 8, tr.legs, (v) => (D.flood && W.sw.wade && 3 + 2 * v < this.floodNow() ? 'sink' : ''), legMarks);
       if (D.flood && W.sw.wade) {
         // the flood as a line across the chart: every leg left of it is too short to stand in it
-        const fx = legsX + legsFor(S.FLOOD_H) * 5 - 1;
+        const fx = legsX + legsFor(this.floodNow()) * 5 - 1;
         for (let y = y0 + 2; y <= y0 + 19; y += 2) fb.pset(fx, y, WATER[3]);
         blit(fb, WAVE, fx + 1, y0 - 1, [WATER[2], WATER[2], WATER[3], WATER[3]]);
       }
