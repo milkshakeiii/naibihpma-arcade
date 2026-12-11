@@ -357,7 +357,8 @@ const Selection = (() => {
 
     start(sc, card) {
       this.scenario = sc;
-      this.W = S.create(sc, (this.seed + sc * 31 + this.results.length * 7) >>> 0);
+      // the same herd and the same dice on every try of a scenario, so a layout can be compared with the last
+      this.W = S.create(sc, (this.seed + sc * 31) >>> 0);
       S.takeEvents(this.W);
       this.paused = false;
       this.card = card ? { kind: 'scenario' } : null;
@@ -923,10 +924,16 @@ const Selection = (() => {
         }
         blit(fb, WAVE, 4, fy - 9, dim ? WATER : [WATER[2], WATER[2], WATER[3], WATER[3]]);
         if (!dim) {
-          // which legs stand in it: the shorter ones drown
+          // which legs stand in it: the shorter ones drown. Under it, the two numbers the layout
+          // trades: how many of the herd drown, and how many food slots rot beside the pools.
           const fh = this.floodNow(), need = Math.max(0, Math.ceil((fh - 3) / 2));
           const t = need ? `LEGS ${need}+` : 'ALL STAND';
           fb.textShadow(t, 4, fy - 20, WATER[3]);
+          const nd = W.herd.filter((gz) => S.reachOf(gz) < fh).length;
+          let nr = 0, nf = 0;
+          for (let i = 0; i < S.SLOTS; i++) if (S.grows(W.layout[i])) { nf++; if (W.sw.water && S.slotWet(W, i)) nr++; }
+          fb.textShadow(`${nd} DROWN`, 4, fy - 29, nd ? WATER[3] : TEXT);
+          if (W.sw.water) fb.textShadow(`${nr} OF ${nf} FOOD ROTS`, 4, fy - 38, nr ? SOIL[3] : TEXT);
         }
         // the flood fills the pools first: water pours down into each one from the line
         if (W.sw.drink) for (let i = 0; i < S.SLOTS; i++) {
@@ -979,6 +986,22 @@ const Selection = (() => {
       const fh = this.floodNow();
       const drowns = (gz) => W.sw.wade && S.reachOf(gz) < fh;
       const freezes = (gz) => W.sw.cold && gz.size < S.COLD_SIZE;
+      // the marks over the herd thin out over a crowd, so the count is a number at the glass:
+      // the coming season's, and the season after's, dimmer
+      {
+        const ly = S.BANK - 112;
+        const count = (k) => W.herd.filter(k === 'winter' ? freezes : drowns).length;
+        if (kind === 'winter' && W.sw.cold) {
+          blit(fb, FLAKE, 4, ly - 1, [ICE, ICE, SNOW, SNOW]);
+          fb.textShadow(`SIZE ${S.COLD_SIZE}+ WARM`, 13, ly, ICE);
+          const n = count('winter');
+          fb.textShadow(`${n} COLD`, 13, ly + 9, n ? SNOW : TEXT);
+        }
+        if (kind !== next && (next === 'winter' && W.sw.cold || next === 'flood' && W.sw.wade)) {
+          const n = count(next), y = kind === 'winter' ? ly + 20 : ly;
+          fb.textShadow(next === 'winter' ? `NEXT WINTER: ${n} COLD` : `NEXT FLOOD: ${n} DROWN`, 4, y, DIM);
+        }
+      }
       // over a crowded herd one mark stands for the few around it, so they don't blur together
       const marked = [];
       for (const gz of W.herd) {
@@ -1229,7 +1252,8 @@ const Selection = (() => {
           }
           if (age < 14) {
             const t = m.up ? 'FLOOD HIGHER' : 'FLOOD LOWER';
-            fb.textShadow(t, clamp(m.x - (textWidth(t) >> 1), 4, FB_W - 4 - textWidth(t)), fy - 30, WATER[3]);
+            // above the counts by the glass and the stalkers' labels, so it never prints over them
+            fb.textShadow(t, clamp(m.x - (textWidth(t) >> 1), 4, FB_W - 4 - textWidth(t)), fy - 50, WATER[3]);
           }
         } else if (m.kind === 'placed') {
           const r = 6 + age * 3;
@@ -1559,7 +1583,9 @@ const Selection = (() => {
     }
     lastResults() {
       const by = new Map();
-      for (const r of this.results) by.set(r.scenario, r);
+      // each level's best try: a win over a loss, then the most alive
+      const better = (r, o) => !o || (r.outcome === 'win') > (o.outcome === 'win') || ((r.outcome === 'win') === (o.outcome === 'win') && r.herd > o.herd);
+      for (const r of this.results) if (better(r, by.get(r.scenario))) by.set(r.scenario, r);
       return Array.from(by.values());
     }
     drawBar() {

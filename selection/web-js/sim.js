@@ -4,7 +4,9 @@
 // can wade), and then watch the season run: who eats, who hides, who is caught, who breeds.
 //
 // Integer-only and deterministic: positions in 1/16 px. Switches turn each mechanic off for the
-// gates: hide, wade, jaw, cold, inherit, reach, water, reeds, drink.
+// gates: hide, wade, jaw, cold, inherit, reach, water, drink. Reeds (`reeds`, food in a pool only
+// long legs reach) are off: no fresh player tied them to legs, and pools lowering a flood (`drink`)
+// answered the flood better.
 const SelSim = (() => {
   'use strict';
   const SUB = 16;
@@ -59,13 +61,14 @@ const SelSim = (() => {
         { kind: 'calm' },
         { kind: 'calm', stalkers: [line('snappers', 2, 1)] },
       ] },
-    // ends on a flood: pods beside the pools that walled the jaws out rot, and only legs bred long
-    // in the reeds stand in it (a pods-inside-two-pools layout set once had won it with a winter)
+    // ends on a flood: pods beside the pools that walled the jaws out rot, and the more pools, the
+    // lower it rises (a pods-inside-two-pools layout set once had won it with a winter). The jaws
+    // come from both sides: from one side only, plots everywhere set once won half the games.
     { id: 'jaws', name: 'JAWS', target: 27, layout: 'P..T..P.',
       herd: { n: 16, size: [1, 4], legs: [1, 4] },
       seasons: [
         { kind: 'calm' },
-        { kind: 'calm', stalkers: [line('jaws', 3, 1)] },
+        { kind: 'calm', stalkers: [line('jaws', 2, 0), line('jaws', 2, 1)] },
         { kind: 'calm', stalkers: [line('waders', 3, 0)] },
         { kind: 'flood' },
       ] },
@@ -77,7 +80,7 @@ const SelSim = (() => {
         { kind: 'winter' },
         { kind: 'winter' },
       ] },
-    { id: 'flood', name: 'HIGH WATER', target: 31, layout: 'P..P..P.',
+    { id: 'flood', name: 'HIGH WATER', target: 18, layout: 'P..P..P.',
       herd: { n: 16, size: [1, 4], legs: [1, 4] },
       seasons: [
         { kind: 'calm', stalkers: [line('jaws', 3, 0)] },
@@ -85,7 +88,7 @@ const SelSim = (() => {
         { kind: 'flood' },
         { kind: 'drought' },
       ] },
-    { id: 'big-jaws', name: 'BIG JAWS', target: 22, layout: 'P..P..P.',
+    { id: 'big-jaws', name: 'BIG JAWS', target: 13, layout: 'P..P..P.',
       herd: { n: 16, size: [1, 4], legs: [1, 4] },
       seasons: [
         { kind: 'calm' },
@@ -163,7 +166,7 @@ const SelSim = (() => {
   // ---- creating a world ------------------------------------------------------------------------
   function create(scenario, seed, switches = {}) {
     const def = SCENARIOS[scenario];
-    const sw = { hide: true, wade: true, jaw: true, cold: true, inherit: true, reach: true, water: true, reeds: true, drink: true, ...switches };
+    const sw = { hide: true, wade: true, jaw: true, cold: true, inherit: true, reach: true, water: true, reeds: false, drink: true, ...switches };
     const W = {
       def, scenarioIndex: scenario, seed, sw, rs: ((seed * 2654435761) ^ (scenario * 97 + 13)) >>> 0 || 1,
       t: 0, season: 0, st: 0, phase: 'layout', over: null, why: '',

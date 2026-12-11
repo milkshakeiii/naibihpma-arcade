@@ -12,7 +12,7 @@ const S = require('../web-js/sim.js');
 const { Trace } = require('../../autopilot/gates/trace.js');
 
 const LEVERS = ['plot', 'pool', 'tall'];
-const MECHANICS = ['wade', 'jaw', 'cold', 'inherit', 'reach', 'water', 'reeds', 'drink'];
+const MECHANICS = ['wade', 'jaw', 'cold', 'inherit', 'reach', 'water', 'drink'];
 const KIND_OF = { plot: S.PLOT, rock: S.ROCK, pool: S.POOL, tall: S.TALL };
 const LETTER = { plot: 'P', rock: 'R', pool: 'W', tall: 'T' };
 // Seconds a player spends laying out a season, for the trace's clock: the season itself is

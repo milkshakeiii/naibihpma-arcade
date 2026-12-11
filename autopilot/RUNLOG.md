@@ -285,3 +285,25 @@ One entry per autopilot run, newest at the bottom: the date, the lane, the readi
   - One mark per grazer at risk.
   - The same herd on a retry.
   - Then two fresh players.
+
+**2026-12-11, run 13 (build lane: Selection, reeds off, the trade in numbers; now ready), scheduled, in the cloud.**
+
+- **Took in:** nothing new since run 12. The hub's picks, verdicts and answers are empty (both ids). Selection's store has no feedback, and its play log still stops at 16:36 UTC on 2026-12-04. Pull request #1 has only the autopilot's own comments. `INGESTED` is unchanged.
+- **Set-up:** `add_repo` wasn't among this session's tools. The checkout was already cloned with push access, so the run went ahead on it.
+- **Reading taken:** the inbox question (a preview now, or keep building) had no answer. This run's build passed, so Selection went to `ready` and the question came off the inbox.
+- **Changes to Selection:**
+  - **Reeds are off.** No fresh player had tied them to legs in two rounds, and pools lowering the flood answer it without bred legs. The `reeds` gate goes with them.
+  - **The trade in numbers.** Laying out a flood shows "LEGS n+", "n DROWN" and "n OF m FOOD ROTS" by the glass, all moving together as pools go in and out. A winter shows "SIZE 4+ WARM" and "n COLD". The season after shows dimmer ("NEXT FLOOD: n DROWN").
+  - **The same herd on every try** of a level, so layouts can be compared.
+  - **JAWS:** the jaws come from both sides. From one side, plots everywhere set once had won half the games.
+  - **Targets:** HIGH WATER 31 → 18 and BIG JAWS 22 → 13. Without reeds the adapting bot averages 20 and 14 there.
+  - Smaller: the end card shows each level's best try, and "FLOOD LOWER/HIGHER" no longer prints over the counts.
+- **Gates:** all 37 checks pass. The best set-once layout wins 0.08 of later scenarios; the adapting bot wins 0.65.
+- **Fresh players: two** (desktop 13 tries, upright phone 14 tries, all five levels). **Both said their choices mostly decided it**, the first round where both did.
+  - The flood is now theirs in both: "The trade-off of drowning against rotting food is clear and good" (desktop).
+  - Winter, drought, spring and short-jawed predators were theirs in both.
+  - Old age, and the long-legged waders that walk through pools, still happened to them.
+  - Both found every season watch-only (13 to 20 s), and both would keep playing "for a while".
+- **Published:** Selection is republished to its old link (the lamp version is gone from it); stage `ready`. The hub is republished.
+- **Next run:** Henry's verdict on Selection comes first if he gives one. If not, there's no pick to build, so the pitch lane: one open pitch (Tomorrow's Grid), so bring it to three.
+  - Notes for a change round are in `concepts/2026-12-04-selection-layout.md`: old age has no lever, the waders have no layout answer, and the guided start teaches only PLOT, POOL and GO.

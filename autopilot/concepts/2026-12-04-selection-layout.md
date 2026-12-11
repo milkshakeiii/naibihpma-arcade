@@ -192,3 +192,34 @@ Next:
 - **Count, don't thin:** one mark per grazer at risk, or a number by the mark.
 - **The same herd on a retry,** so a layout can be compared with the last try.
 - Then two fresh players.
+
+## Run 13 (2026-12-11): reeds off, the trade in numbers, the same herd on a retry
+
+What was built:
+- **Reeds are off** (`reeds: false`; the code stays). Two rounds of fresh players never tied them to legs, and since pools lower the flood (`drink`) the flood has an answer that doesn't need bred legs. The "LEGS 3+" pool label and "LONG LEGS ONLY" went with them.
+- **The trade in numbers, by the glass.** While laying out a flood: "LEGS n+", then "n DROWN" and "n OF m FOOD ROTS", so moving a pool shows both costs at once and clustering the pools reads as the rot count falling. While laying out a winter: "SIZE 4+ WARM" and "n COLD". The season after shows dimmer: "NEXT WINTER: n COLD" or "NEXT FLOOD: n DROWN". The marks over the herd still thin out over a crowd; the numbers are the count.
+- **The same herd on every try** of a level (the seed no longer moves with the number of tries), so a layout can be compared with the last one.
+- **JAWS:** the jaws come from both sides (2 + 2) instead of 3 from the right. From one side, plots everywhere set once won 6 of 12, about as often as the adapting bot.
+- **Targets:** HIGH WATER 31 → 18 and BIG JAWS 22 → 13. Without reeds the adapting bot averages 20 and 14 there (it had 31 with reeds). The rest of the run's starvation is in the drought after the flood, with pools no longer food.
+- The end card shows each level's best try, not the last. "FLOOD LOWER/HIGHER" prints above the counts instead of over them.
+
+Gates: every check passes (37 of 37). The best set-once layout (PWPTTPWP) wins 0.08 of later scenarios; the adapting bot 0.65. Per later scenario, adapting / best set-once: JAWS 8/12 (avg 30) / 4/12 (WWPPPPPP, avg 16); LONG WINTER 8/12 / 3/12; HIGH WATER 8/12 (avg 20) / 3/12 (PWPTTPWP, avg 14); BIG JAWS 7/12 (avg 14) / 1/12.
+
+What the player decides each minute (HIGH WATER):
+- Minute 1, the free layout: jaws climb in from the left. Pools one slot in from that side (an edge pool lets them past); plots for numbers. The tank shows "NEXT WINTER: n COLD" over the herd.
+- Minute 2, before the winter: "SIZE 4+ WARM, 30 COLD" and every plot reads FROSTS. Turn plots into pods with the three changes, giving up spring births.
+- Minute 3, before the flood: each pool moved changes "LEGS n+", "n DROWN" and "n OF m FOOD ROTS" together. Pools bunched at one end lower the water without rotting much food; spread pools drown no one and starve the herd.
+- Minute 4, before the drought, three changes later: only food beside a pool is WATERED. Spread the pools back among the food.
+- Set once and left: the best single layout reaches 18 in 3 of 12 (avg 14); the adapting bot in 8 of 12 (avg 20).
+
+Fresh players (two: desktop 1200x900, 13 tries; upright phone, 14 tries; all five levels): **both said their choices mostly decided it**, the first round where both did.
+- Flood: decided in both. "The trade-off of drowning against rotting food is clear and good" (desktop); "the drown count and LEGS hint respond directly to pools" (phone). The desktop player won BIG JAWS by taking pools out once legs were long: "2 of 6 food rotting instead of 3 of 3".
+- Winter, drought, spring and short-jawed predators: decided in both.
+- Happened to them: old age (10 to 18 a late season, no lever), and the long-legged waders that walk through pools (BIG JAWS's flood on the phone, where all five tries lost).
+- Waiting: every season is watch-only (13 to 20 s). Both would keep playing "for a while" / "for a few more runs".
+- Also named: the guided start teaches only PLOT, POOL and GO, so pods, CLEAR, the three-change limit and the bar underlines are learned by losing; the forecast counts can come out under the real deaths (births during the season); "AFRAID" on the season card is a plain skull elsewhere; the end card showed the last try (fixed); Enter on a loss means NEXT, which skips the retry; the NOTE bar reads as developer UI to a stranger.
+
+Next (once Henry has played; his verdict comes first):
+- Old age: tie it to something the layout decides, or make it quieter late in a level.
+- Waders: a layout answer (pods that only the big reach, so waders' jaw 3 can't take them?), or say on the forecast what they ignore.
+- The guided start could show pods and the change limit in the second level.
