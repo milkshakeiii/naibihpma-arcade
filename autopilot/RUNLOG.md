@@ -307,3 +307,18 @@ One entry per autopilot run, newest at the bottom: the date, the lane, the readi
 - **Published:** Selection is republished to its old link (the lamp version is gone from it); stage `ready`. The hub is republished.
 - **Next run:** Henry's verdict on Selection comes first if he gives one. If not, there's no pick to build, so the pitch lane: one open pitch (Tomorrow's Grid), so bring it to three.
   - Notes for a change round are in `concepts/2026-12-04-selection-layout.md`: old age has no lever, the waders have no layout answer, and the guided start teaches only PLOT, POOL and GO.
+
+**2026-12-12, run 14 (pitch lane: two new pitches), scheduled, in the cloud.**
+
+- **Took in:** nothing new since run 13. The hub's picks, verdicts and answers are empty (both ids). Selection's store has no feedback, and its play log still stops at 16:36 UTC on 2026-12-04. Pull request #1 has only the autopilot's own comments. `INGESTED` is unchanged.
+- **Set-up:** `add_repo` wasn't among this session's tools. The checkout was already cloned with push access, so the run went ahead on it.
+- **Lane:** no verdict to act on, no pick to build, nothing kept to deepen, and one open pitch (Tomorrow's Grid). So the pitch lane, bringing the open pitches to three.
+- **Reading taken:** with Selection still unjudged, the seeds stayed away from a second population-in-a-tank and drew on two of his other ideas: the train war over household objects, and his bot repositories (Screeps, Battlecode, theaigames).
+- **What was done** (notes in `concepts/2026-12-12-run14-*.md`):
+  - Eight seeds, four concept pages (Toy Line, Standing Orders, Seeker, Shoal Town), the eight checks. Seeker and Shoal Town failed (a solvable deduction duel; "fish half" wins every season).
+  - A fresh reviewer, given only his words and the pages, ranked Standing Orders strongest. It sank Toy Line as Tomorrow's Grid's twin (lay lines, then flip switches). It warned that "set up, then watch" is Selection's loop, so a pitch set built only on it goes down with Selection's verdict. Its proposal, Free Port, passed the checks once the parked-lever problem was answered (convoys want a different good each time).
+  - **Pitched:**
+    - **Standing Orders:** write the four rules each mining drone follows, against a rival swarm whose rules you see and which rewrites one after every round. Revised so each asteroid brings a new rock and a new rival style, and the card set stays small.
+    - **Free Port:** run the only station in a lawless belt and steer two dozen free captains only by what you pay, what you charge and who may dock.
+  - Toy Line, Seeker and Shoal Town are in `QUEUE.md` as dropped, with reasons. The hub is rebuilt and republished.
+- **Next run:** Henry's verdict on Selection comes first if he gives one. Then a pick, if he makes one (build lane). If neither, the learn lane: three pitches are open, and nothing else applies.
