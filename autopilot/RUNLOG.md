@@ -322,3 +322,9 @@ One entry per autopilot run, newest at the bottom: the date, the lane, the readi
     - **Free Port:** run the only station in a lawless belt and steer two dozen free captains only by what you pay, what you charge and who may dock.
   - Toy Line, Seeker and Shoal Town are in `QUEUE.md` as dropped, with reasons. The hub is rebuilt and republished.
 - **Next run:** Henry's verdict on Selection comes first if he gives one. Then a pick, if he makes one (build lane). If neither, the learn lane: three pitches are open, and nothing else applies.
+
+**2026-12-14, shutdown, in the session of run 15.**
+
+- Run 15 (2026-12-13) took in nothing new and found no lesson for the learn lane, so it made no commit.
+- Henry, in that session, asked for the link to what's ready (Selection), then said: "let's shut down this arcade autopilot experiment".
+- The scheduled task "Arcade autopilot" is turned off (not deleted, so its run history stays). The branch, the pull request, Selection and the hub are left as they are.

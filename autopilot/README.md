@@ -1,5 +1,7 @@
 # Autopilot
 
+**Shut down on 2026-12-14.** Henry: "let's shut down this arcade autopilot experiment". The scheduled task "Arcade autopilot" is turned off, and no runs follow. What's below describes how it worked.
+
 An AI that designs, builds and tests small games for Henry to play, so that he plays games he didn't design. It runs as a scheduled task, one run a night, and does one job per run. Henry's side is Claude's messages: each run notifies him with what it has for him, and he answers in that session. "i don't really check the hub, i'd rather see things as claude messages vs the hub" (2026-12-04). The hub page stays as a store for picks and verdicts and an index of games.
 
 It runs in the cloud as the scheduled task "Arcade autopilot", nightly at 2:44 AM Eastern, on the branch `autopilot`, with one pull request ("Autopilot") kept open. If a run can't reach the hub's store, Henry can leave picks and verdicts as comments on that pull request instead.
